@@ -1,0 +1,69 @@
+# compat/signature_gaps.toml
+#
+# Call-signature differences from XGI 1.1 found by tools/audit_signatures.py: a parameter XGI
+# takes and the library does not, at another position, with another default, required where
+# XGI has a default, or required where XGI has no such parameter. tests/test_signature_audit.py
+# is strict both ways: a difference with no entry fails, and an entry that matches no
+# difference fails. When a gap is closed, delete its entry in the same commit. Schema, one
+# table per gap:
+#
+#   [[gap]]
+#   subject = "random_layout"  # the audited callable (tools/audit_signatures.py subjects())
+#   name    = "center"         # the parameter, "*args" / "**kwargs", or "*" for every one
+#   kind    = "missing"        # missing | position | default | required | extra-required
+#                              # | not-callable | no-signature
+#   class   = "binding-gap"    # one of tools/taxonomy.py CLASSES
+#   reason  = "..."
+#   owner   = "later:..."      # optional; the later plan that closes it
+#
+# name = "*" covers every parameter of that kind on the subject; use it only where one reason
+# covers them all.
+
+[[gap]]
+subject = "draw"
+name = "*"
+kind = "missing"
+class = "divergence"
+reason = "D39: draw is a matplotlib wrapper with the signature (*args, **kwargs); none of XGI's 30 named parameters (H, pos, ax, node_fc, edge_fc, hull, ...) is its own."
+
+[[gap]]
+subject = "draw_nodes"
+name = "*"
+kind = "missing"
+class = "divergence"
+reason = "D39: draw_nodes is an alias of draw with the signature (*args, **kwargs); none of XGI's named styling parameters is its own."
+
+[[gap]]
+subject = "draw_hyperedges"
+name = "*"
+kind = "missing"
+class = "divergence"
+reason = "D39: draw_hyperedges is an alias of draw with the signature (*args, **kwargs); none of XGI's named styling parameters is its own."
+
+[[gap]]
+subject = "pairwise_spring_layout"
+name = "k"
+kind = "missing"
+class = "binding-gap"
+reason = "XGI passes k (the optimal node distance) to networkx.spring_layout. The core's Fruchterman-Reingold uses k = 1/sqrt(n) and takes no override."
+
+[[gap]]
+subject = "pairwise_spring_layout"
+name = "**kwargs"
+kind = "missing"
+class = "binding-gap"
+reason = "XGI forwards **kwargs to networkx.spring_layout (iterations, scale, center, fixed, ...). The core layout takes only iterations and seed, so the binding does not accept them rather than ignore them."
+
+[[gap]]
+subject = "bipartite_spring_layout"
+name = "k"
+kind = "missing"
+class = "divergence"
+reason = "D21: the library's layout is the deterministic two-column bipartite_layout, not force-directed, so a spring constant has nothing to act on."
+
+[[gap]]
+subject = "bipartite_spring_layout"
+name = "**kwargs"
+kind = "missing"
+class = "divergence"
+reason = "Same as k: XGI forwards **kwargs to networkx.spring_layout; the library's two-column layout has no such options."

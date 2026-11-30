@@ -295,6 +295,46 @@
       "ours": "The simplex is dropped and its faces of order at most k are added without attributes (with k < 1, only its nodes): add_simplices_from([[1, 2, 3, 4]], max_order=1) gives the 6 edges of size 2, _edge_uid 7.",
       "reason": "XGI's docstring says the subfaces are added up to max_order; its code ignores k once a simplex is too large. The library follows the docstring. XGI's own test (test_add_simplices_from) uses only k = len - 2, where both agree. Found by the 2026-11-30 parity audit.",
       "xgi": "The simplex is dropped and every proper face of size >= 2 is added whatever k is (simplicialcomplex.py:496 and :591, powerset(members, include_singletons=False)): the same call also adds the 4 triangles, order 2 > max_order, _edge_uid 11. With k = len - 2 the two agree."
+    },
+    {
+      "api": "write_edgelist / write_bipartite_edgelist: the order of an edge's members in the file",
+      "class": "divergence",
+      "id": "D45",
+      "ours": "Insertion order, the same in every run: Hypergraph([[3, 1, 2], ['b', 'a', 'c']]) writes '3 1 2\\nb a c\\n'.",
+      "reason": "Both readers take a line as a set, so either file reads back to the same hypergraph. Insertion order makes the output reproducible from run to run; matching XGI would mean copying an order that depends on the hash seed. Found by the 2026-11-30 signature-parity pass.",
+      "xgi": "The iteration order of the member set: '1 2 3\\nc a b\\n' under PYTHONHASHSEED=0 and '1 2 3\\na b c\\n' under PYTHONHASHSEED=1, since str hashes are salted."
+    },
+    {
+      "api": "parse_edgelist / read_edgelist with a delimiter, on a line that is empty after stripping",
+      "class": "upstream-bug",
+      "id": "D46",
+      "ours": "An empty edge: parse_edgelist(['1,2\\n', '\\n'], delimiter=',') gives {0: {'1', '2'}, 1: set()}.",
+      "reason": "XGI's write_edgelist writes an empty edge as an empty line, so with delimiter=',' its own reader turns the empty edge into a node ''. With delimiter=None both give an empty edge and agree, as they do on every other line (comments, empty and unstripped entries, multi-character delimiters). Found by the 2026-11-30 signature-parity pass.",
+      "xgi": "An edge holding one node named '': ''.split(',') is [''], so the same call gives {0: {'1', '2'}, 1: {''}}."
+    },
+    {
+      "api": "read_incidence_matrix: rows without a nonzero cell, and the order of the edges",
+      "class": "upstream-bug",
+      "id": "D47",
+      "ours": "Every row is a node, an all-zero row an isolated node, and edges come in column order: a hypergraph with nodes [0, 1, 2, 3] (3 isolated) written by write_incidence_matrix reads back with nodes [0, 1, 2, 3]; the matrix [[0, 1], [1, 0]] gives edges [0, 1].",
+      "reason": "XGI's own write_incidence_matrix then read_incidence_matrix loses isolated nodes, which the matrix records as zero rows. The memberships agree. Since the 2026-11-30 signature-parity pass the library also raises ValueError for a cell that is not a number or a ragged row, as numpy.loadtxt does; it used to read such a cell as 0.",
+      "xgi": "from_incidence_matrix adds node-edge pairs in row-major order of the nonzero cells (scipy coo_array), so an all-zero row gives no node: the same file reads back with nodes [0, 1, 2], and [[0, 1], [1, 0]] gives edges [1, 0]."
+    },
+    {
+      "api": "write_incidence_matrix: the format of a cell",
+      "class": "divergence",
+      "id": "D48",
+      "ours": "Integers: '1 0\\n1 1\\n'.",
+      "reason": "Each library reads the other's files, so they cross over. Integer cells are exact and about 20 times smaller. The core's readwrite/incidence.rs has documented this since Phase 4; the 2026-11-30 signature-parity pass registered it.",
+      "xgi": "numpy.savetxt's default '%.18e': '1.000000000000000000e+00 0.000000000000000000e+00\\n...'."
+    },
+    {
+      "api": "Re-parametrizing a stat with arguments its function does not take: H.nodes.degree(1, 2, 3), H.nodes.degree(bogus=1), H.nodes.attrs(3), H.edges.attrs(3)",
+      "class": "divergence",
+      "id": "D49",
+      "ours": "The call raises: TypeError for too many arguments or an unknown keyword, ValueError('\"attr\" must be str or None') for a non-str attr.",
+      "reason": "The library binds a stat's arguments when the stat is made, so a bad argument fails on the line that passes it. Code that evaluates the stat gets the same exception type from both; the TypeError messages name __call__ rather than the stat function. Found by the 2026-11-30 signature-parity pass.",
+      "xgi": "The call returns a stat (NodeStat('degree', args=(1, 2, 3))); the same TypeError or ValueError comes when it is evaluated (.asdict(), .aslist(), ...)."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -474,30 +514,6 @@
         "path": "generators/test_uniform.py",
         "reason": "deferred: uniform_planted_partition_model (XGI 1.0 renamed uniform_HPPM; generators, \u00a7A ledger). No task of the raise to XGI 1.1 builds it.",
         "test": "test_uniform_planted_partition_model"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "readwrite/test_edgelist.py",
-        "reason": "deferred: gzip/xz compression (write_edgelist(**kwargs) -> xopen) not implemented \u2014 would require adding flate2 (pure-Rust, fine) AND a system-liblzma-linked xz crate; the latter is a risky new native dependency to introduce mid-binding-fix, out of scope for this pass (Task 15 triage bucket 3).",
-        "test": "test_write_edgelist_compressed"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "readwrite/test_edgelist.py",
-        "reason": "deferred: same compression gap as test_write_edgelist_compressed.",
-        "test": "test_write_edgelist_compressed_format"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "readwrite/test_bipartite_edgelist.py",
-        "reason": "deferred: same compression gap as test_edgelist.py::test_write_edgelist_compressed.",
-        "test": "test_write_bipartite_edgelist_compressed"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "readwrite/test_bipartite_edgelist.py",
-        "reason": "deferred: same compression gap as test_edgelist.py::test_write_edgelist_compressed.",
-        "test": "test_write_bipartite_edgelist_compressed_format"
       },
       {
         "class": "deferred-symbol",
@@ -1093,14 +1109,6 @@
       "trigger": "Invoking the Stat as a function at all, including zero-arg D.nodes.out_degree()."
     },
     {
-      "class": "binding-gap",
-      "exception": "NotImplementedError",
-      "reason": "PyEdgeStat's Attr arm is the one EdgeStatKind that never got a re-parametrization branch (contrast PyNodeStat::Attr at stats.rs:280-293, which does re-parametrize and does not raise for the identical H.nodes.attrs(key)() shape). xgi returns a re-dispatched Stat, not an error.",
-      "site": "crates/hypergraph-rs-python/src/stats.rs:471 (PyEdgeStat::__call__, EdgeStatKind::Attr arm)",
-      "symbol": "Hypergraph",
-      "trigger": "Re-invoking the EdgeStat returned by H.edges.attrs(key) with zero arguments \u2014 H.edges.attrs('color')(). A str positional instead raises TypeError from PyO3 extraction before the Attr arm is reached. Only the Attr kind raises; Size/Order re-parametrize fine on the same __call__."
-    },
-    {
       "class": "env",
       "exception": "ImportError",
       "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time. xgi 0.10.2 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host xgi at all. This entry records the raise-on-missing-matplotlib path only \u2014 it is NOT the only divergence: with matplotlib present, the call site itself diverges too (draw returns a bare Axes where xgi returns a tuple; see D39, compat/divergences.toml).",
@@ -1129,7 +1137,7 @@
   "schema_version": 2,
   "symbols": {
     "DiHypergraph": "bound-partial",
-    "Hypergraph": "bound-partial",
+    "Hypergraph": "bound",
     "SimplicialComplex": "bound",
     "adjacency_matrix": "bound",
     "adjacency_tensor": "deferred",

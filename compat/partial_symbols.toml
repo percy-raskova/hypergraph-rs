@@ -54,14 +54,6 @@ trigger = "Invoking the Stat as a function at all, including zero-arg D.nodes.ou
 reason = "Identical root cause and fix to in_degree: the out_degree getter also constructs DiStat with both sources None. xgi returns a valid re-parametrized Stat; ours raises unconditionally on call."
 
 [[partial_symbol]]
-symbol = "Hypergraph"
-class = "binding-gap"
-exception = "NotImplementedError"
-site = "crates/hypergraph-rs-python/src/stats.rs:471 (PyEdgeStat::__call__, EdgeStatKind::Attr arm)"
-trigger = "Re-invoking the EdgeStat returned by H.edges.attrs(key) with zero arguments — H.edges.attrs('color')(). A str positional instead raises TypeError from PyO3 extraction before the Attr arm is reached. Only the Attr kind raises; Size/Order re-parametrize fine on the same __call__."
-reason = "PyEdgeStat's Attr arm is the one EdgeStatKind that never got a re-parametrization branch (contrast PyNodeStat::Attr at stats.rs:280-293, which does re-parametrize and does not raise for the identical H.nodes.attrs(key)() shape). xgi returns a re-dispatched Stat, not an error."
-
-[[partial_symbol]]
 symbol = "draw"
 class = "env"
 exception = "ImportError"

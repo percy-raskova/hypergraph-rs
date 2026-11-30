@@ -20,7 +20,7 @@ use serde_json::Value;
 
 use crate::errors::id_not_found;
 use crate::hypergraph::PyHypergraph;
-use crate::pyid::json_to_py;
+use crate::pyid::{json_to_py, py_any_to_json};
 
 #[derive(Clone)]
 enum NodeStatKind {
@@ -31,8 +31,9 @@ enum NodeStatKind {
         order: Option<usize>,
         weight: Option<String>,
     },
-    /// `""` = the whole per-node attr dict (`H.nodes.attrs.asdict()`); non-empty = a single key.
-    Attr(String),
+    /// `key: None` = the whole per-node attr dict (`H.nodes.attrs.asdict()`); `Some(k)` = that
+    /// key, with `missing` for a node that lacks it (XGI parity: `stats/nodestats.py::attrs`).
+    Attr { key: Option<String>, missing: Value },
     /// `H.nodes.pos`: the attribute `"pos"`. XGI's `pos(net, bunch)` takes no argument, so calling
     /// the stat with one makes a stat that raises `TypeError` when it is evaluated, not when it
     /// is called (`IDStat.__call__` only stores the arguments). `error` is that message.
@@ -61,19 +62,19 @@ fn present<'a, 'py>(slot: &'a Option<Bound<'py, PyAny>>) -> Option<&'a Bound<'py
     slot.as_ref().filter(|v| !v.is_none())
 }
 
-/// The five parameters `NodeStat.__call__` takes, in order (`order`, `weight`, `kind`, `min_size`,
-/// `exclude_min_size`), bound from `*args, **kwargs` the way Python binds them: a repeated or
-/// unknown name, or a sixth positional, is a `TypeError`.
-fn bind_stat_arguments<'py>(
+/// The parameters of a stat function after `(net, bunch)`, bound from `*args, **kwargs` the way
+/// Python binds them: a repeated or unknown name, or one positional too many, is a `TypeError`.
+fn bind_stat_arguments<'py, const K: usize>(
     args: &Bound<'py, pyo3::types::PyTuple>,
     kwargs: Option<&Bound<'py, PyDict>>,
-) -> PyResult<[Option<Bound<'py, PyAny>>; 5]> {
-    const NAMES: [&str; 5] = ["order", "weight", "kind", "min_size", "exclude_min_size"];
-    let mut slots: [Option<Bound<'py, PyAny>>; 5] = [None, None, None, None, None];
-    if args.len() > NAMES.len() {
+    names: [&str; K],
+) -> PyResult<[Option<Bound<'py, PyAny>>; K]> {
+    const NONE: Option<Bound<'_, PyAny>> = None;
+    let mut slots: [Option<Bound<'py, PyAny>>; K] = [NONE; K];
+    if args.len() > names.len() {
         return Err(PyTypeError::new_err(format!(
             "__call__() takes from 1 to {} positional arguments but {} were given",
-            NAMES.len() + 1,
+            names.len() + 1,
             args.len() + 1
         )));
     }
@@ -83,7 +84,7 @@ fn bind_stat_arguments<'py>(
     if let Some(kwargs) = kwargs {
         for (k, v) in kwargs.iter() {
             let name: String = k.extract()?;
-            let Some(i) = NAMES.iter().position(|n| *n == name) else {
+            let Some(i) = names.iter().position(|n| *n == name) else {
                 return Err(PyTypeError::new_err(format!(
                     "__call__() got an unexpected keyword argument '{name}'"
                 )));
@@ -145,12 +146,16 @@ impl PyNodeStat {
         }
     }
 
-    pub fn attr(py: Python<'_>, hg: Py<PyHypergraph>, ids: Vec<String>, key: String) -> Self {
+    /// The whole-attribute-dict stat, `H.nodes.attrs`.
+    pub fn attrs(py: Python<'_>, hg: Py<PyHypergraph>, ids: Vec<String>) -> Self {
         let _ = py;
         Self {
             hg,
             ids,
-            kind: NodeStatKind::Attr(key),
+            kind: NodeStatKind::Attr {
+                key: None,
+                missing: Value::Null,
+            },
         }
     }
 
@@ -256,30 +261,32 @@ impl PyNodeStat {
                     (c.clone(), jv)
                 })
                 .collect(),
-            NodeStatKind::Attr(_) | NodeStatKind::Pos { .. } => self
-                .ids
-                .iter()
-                .map(|c| {
-                    let key: &str = match &self.kind {
-                        NodeStatKind::Attr(key) => key,
-                        _ => "pos",
-                    };
-                    let v = if key.is_empty() {
-                        // `""` = the whole attr dict for this node (`H.nodes.attrs.asdict()`).
-                        hg.inner
-                            .node_attrs(c)
-                            .cloned()
-                            .unwrap_or(Value::Object(Default::default()))
-                    } else {
-                        hg.inner
-                            .node_attrs(c)
-                            .and_then(|a| a.get(key))
-                            .cloned()
-                            .unwrap_or(Value::Null)
-                    };
-                    (c.clone(), v)
-                })
-                .collect(),
+            NodeStatKind::Attr { .. } | NodeStatKind::Pos { .. } => {
+                let (key, missing) = match &self.kind {
+                    NodeStatKind::Attr { key, missing } => (key.as_deref(), missing.clone()),
+                    _ => (Some("pos"), Value::Null),
+                };
+                self.ids
+                    .iter()
+                    .map(|c| {
+                        let v = match key {
+                            // The whole attr dict for this node (`H.nodes.attrs.asdict()`).
+                            None => hg
+                                .inner
+                                .node_attrs(c)
+                                .cloned()
+                                .unwrap_or(Value::Object(Default::default())),
+                            Some(key) => hg
+                                .inner
+                                .node_attrs(c)
+                                .and_then(|a| a.get(key))
+                                .cloned()
+                                .unwrap_or_else(|| missing.clone()),
+                        };
+                        (c.clone(), v)
+                    })
+                    .collect()
+            }
             NodeStatKind::Precomputed(values) => self
                 .ids
                 .iter()
@@ -358,74 +365,66 @@ impl PyNodeStat {
                 },
             });
         }
-        let slots = bind_stat_arguments(args, kwargs)?;
-        let order = slots[0].as_ref();
-        let weight: Option<String> = present(&slots[1]).map(|v| v.extract()).transpose()?;
-        let kind: Option<String> = present(&slots[2]).map(|v| v.extract()).transpose()?;
-        let min_size: Option<usize> = present(&slots[3]).map(|v| v.extract()).transpose()?;
-        let exclude_min_size: Option<bool> = present(&slots[4]).map(|v| v.extract()).transpose()?;
-        match &self.kind {
-            NodeStatKind::Degree {
-                order: cur_order,
-                weight: cur_weight,
-            } => {
-                let order = match order {
-                    Some(o) if !o.is_none() => Some(o.extract::<usize>()?),
-                    _ => *cur_order,
-                };
-                let weight = weight.or_else(|| cur_weight.clone());
-                Ok(PyNodeStat {
-                    hg: self.hg.clone_ref(py),
-                    ids: self.ids.clone(),
-                    kind: NodeStatKind::Degree { order, weight },
-                })
+        // XGI parity: `IDStat.__call__` makes a new stat from exactly the arguments given
+        // (`stats/__init__.py:74-75`); a parameter left out takes the stat function's default,
+        // not the value this stat was made with.
+        let kind = match &self.kind {
+            NodeStatKind::Degree { .. } => {
+                let [order, weight] = bind_stat_arguments(args, kwargs, ["order", "weight"])?;
+                NodeStatKind::Degree {
+                    order: present(&order).map(|v| v.extract()).transpose()?,
+                    weight: present(&weight).map(|v| v.extract()).transpose()?,
+                }
             }
-            NodeStatKind::Attr(cur) => {
-                let attr = match order {
-                    None => cur.clone(),
-                    Some(v) if v.is_none() => cur.clone(),
-                    Some(v) => v
-                        .extract::<String>()
-                        .map_err(|_| PyValueError::new_err("\"attr\" must be str or None"))?,
+            NodeStatKind::Attr { .. } => {
+                let [attr, missing] = bind_stat_arguments(args, kwargs, ["attr", "missing"])?;
+                let key = present(&attr)
+                    .map(|v| {
+                        v.extract::<String>()
+                            .map_err(|_| PyValueError::new_err("\"attr\" must be str or None"))
+                    })
+                    .transpose()?;
+                let missing = match present(&missing) {
+                    Some(v) => py_any_to_json(v)?,
+                    None => Value::Null,
                 };
-                Ok(PyNodeStat {
-                    hg: self.hg.clone_ref(py),
-                    ids: self.ids.clone(),
-                    kind: NodeStatKind::Attr(attr),
-                })
+                NodeStatKind::Attr { key, missing }
             }
-            NodeStatKind::Precomputed(_) | NodeStatKind::Pos { .. } => Ok(PyNodeStat {
-                hg: self.hg.clone_ref(py),
-                ids: self.ids.clone(),
-                kind: self.kind.clone(),
-            }),
-            NodeStatKind::TwoNodeClustering(cur) => {
-                let k = kind.unwrap_or_else(|| cur.clone());
+            NodeStatKind::Precomputed(_) | NodeStatKind::Pos { .. } => self.kind.clone(),
+            NodeStatKind::TwoNodeClustering(_) => {
+                let [kind] = bind_stat_arguments(args, kwargs, ["kind"])?;
+                let k: String = present(&kind)
+                    .map(|v| v.extract())
+                    .transpose()?
+                    .unwrap_or_else(|| "union".to_string());
                 if !matches!(k.as_str(), "union" | "min" | "max") {
                     return Err(crate::errors::xgi_error(format!(
                         "invalid kind of clustering: {k}"
                     )));
                 }
-                Ok(PyNodeStat {
-                    hg: self.hg.clone_ref(py),
-                    ids: self.ids.clone(),
-                    kind: NodeStatKind::TwoNodeClustering(k),
-                })
+                NodeStatKind::TwoNodeClustering(k)
             }
-            NodeStatKind::LocalSimpliciality {
-                min_size: cur_min_size,
-                exclude_min_size: cur_exclude_min_size,
-                func,
-            } => Ok(PyNodeStat {
-                hg: self.hg.clone_ref(py),
-                ids: self.ids.clone(),
-                kind: NodeStatKind::LocalSimpliciality {
-                    min_size: min_size.unwrap_or(*cur_min_size),
-                    exclude_min_size: exclude_min_size.unwrap_or(*cur_exclude_min_size),
+            NodeStatKind::LocalSimpliciality { func, .. } => {
+                let [min_size, exclude_min_size] =
+                    bind_stat_arguments(args, kwargs, ["min_size", "exclude_min_size"])?;
+                NodeStatKind::LocalSimpliciality {
+                    min_size: present(&min_size)
+                        .map(|v| v.extract())
+                        .transpose()?
+                        .unwrap_or(2),
+                    exclude_min_size: present(&exclude_min_size)
+                        .map(|v| v.extract())
+                        .transpose()?
+                        .unwrap_or(true),
                     func: *func,
-                },
-            }),
-        }
+                }
+            }
+        };
+        Ok(PyNodeStat {
+            hg: self.hg.clone_ref(py),
+            ids: self.ids.clone(),
+            kind,
+        })
     }
 
     /// `H.nodes.<stat>.asnumpy()` — dense `numpy.ndarray` of values, in id order.
@@ -481,7 +480,12 @@ enum EdgeStatKind {
     /// parity: `stats/edgestats.py::order`/`size`) — mirrors `PyHypergraph::order`/`size`.
     Order(Option<usize>),
     Size(Option<usize>),
-    Attr(String),
+    /// `key: None` is the whole attribute dict of each edge; `Some(key)` is that attribute, or
+    /// `missing` for an edge without it (XGI parity: `stats/edgestats.py::attrs`).
+    Attr {
+        key: Option<String>,
+        missing: Value,
+    },
 }
 
 #[pyclass(name = "EdgeStat", module = "hypergraph_rs")]
@@ -510,12 +514,16 @@ impl PyEdgeStat {
         }
     }
 
-    pub fn attr(py: Python<'_>, hg: Py<PyHypergraph>, ids: Vec<String>, key: String) -> Self {
+    /// The whole-attribute-dict stat, `H.edges.attrs`.
+    pub fn attrs(py: Python<'_>, hg: Py<PyHypergraph>, ids: Vec<String>) -> Self {
         let _ = py;
         Self {
             hg,
             ids,
-            kind: EdgeStatKind::Attr(key),
+            kind: EdgeStatKind::Attr {
+                key: None,
+                missing: Value::Null,
+            },
         }
     }
 
@@ -544,16 +552,18 @@ impl PyEdgeStat {
                 .iter()
                 .map(|c| (c.clone(), Value::from(member_count(c, *degree) as i64 - 1)))
                 .collect(),
-            EdgeStatKind::Attr(key) => self
+            EdgeStatKind::Attr { key, missing } => self
                 .ids
                 .iter()
                 .map(|c| {
-                    let v = hg
-                        .inner
-                        .edge_attrs(c)
-                        .and_then(|a| a.get(key))
-                        .cloned()
-                        .unwrap_or(Value::Null);
+                    let attrs = hg.inner.edge_attrs(c);
+                    let v = match key {
+                        None => attrs.cloned().unwrap_or(Value::Object(Default::default())),
+                        Some(key) => attrs
+                            .and_then(|a| a.get(key))
+                            .cloned()
+                            .unwrap_or_else(|| missing.clone()),
+                    };
                     (c.clone(), v)
                 })
                 .collect(),
@@ -563,17 +573,40 @@ impl PyEdgeStat {
 
 #[pymethods]
 impl PyEdgeStat {
-    /// Re-parametrize a `Size`/`Order` `EdgeStat` by member-node `degree` (XGI parity:
-    /// `Stat.__call__` / `stats/edgestats.py::order`/`size`); `Attr` stats are parameterless.
-    #[pyo3(signature = (degree=None))]
-    fn __call__(&self, py: Python<'_>, degree: Option<usize>) -> PyResult<PyEdgeStat> {
+    /// Re-parametrize an `EdgeStat`. XGI parity: `IDStat.__call__` makes a new stat from exactly
+    /// the arguments given (`stats/__init__.py:74-75`), so a parameter left out takes the stat
+    /// function's default: `order`/`size` take `(degree=None)`, `attrs` takes
+    /// `(attr=None, missing=None)` (`stats/edgestats.py`).
+    #[pyo3(signature = (*args, **kwargs))]
+    fn __call__(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, pyo3::types::PyTuple>,
+        kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<PyEdgeStat> {
         let kind = match &self.kind {
-            EdgeStatKind::Size(_) => EdgeStatKind::Size(degree),
-            EdgeStatKind::Order(_) => EdgeStatKind::Order(degree),
-            EdgeStatKind::Attr(_) => {
-                return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-                    "this Stat does not accept parameters",
-                ))
+            EdgeStatKind::Size(_) | EdgeStatKind::Order(_) => {
+                let [degree] = bind_stat_arguments(args, kwargs, ["degree"])?;
+                let degree: Option<usize> = present(&degree).map(|v| v.extract()).transpose()?;
+                if matches!(self.kind, EdgeStatKind::Size(_)) {
+                    EdgeStatKind::Size(degree)
+                } else {
+                    EdgeStatKind::Order(degree)
+                }
+            }
+            EdgeStatKind::Attr { .. } => {
+                let [attr, missing] = bind_stat_arguments(args, kwargs, ["attr", "missing"])?;
+                let key = present(&attr)
+                    .map(|v| {
+                        v.extract::<String>()
+                            .map_err(|_| PyValueError::new_err("\"attr\" must be str or None"))
+                    })
+                    .transpose()?;
+                let missing = match present(&missing) {
+                    Some(v) => py_any_to_json(v)?,
+                    None => Value::Null,
+                };
+                EdgeStatKind::Attr { key, missing }
             }
         };
         Ok(PyEdgeStat {

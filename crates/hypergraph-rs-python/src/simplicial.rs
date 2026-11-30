@@ -242,10 +242,14 @@ impl PySimplicialComplex {
 
     /// `S.add_node(n, **attr)` — merges the incoming dict into any existing attrs (Task 4 D6
     /// pattern, mirrored from `PyHypergraph::add_node`).
-    #[pyo3(signature = (n, **attr))]
-    fn add_node(&mut self, n: &Bound<'_, PyAny>, attr: Option<Bound<'_, PyDict>>) -> PyResult<()> {
+    #[pyo3(signature = (node, **attr))]
+    fn add_node(
+        &mut self,
+        node: &Bound<'_, PyAny>,
+        attr: Option<Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
         self.frozen_check()?;
-        let core_id = self.node_ids.intern(n)?;
+        let core_id = self.node_ids.intern(node)?;
         let mut merged = match self.inner.node_attrs(&core_id) {
             Some(Value::Object(m)) => m.clone(),
             _ => serde_json::Map::new(),
@@ -305,10 +309,10 @@ impl PySimplicialComplex {
     }
 
     /// `S.remove_simplex_ids_from(ids)`.
-    fn remove_simplex_ids_from(&mut self, ids: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn remove_simplex_ids_from(&mut self, ebunch: &Bound<'_, PyAny>) -> PyResult<()> {
         self.frozen_check()?;
         let mut cores = Vec::new();
-        for id in ids.try_iter()? {
+        for id in ebunch.try_iter()? {
             let id = id?;
             let repr = id.repr().map(|r| r.to_string()).unwrap_or_default();
             cores.push(
@@ -352,9 +356,9 @@ impl PySimplicialComplex {
 
     /// `S.has_simplex(members)` — unknown members (never interned) cannot match, so this is a
     /// read-only lookup (`get_key`, not `intern`).
-    fn has_simplex(&self, members: Bound<'_, PyAny>) -> PyResult<bool> {
+    fn has_simplex(&self, simplex: Bound<'_, PyAny>) -> PyResult<bool> {
         let mut core_members = Vec::new();
-        for m in members.try_iter()? {
+        for m in simplex.try_iter()? {
             match self.node_ids.get_key(&m?)? {
                 Some(c) => core_members.push(c),
                 None => return Ok(false),
@@ -378,7 +382,10 @@ impl PySimplicialComplex {
     /// `S.add_weighted_simplices_from(ebunch_to_add, max_order=None, weight="weight", **attr)`:
     /// every simplex is `(*members, weight_value)`; goes through `add_simplices_from`, `max_order`
     /// included.
-    #[pyo3(signature = (ebunch_to_add, max_order=None, weight=None, **attr))]
+    #[pyo3(
+        signature = (ebunch_to_add, max_order=None, weight=None, **attr),
+        text_signature = "($self, ebunch_to_add, max_order=None, weight='weight', **attr)"
+    )]
     fn add_weighted_simplices_from(
         slf: &Bound<'_, Self>,
         ebunch_to_add: Bound<'_, PyAny>,
@@ -1003,6 +1010,33 @@ impl PySCNodeView {
         self.effective_ids(&sc).len()
     }
 
+    /// `S.nodes(bunch)` — a sub-view scoped to `bunch`, ordered by the global node order. XGI
+    /// parity: `IDView.__call__` → `from_view` (xgi/core/views.py), which raises `IDNotFound` for
+    /// an id not in the complex.
+    fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PySCNodeView> {
+        let sc = self.sc.borrow(py);
+        let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for item in bunch.try_iter()? {
+            let item = item?;
+            let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
+            let core = sc
+                .node_ids
+                .get_key(&item)?
+                .ok_or_else(|| id_not_found(&repr))?;
+            wanted.insert(core);
+        }
+        let ids: Vec<String> = sc
+            .inner
+            .node_ids()
+            .into_iter()
+            .filter(|i| wanted.contains(i))
+            .collect();
+        Ok(PySCNodeView {
+            sc: self.sc.clone_ref(py),
+            ids: Some(ids),
+        })
+    }
+
     fn __iter__(&self, py: Python<'_>) -> PyResult<Py<pyo3::types::PyIterator>> {
         let sc = self.sc.borrow(py);
         let items: Vec<Py<PyAny>> = self
@@ -1137,7 +1171,7 @@ impl PySCEdgeView {
     /// `S.edges(bunch)` — a sub-view scoped to `bunch`, ordered by the global edge order.
     fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PySCEdgeView> {
         let sc = self.sc.borrow(py);
-        let mut wanted: Vec<String> = Vec::new();
+        let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
         for item in bunch.try_iter()? {
             let item = item?;
             let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
@@ -1145,7 +1179,7 @@ impl PySCEdgeView {
                 .edge_ids
                 .get_key(&item)?
                 .ok_or_else(|| id_not_found(&repr))?;
-            wanted.push(core);
+            wanted.insert(core);
         }
         let ids: Vec<String> = sc
             .inner
@@ -1234,7 +1268,7 @@ impl PySCEdgeView {
     /// `S.edges.filterby(stat, val, mode="eq")`: `stat` is `"size"`, `"order"` or, as on
     /// `EdgeView.filterby`, the name of a simplex attribute (simplices without it are left out). `mode` is
     /// one of `EdgeView.filterby`'s modes or a callable `mode(value, val) -> bool`.
-    #[pyo3(signature = (stat, val, mode=None))]
+    #[pyo3(signature = (stat, val, mode=None), text_signature = "($self, stat, val, mode='eq')")]
     fn filterby(
         &self,
         py: Python<'_>,
@@ -1387,10 +1421,11 @@ impl PySCEdgeView {
 /// XGI parity: globalviews.py:19-74. Unknown ids in `nodes`/`edges` are simply not present in the
 /// selection (never interned — read-only, matches `has_node`/`has_edge` id lookups elsewhere).
 #[pyfunction]
-#[pyo3(signature = (h, nodes=None, edges=None, keep_isolates=true))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, nodes=None, edges=None, keep_isolates=true))]
 fn subhypergraph(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     nodes: Option<Bound<'_, PyAny>>,
     edges: Option<Bound<'_, PyAny>>,
     keep_isolates: bool,
@@ -1399,7 +1434,7 @@ fn subhypergraph(
         Some(ns) => {
             let mut v = Vec::new();
             for n in ns.try_iter()? {
-                if let Some(c) = h.node_ids.get_key(&n?)? {
+                if let Some(c) = H.node_ids.get_key(&n?)? {
                     v.push(c);
                 }
             }
@@ -1411,7 +1446,7 @@ fn subhypergraph(
         Some(es) => {
             let mut v = Vec::new();
             for e in es.try_iter()? {
-                if let Some(c) = h.edge_ids.get_key(&e?)? {
+                if let Some(c) = H.edge_ids.get_key(&e?)? {
                     v.push(c);
                 }
             }
@@ -1421,7 +1456,7 @@ fn subhypergraph(
     };
 
     let new_inner = hypergraph_rs::subhypergraph(
-        &h.inner,
+        &H.inner,
         node_core.as_deref(),
         edge_core.as_deref(),
         keep_isolates,
@@ -1431,13 +1466,13 @@ fn subhypergraph(
     // (so `nodes`/`edges` on the sub-hypergraph still yield the original ints/strings/tuples).
     let mut node_ids = PyIdMap::new();
     for nid in new_inner.node_ids() {
-        if let Some(obj) = h.node_ids.get_obj(py, &nid) {
+        if let Some(obj) = H.node_ids.get_obj(py, &nid) {
             node_ids.intern(&obj)?;
         }
     }
     let mut edge_ids = PyIdMap::new();
     for eid in new_inner.edge_ids() {
-        if let Some(obj) = h.edge_ids.get_obj(py, &eid) {
+        if let Some(obj) = H.edge_ids.get_obj(py, &eid) {
             edge_ids.intern(&obj)?;
         }
     }
@@ -1446,7 +1481,7 @@ fn subhypergraph(
         inner: new_inner,
         node_ids,
         edge_ids,
-        net_attr: h.net_attr.clone(),
+        net_attr: H.net_attr.clone(),
     })
 }
 

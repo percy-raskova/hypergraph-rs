@@ -13,7 +13,7 @@ fn test_parse_edgelist_whitespace() {
         "2 3 4 5".to_string(),
         "# a comment".to_string(),
     ];
-    let h = parse_edgelist(lines, None, "#").unwrap();
+    let h = parse_edgelist(lines, None, Some("#")).unwrap();
     assert_eq!(h.num_edges(), 2);
     assert_eq!(h.num_nodes(), 5);
 }
@@ -21,7 +21,7 @@ fn test_parse_edgelist_whitespace() {
 #[test]
 fn test_parse_edgelist_custom_delimiter() {
     let lines = vec!["a,b,c".to_string(), "b,c".to_string()];
-    let h = parse_edgelist(lines, Some(','), "#").unwrap();
+    let h = parse_edgelist(lines, Some(","), Some("#")).unwrap();
     assert_eq!(h.num_edges(), 2);
     let mut m = h.members("0").unwrap();
     m.sort();
@@ -40,8 +40,8 @@ fn test_write_read_edgelist_round_trip() {
     h.add_edge(vec!["3".into(), "4".into()], None, serde_json::Value::Null)
         .unwrap();
     let path = std::env::temp_dir().join("hypergraph_rs_test_edgelist.csv");
-    write_edgelist(&h, &path, ',').unwrap();
-    let h2 = read_edgelist(&path, Some(','), "#").unwrap();
+    write_edgelist(&h, &path, ",").unwrap();
+    let h2 = read_edgelist(&path, Some(","), Some("#")).unwrap();
     assert_eq!(h2.num_edges(), 2);
     assert_eq!(h2.num_nodes(), 4);
     let _ = std::fs::remove_file(&path);
@@ -51,7 +51,7 @@ fn test_write_read_edgelist_round_trip() {
 fn test_parse_bipartite_basic() {
     // node edge pairs: 1->e0, 2->e0, 2->e1
     let lines = vec!["1 e0".to_string(), "2 e0".to_string(), "2 e1".to_string()];
-    let h = parse_bipartite_edgelist(lines, None, "#", false).unwrap();
+    let h = parse_bipartite_edgelist(lines, None, Some("#"), false).unwrap();
     assert_eq!(h.num_nodes(), 2);
     assert_eq!(h.num_edges(), 2);
     let mut m = h.members("e0").unwrap();
@@ -63,7 +63,7 @@ fn test_parse_bipartite_basic() {
 fn test_parse_bipartite_dual_swaps_columns() {
     // dual: first column is edge, second is node
     let lines = vec!["e0 1".to_string(), "e0 2".to_string()];
-    let h = parse_bipartite_edgelist(lines, None, "#", true).unwrap();
+    let h = parse_bipartite_edgelist(lines, None, Some("#"), true).unwrap();
     assert_eq!(h.num_edges(), 1);
     let mut m = h.members("e0").unwrap();
     m.sort();
@@ -73,7 +73,7 @@ fn test_parse_bipartite_dual_swaps_columns() {
 #[test]
 fn test_parse_bipartite_rejects_short_line() {
     let lines = vec!["only-one-token".to_string()];
-    assert!(parse_bipartite_edgelist(lines, None, "#", false).is_err());
+    assert!(parse_bipartite_edgelist(lines, None, Some("#"), false).is_err());
 }
 
 #[test]
@@ -86,8 +86,8 @@ fn test_write_read_bipartite_round_trip() {
     )
     .unwrap();
     let path = std::env::temp_dir().join("hypergraph_rs_test_bipartite.csv");
-    write_bipartite_edgelist(&h, &path, ' ').unwrap();
-    let h2 = read_bipartite_edgelist(&path, None, "#", false).unwrap();
+    write_bipartite_edgelist(&h, &path, " ").unwrap();
+    let h2 = read_bipartite_edgelist(&path, None, Some("#"), false).unwrap();
     assert_eq!(h2.num_edges(), 1);
     assert_eq!(h2.num_nodes(), 2);
     let _ = std::fs::remove_file(&path);
@@ -110,8 +110,8 @@ fn test_write_read_incidence_round_trip() {
     )
     .unwrap();
     let path = std::env::temp_dir().join("hypergraph_rs_test_incidence.csv");
-    write_incidence_matrix(&h, &path, ' ').unwrap();
-    let h2 = read_incidence_matrix(&path, None).unwrap();
+    write_incidence_matrix(&h, &path, " ").unwrap();
+    let h2 = read_incidence_matrix(&path, None, Some("#")).unwrap();
     assert_eq!(h2.num_nodes(), 3);
     assert_eq!(h2.num_edges(), 2);
     // positional edge "0" has members {0,1}
@@ -245,4 +245,89 @@ fn test_bigg_reversible_reaction_emits_two_edges() {
         dh.edge_attrs("r1_reverse").unwrap()["name"],
         serde_json::json!("rev")
     );
+}
+
+// XGI 1.1 line semantics (`xgi/readwrite/edgelist.py`, `bipartite.py`): measured against XGI in
+// the 2026-11-30 signature-parity pass.
+
+#[test]
+fn test_parse_edgelist_newline_only_line_is_an_empty_edge() {
+    // A file iterated line by line gives "\n" for a blank line: XGI adds an empty edge for it,
+    // which is how XGI's own writer stores an empty edge.
+    let h = parse_edgelist(["1 2\n", "\n", "3 4\n"], None, Some("#")).unwrap();
+    assert_eq!(h.num_edges(), 3);
+    assert_eq!(h.members("1").unwrap(), Vec::<String>::new());
+    // An empty string (the line was all comment) is skipped.
+    let h = parse_edgelist(["1 2", "# all comment", ""], None, Some("#")).unwrap();
+    assert_eq!(h.num_edges(), 1);
+}
+
+#[test]
+fn test_parse_edgelist_splits_literally_on_a_delimiter() {
+    let h = parse_edgelist(["1, 2", "3,,4"], Some(","), Some("#")).unwrap();
+    let mut first = h.members("0").unwrap();
+    first.sort();
+    assert_eq!(first, vec![" 2".to_string(), "1".to_string()]);
+    let mut second = h.members("1").unwrap();
+    second.sort();
+    assert_eq!(
+        second,
+        vec!["".to_string(), "3".to_string(), "4".to_string()]
+    );
+    let h = parse_edgelist(["a::b", "c:d::e"], Some("::"), None).unwrap();
+    let mut second = h.members("1").unwrap();
+    second.sort();
+    assert_eq!(second, vec!["c:d".to_string(), "e".to_string()]);
+}
+
+#[test]
+fn test_parse_edgelist_without_comments_keeps_the_marker() {
+    let h = parse_edgelist(["1 2 #"], None, None).unwrap();
+    let mut m = h.members("0").unwrap();
+    m.sort();
+    assert_eq!(m, vec!["#".to_string(), "1".to_string(), "2".to_string()]);
+}
+
+#[test]
+fn test_edgelist_round_trips_an_empty_edge() {
+    let mut h: Hypergraph = Hypergraph::new();
+    h.add_edge(vec!["1".into()], None, serde_json::Value::Null)
+        .unwrap();
+    h.add_edge(vec![], None, serde_json::Value::Null).unwrap();
+    for delimiter in [" ", ","] {
+        let mut buf = Vec::new();
+        hypergraph_rs::readwrite::write_edgelist_to(&h, &mut buf, delimiter).unwrap();
+        let h2 = hypergraph_rs::readwrite::read_edgelist_from(
+            buf.as_slice(),
+            Some(delimiter),
+            Some("#"),
+        )
+        .unwrap();
+        assert_eq!(h2.num_edges(), 2, "delimiter {delimiter:?}");
+        assert_eq!(h2.edge_size("1"), Some(0), "delimiter {delimiter:?}");
+    }
+}
+
+#[test]
+fn test_parse_bipartite_rejects_a_whitespace_line() {
+    let err = parse_bipartite_edgelist(["a e1\n", "\n"], None, Some("#"), false).unwrap_err();
+    assert!(err
+        .to_string()
+        .contains(hypergraph_rs::readwrite::bipartite::SHORT_LINE));
+    // An empty string is skipped, as in XGI.
+    let h = parse_bipartite_edgelist(["a e1", "", "b e1"], None, Some("#"), false).unwrap();
+    assert_eq!(h.num_nodes(), 2);
+}
+
+#[test]
+fn test_parse_incidence_matrix_keeps_isolated_nodes_and_rejects_bad_cells() {
+    use hypergraph_rs::readwrite::parse_incidence_matrix;
+    let h = parse_incidence_matrix(["0 1 # x", "", "1 0", "0 0"], None, Some("#")).unwrap();
+    assert_eq!(h.node_ids(), vec!["0", "1", "2"]);
+    assert_eq!(h.edge_ids(), vec!["0", "1"]);
+    assert_eq!(h.members("0").unwrap(), vec!["1".to_string()]);
+    assert!(parse_incidence_matrix(["1 x"], None, Some("#")).is_err());
+    assert!(parse_incidence_matrix(["1 0", "1"], None, Some("#")).is_err());
+    let h = parse_incidence_matrix(["1, 0", "0, 2.5"], Some(","), None).unwrap();
+    assert_eq!(h.members("1").unwrap(), vec!["1".to_string()]);
 }

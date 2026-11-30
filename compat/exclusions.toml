@@ -165,30 +165,6 @@ class = "deferred-symbol"
 reason = "deferred: uniform_planted_partition_model (XGI 1.0 renamed uniform_HPPM; generators, §A ledger). No task of the raise to XGI 1.1 builds it."
 
 [[test_exclusion]]
-path = "readwrite/test_edgelist.py"
-test = "test_write_edgelist_compressed"
-class = "deferred-symbol"
-reason = "deferred: gzip/xz compression (write_edgelist(**kwargs) -> xopen) not implemented — would require adding flate2 (pure-Rust, fine) AND a system-liblzma-linked xz crate; the latter is a risky new native dependency to introduce mid-binding-fix, out of scope for this pass (Task 15 triage bucket 3)."
-
-[[test_exclusion]]
-path = "readwrite/test_edgelist.py"
-test = "test_write_edgelist_compressed_format"
-class = "deferred-symbol"
-reason = "deferred: same compression gap as test_write_edgelist_compressed."
-
-[[test_exclusion]]
-path = "readwrite/test_bipartite_edgelist.py"
-test = "test_write_bipartite_edgelist_compressed"
-class = "deferred-symbol"
-reason = "deferred: same compression gap as test_edgelist.py::test_write_edgelist_compressed."
-
-[[test_exclusion]]
-path = "readwrite/test_bipartite_edgelist.py"
-test = "test_write_bipartite_edgelist_compressed_format"
-class = "deferred-symbol"
-reason = "deferred: same compression gap as test_edgelist.py::test_write_edgelist_compressed."
-
-[[test_exclusion]]
 path = "readwrite/test_hif.py"
 test = "test_write_hif_collection_compressed"
 class = "deferred-symbol"
