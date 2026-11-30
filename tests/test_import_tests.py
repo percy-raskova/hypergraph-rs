@@ -101,6 +101,7 @@ def _make_repo(tmp_path: pathlib.Path) -> tuple[pathlib.Path, dict[str, str]]:
     repo = tmp_path / "xgi"
     (repo / "tests" / "a").mkdir(parents=True)
     _git(repo, "init", "-q")
+    (repo / "LICENSE.md").write_text("Copyright (C) XGI Developers\n")
     (repo / "tests" / "conftest.py").write_text("import xgi\n")
     (repo / "tests" / "a" / "test_x.py").write_text("import xgi\n")
     first = _commit(repo, "vT")
@@ -132,6 +133,25 @@ def test_import_prunes_only_upstream_files_and_keeps_repo_code(tmp_path, monkeyp
         "import hypergraph_rs as xgi\n" + sentinel_line("U") + "\nREPO = 1\n"
     )
     assert [f.path for f in read_lock(lock).files] == ["b/test_y.py"]
+    license_file = (ported / "LICENSE-XGI.md").read_text()
+    assert "`vU`" in license_file and shas["vU"] in license_file
+    assert license_file.endswith("Copyright (C) XGI Developers\n")
+
+
+def test_a_tag_without_a_license_is_refused(tmp_path, monkeypatch):
+    repo = tmp_path / "xgi"
+    (repo / "tests").mkdir(parents=True)
+    _git(repo, "init", "-q")
+    (repo / "tests" / "conftest.py").write_text("import xgi\n")
+    sha = _commit(repo, "vL")
+    monkeypatch.setattr(it, "KNOWN_TAGS", {"vL": sha})
+    ported = tmp_path / "ported"
+    ported.mkdir()
+    conftest = tmp_path / "conftest.py"
+    conftest.write_text(sentinel_line("L") + "\n")
+    with pytest.raises(UpstreamImportError, match="LICENSE.md"):
+        import_tests("vL", repo=repo, ported=ported, conftest=conftest, lock=tmp_path / "l.toml")
+    assert list(ported.iterdir()) == []
 
 
 def test_a_data_file_under_tests_is_refused(tmp_path, monkeypatch):

@@ -191,7 +191,8 @@ def test_no_test_entry_hides_behind_a_skip_class() -> None:
 
 
 def test_every_owner_is_known() -> None:
-    """An owner names a later task of the raise to XGI 1.1 or a later plan of its own."""
+    """An owner names a later plan of its own; the raise to XGI 1.1 left no entry with one of its tasks."""
+    assert not OWNER_PATTERN.match("T20"), "only a later plan can own an entry: the raise to XGI 1.1 is closed"
     bad = sorted(
         f"{key}: {owner}"
         for key, owner in [*ENTRY_OWNERS.items(), *FILE_OWNERS.items()]

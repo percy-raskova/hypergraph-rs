@@ -179,3 +179,13 @@ def test_lock_agrees_with_the_installed_wheel() -> None:
     assert locked == wheel, "the lock and the wheel hold different upstream test files"
     conftest = hashlib.sha256((UPSTREAM / "conftest.py").read_bytes()).hexdigest()
     assert lock.conftest_sha256 == conftest
+
+
+def test_xgi_license_travels_with_the_tests() -> None:
+    lock = read_lock()
+    license_file = PORTED / "LICENSE-XGI.md"
+    assert license_file.exists(), "tests/ported/LICENSE-XGI.md is missing: run tools.import_tests at the lock's tag"
+    text = license_file.read_text(encoding="utf-8")
+    assert f"`{lock.tag}`" in text and lock.commit in text, "the license names another tag or commit than the lock"
+    assert "XGI Developers" in text
+    assert "Battelle" in text

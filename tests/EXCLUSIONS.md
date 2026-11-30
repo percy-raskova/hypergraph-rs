@@ -46,13 +46,40 @@ TARGET: every non-excluded test passes. The ledger is append-only and any exclus
 
 ## Owners, and what a re-import files
 
-An entry may carry an `owner` (`tools/taxonomy.py` `OWNER_PATTERN`): `xgi-1-1-raise:T10` to `T20` names the
-task of `plans/2026-11-21-xgi-1-1-raise.md` that clears it, and `later:online-loaders`,
-`later:stat-functions` and `later:doc-examples` name a later plan of its own. The test's strict expected
-failure carries the owner in its reason as `[owner:<owner>]`. An entry with no owner is a standing gap
-that the raise does not close, and its reason says why.
+An entry may carry an `owner` (`tools/taxonomy.py` `OWNER_PATTERN`): `later:online-loaders`, `later:stat-functions`
+and `later:doc-examples` each name a later plan of its own. The test's strict expected failure carries the owner in
+its reason as `[owner:<owner>]`. An entry with no owner is a standing gap, and its reason says why. The raise to
+XGI 1.1 (the plan of 2026-11-21 in `plans/`) gave the entries each of its tasks cleared an owner naming that task;
+it closed with none left, and those owners are now refused.
 
 After a re-import (`mise run py:import-tests <tag>`), run the ported suite, read each failure, and file it
 by its real cause. A failure that the plan's table did not predict gets a reason that starts with
 `found at the flip:` and is listed in the commit message. An entry whose test now passes is removed, since
 a strict expected failure fails the run when it passes.
+
+## The later plans
+
+Each later plan starts from the entries this registry leaves with its owner
+(`rg -n 'owner = "later:' compat/exclusions.toml`).
+
+### Online data loaders (`later:online-loaders`)
+
+`load_ahorn_data`, `load_hypergraphx_data`, `request_from_url` and its cached form, with certificates checked by
+default. Entries: the file exclusions `readwrite/test_ahorn_data.py` and `readwrite/test_hypergraphx_data.py`, and
+`utils/test_utilities.py` `test_successful_requests`, `test_connection_error`, `test_http_error`,
+`test_invalid_mode`.
+
+### User-defined statistics (`later:stat-functions`)
+
+`nodestat_func`, `edgestat_func`, `dinodestat_func`, `diedgestat_func`, `dispatch_stat`, `dispatch_many_stats`
+and the network objects' `__getattr__` proxy for them. Entries: the file exclusion
+`stats/test_core_stats_functions.py` (57 tests, 7 of them matplotlib plotting that stay out),
+`core/test_views.py` `test_custom_stat_still_works`, and `test_getattr_only_proxies_stats` in
+`core/test_hypergraph.py` and `core/test_dihypergraph.py`.
+
+### XGI's documentation examples as tests (`later:doc-examples`)
+
+An extractor over XGI 1.1's docstrings that runs their examples against `hypergraph_rs`. The size of the work:
+658 `>>>` lines in 30 modules of XGI 1.1, none of them run today. No registry entry carries this owner yet: the
+examples are not tests in XGI's suite, so the extractor files its own entries when it lands. It needs the pin
+and the lock (`compat/upstream_tests.toml` names the commit).

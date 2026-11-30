@@ -10,7 +10,7 @@
 #   name    = "get"               # the missing public name
 #   class   = "binding-gap"        # one of tools/taxonomy.py CLASSES
 #   reason  = "..."
-#   owner   = "xgi-1-1-raise:T14" # optional; the task or plan that closes it
+#   owner   = "later:stat-functions" # optional; the later plan that closes it
 
 [[gap]]
 subject = "DiHypergraph"
@@ -28,7 +28,7 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 subject = "DiHypergraph.edges"
 name = "duplicate_groups"
 class = "divergence"
-reason = "XGI 1.1's inherited duplicate_groups on the directed views groups by the keys of each {in, out} dict, so every id lands in one group (an upstream defect); the library leaves the method out. Task 21 registers it in compat/divergences.toml."
+reason = "XGI 1.1's inherited duplicate_groups on the directed views groups by the keys of each {in, out} dict, so every id lands in one group (an upstream defect); the library leaves the method out (compat/divergences.toml D40)."
 
 [[gap]]
 subject = "DiHypergraph.edges"
@@ -100,7 +100,7 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 subject = "DiHypergraph.nodes"
 name = "duplicate_groups"
 class = "divergence"
-reason = "XGI 1.1's inherited duplicate_groups on the directed views groups by the keys of each {in, out} dict, so every id lands in one group (an upstream defect); the library leaves the method out. Task 21 registers it in compat/divergences.toml."
+reason = "XGI 1.1's inherited duplicate_groups on the directed views groups by the keys of each {in, out} dict, so every id lands in one group (an upstream defect); the library leaves the method out (compat/divergences.toml D40)."
 
 [[gap]]
 subject = "DiHypergraph.nodes"

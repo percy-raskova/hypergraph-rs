@@ -4,7 +4,8 @@ Usage: python -m tools.import_tests <tag> [--repo PATH]
 
 The tests are read with git from a clone of XGI (never run, never imported),
 rewritten so that they test this library instead of the real XGI, and written
-to tests/ported together with tests/conftest.py's upstream section. The lock
+to tests/ported together with tests/conftest.py's upstream section and XGI's
+license at the tag (tests/ported/LICENSE-XGI.md), which travels with the copies. The lock
 (compat/upstream_tests.toml) records the tag, its commit and the sha256 of
 every upstream file, so the integrity check can compare the ported copies with
 the wheel and the oracle guard can tell upstream files from repo-authored ones.
@@ -35,6 +36,7 @@ CACHE: pathlib.Path = ROOT / ".cache" / "xgi"
 LOCK: pathlib.Path = ROOT / "compat" / "upstream_tests.toml"
 PORTED: pathlib.Path = ROOT / "tests" / "ported"
 CONFTEST: pathlib.Path = ROOT / "tests" / "conftest.py"
+LICENSE_NAME = "LICENSE-XGI.md"
 
 _IMPORT_ROOT = re.compile(r"^(\s*)import xgi(\s*)$")
 _FROM_ROOT = re.compile(r"^(\s*)from xgi(\.|\s)")
@@ -197,6 +199,26 @@ def upstream_tests(repo: pathlib.Path, tag: str) -> dict[str, bytes]:
     return files
 
 
+def upstream_license(repo: pathlib.Path, tag: str) -> bytes:
+    """XGI's LICENSE.md at the tag, byte for byte."""
+    try:
+        return _git(repo, "show", f"{tag}:LICENSE.md")
+    except UpstreamImportError as error:
+        raise UpstreamImportError(f"{tag} has no LICENSE.md: {error}") from None
+
+
+def license_text(tag: str, commit: str, upstream: bytes) -> bytes:
+    """tests/ported/LICENSE-XGI.md: a header naming XGI, the tag and the commit, then XGI's license."""
+    header = (
+        "# XGI's license\n\n"
+        "The test files in this directory that `compat/upstream_tests.toml` lists are copied from XGI\n"
+        f"(https://github.com/xgi-org/xgi), tag `{tag}`, commit `{commit}`, with only the import rewrite of\n"
+        "`tools/import_tests.py` applied. XGI's license at that tag follows, byte for byte.\n\n"
+        "---\n\n"
+    )
+    return header.encode("utf-8") + upstream
+
+
 @dataclass(frozen=True)
 class UpstreamFile:
     path: str
@@ -253,6 +275,7 @@ def import_tests(
     if repo is None:
         repo = ensure_repo()
     files = upstream_tests(repo, tag)
+    license_bytes = license_text(tag, commit, upstream_license(repo, tag))
     if "conftest.py" not in files:
         raise UpstreamImportError(f"{tag} has no tests/conftest.py")
 
@@ -292,6 +315,8 @@ def import_tests(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(texts[rel].encode("utf-8"))
     conftest.write_bytes(new_conftest.encode("utf-8"))
+    ported.mkdir(parents=True, exist_ok=True)
+    (ported / LICENSE_NAME).write_bytes(license_bytes)
 
     result = Lock(
         tag=tag,

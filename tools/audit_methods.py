@@ -4,7 +4,7 @@
 `tools/audit_symbols.py` compares `__all__` only. This compares `dir()` of the same object
 built the same way on both sides, and lists every public name XGI has that the library
 lacks. Names the library has and XGI lacks are the library's own and are not audited
-(Task 15 of plans/2026-11-21-xgi-1-1-raise.md handles the view methods XGI 1.1 forbids).
+(the view methods XGI 1.1 forbids on the network objects are gone since 0.3.0).
 Registered in `compat/method_gaps.toml`; see `tests/test_method_audit.py`.
 
 Callers must call `tools.gen_manifest.require_xgi_target()` first: this only imports xgi

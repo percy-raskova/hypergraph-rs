@@ -23,6 +23,7 @@ CLASSES: frozenset[str] = frozenset(
     }
 )
 
-OWNER_PATTERN = re.compile(r"^(xgi-1-1-raise:T(1[0-9]|20)|later:(online-loaders|stat-functions|doc-examples))$")
-"""Who clears an exclusion entry: a later task of the raise to XGI 1.1 (plans/2026-11-21-xgi-1-1-raise.md)
-or a later plan of its own. An entry with no owner is a standing gap that the raise does not close."""
+OWNER_PATTERN = re.compile(r"^later:(online-loaders|stat-functions|doc-examples)$")
+"""Who clears an exclusion entry: a later plan of its own. The raise to XGI 1.1 (the plan of 2026-11-21 in plans/)
+cleared every entry its tasks owned, so its task owners are no longer accepted. An entry with no owner is a standing
+gap, and its reason says why."""
