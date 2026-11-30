@@ -187,23 +187,24 @@ fn weighted_incidence_dense(m: &sprs::CsMat<f64>, data: &[f64]) -> ndarray::Arra
 
 /// `xgi.incidence_matrix(H, order=None, sparse=True, index=False, weight=None)`.
 #[pyfunction]
-#[pyo3(signature = (h, order=None, sparse=true, index=false, weight=None))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, order=None, sparse=true, index=false, weight=None))]
 fn incidence_matrix(
     py: Python<'_>,
-    h: Bound<'_, PyHypergraph>,
+    H: Bound<'_, PyHypergraph>,
     order: Option<usize>,
     sparse: bool,
     index: bool,
     weight: Option<Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     let (m, rows, cols) = {
-        let h_ref = h.borrow();
+        let h_ref = H.borrow();
         hypergraph_rs::linalg::incidence_matrix_sparse(&h_ref.inner, order)
     };
-    let h_any = h.clone().into_any();
+    let h_any = H.clone().into_any();
     let data: Option<Vec<f64>> = match &weight {
         Some(w) => {
-            let h_ref = h.borrow();
+            let h_ref = H.borrow();
             Some(weighted_incidence_data(
                 py,
                 &m,
@@ -217,7 +218,7 @@ fn incidence_matrix(
         }
         None => None,
     };
-    let h_ref = h.borrow();
+    let h_ref = H.borrow();
     if sparse {
         let arr = match &data {
             Some(d) => to_scipy_csr_data(py, &m, d)?,
@@ -252,99 +253,104 @@ fn incidence_matrix(
 
 /// `xgi.adjacency_matrix(H, order=None, sparse=True, s=1, weighted=False, index=False)`.
 #[pyfunction]
-#[pyo3(signature = (h, order=None, sparse=true, s=1, weighted=false, index=false))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, order=None, sparse=true, s=1, weighted=false, index=false))]
 fn adjacency_matrix(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     order: Option<usize>,
     sparse: bool,
     s: usize,
     weighted: bool,
     index: bool,
 ) -> PyResult<Py<PyAny>> {
-    let (m, rows) = hypergraph_rs::linalg::adjacency_matrix(&h.inner, order, s, weighted);
+    let (m, rows) = hypergraph_rs::linalg::adjacency_matrix(&H.inner, order, s, weighted);
     let dense = dense2_to_pyarray(py, m)?;
     let matrix = if sparse {
         dense_to_scipy_csr(py, &dense)?
     } else {
         dense
     };
-    with_index1(py, matrix, &rows, &h.node_ids, index)
+    with_index1(py, matrix, &rows, &H.node_ids, index)
 }
 
 /// `xgi.intersection_profile(H, order=None, sparse=True, index=False)`. Row/col ids = edge ids.
 #[pyfunction]
-#[pyo3(signature = (h, order=None, sparse=true, index=false))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, order=None, sparse=true, index=false))]
 fn intersection_profile(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     order: Option<usize>,
     sparse: bool,
     index: bool,
 ) -> PyResult<Py<PyAny>> {
-    let (m, cols) = hypergraph_rs::linalg::intersection_profile(&h.inner, order);
+    let (m, cols) = hypergraph_rs::linalg::intersection_profile(&H.inner, order);
     let dense = dense2_to_pyarray(py, m)?;
     let matrix = if sparse {
         dense_to_scipy_csr(py, &dense)?
     } else {
         dense
     };
-    with_index1(py, matrix, &cols, &h.edge_ids, index)
+    with_index1(py, matrix, &cols, &H.edge_ids, index)
 }
 
 /// `xgi.degree_matrix(H, order=None, index=False)`. Always a 1-D dense numpy array (no `sparse`
 /// parameter in XGI's own signature).
 #[pyfunction]
-#[pyo3(signature = (h, order=None, index=false))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, order=None, index=false))]
 fn degree_matrix(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     order: Option<usize>,
     index: bool,
 ) -> PyResult<Py<PyAny>> {
-    let (k, rows) = hypergraph_rs::linalg::degree_matrix(&h.inner, order);
+    let (k, rows) = hypergraph_rs::linalg::degree_matrix(&H.inner, order);
     let arr = dense1_to_pyarray(py, k)?;
-    with_index1(py, arr, &rows, &h.node_ids, index)
+    with_index1(py, arr, &rows, &H.node_ids, index)
 }
 
 /// `xgi.clique_motif_matrix(H, sparse=True, index=False)` = `adjacency_matrix(H, None, 1, True)`.
 #[pyfunction]
-#[pyo3(signature = (h, sparse=true, index=false))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, sparse=true, index=false))]
 fn clique_motif_matrix(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     sparse: bool,
     index: bool,
 ) -> PyResult<Py<PyAny>> {
-    let (m, rows) = hypergraph_rs::linalg::clique_motif_matrix(&h.inner);
+    let (m, rows) = hypergraph_rs::linalg::clique_motif_matrix(&H.inner);
     let dense = dense2_to_pyarray(py, m)?;
     let matrix = if sparse {
         dense_to_scipy_csr(py, &dense)?
     } else {
         dense
     };
-    with_index1(py, matrix, &rows, &h.node_ids, index)
+    with_index1(py, matrix, &rows, &H.node_ids, index)
 }
 
 /// `xgi.laplacian(H, order=1, sparse=False, rescale_per_node=False, index=False)`.
 #[pyfunction]
-#[pyo3(signature = (h, order=1, sparse=false, rescale_per_node=false, index=false))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, order=1, sparse=false, rescale_per_node=false, index=false))]
 fn laplacian(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     order: usize,
     sparse: bool,
     rescale_per_node: bool,
     index: bool,
 ) -> PyResult<Py<PyAny>> {
-    let (l, rows) = hypergraph_rs::linalg::laplacian(&h.inner, order, rescale_per_node);
+    let (l, rows) = hypergraph_rs::linalg::laplacian(&H.inner, order, rescale_per_node);
     let dense = dense2_to_pyarray(py, l)?;
     let matrix = if sparse {
         dense_to_scipy_csr(py, &dense)?
     } else {
         dense
     };
-    with_index1(py, matrix, &rows, &h.node_ids, index)
+    with_index1(py, matrix, &rows, &H.node_ids, index)
 }
 
 /// `xgi.multiorder_laplacian(H, orders, weights, sparse=False, rescale_per_node=False, index=False)`.
@@ -352,10 +358,11 @@ fn laplacian(
 /// via `assert_eq!`, so the length check is duplicated here to surface a catchable `ValueError`
 /// instead of a Rust-panic `PanicException`.
 #[pyfunction]
-#[pyo3(signature = (h, orders, weights, sparse=false, rescale_per_node=false, index=false))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, orders, weights, sparse=false, rescale_per_node=false, index=false))]
 fn multiorder_laplacian(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     orders: Vec<usize>,
     weights: Vec<f64>,
     sparse: bool,
@@ -371,7 +378,7 @@ fn multiorder_laplacian(
     // contribution is silently dropped rather than dividing by a zero mean (laplacian_matrix.py:172-179).
     let warnings = py.import("warnings")?;
     for &d in &orders {
-        let (k, _) = hypergraph_rs::linalg::degree_matrix(&h.inner, Some(d));
+        let (k, _) = hypergraph_rs::linalg::degree_matrix(&H.inner, Some(d));
         if k.iter().all(|&v| v == 0.0) {
             let msg = format!(
                 "No edges of order {d}. Contribution of that order is zero. Its weight is effectively zero."
@@ -380,28 +387,29 @@ fn multiorder_laplacian(
         }
     }
     let (l, rows) =
-        hypergraph_rs::linalg::multiorder_laplacian(&h.inner, &orders, &weights, rescale_per_node);
+        hypergraph_rs::linalg::multiorder_laplacian(&H.inner, &orders, &weights, rescale_per_node);
     let dense = dense2_to_pyarray(py, l)?;
     let matrix = if sparse {
         dense_to_scipy_csr(py, &dense)?
     } else {
         dense
     };
-    with_index1(py, matrix, &rows, &h.node_ids, index)
+    with_index1(py, matrix, &rows, &H.node_ids, index)
 }
 
 /// `xgi.normalized_hypergraph_laplacian(H, weighted=False, sparse=True, index=False)`. Isolated
 /// nodes → `XGIError` (core `LinalgError::IsolatedNodes`).
 #[pyfunction]
-#[pyo3(signature = (h, weighted=false, sparse=true, index=false))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, weighted=false, sparse=true, index=false))]
 fn normalized_hypergraph_laplacian(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     weighted: bool,
     sparse: bool,
     index: bool,
 ) -> PyResult<Py<PyAny>> {
-    let (l, rows) = hypergraph_rs::linalg::normalized_hypergraph_laplacian(&h.inner, weighted)
+    let (l, rows) = hypergraph_rs::linalg::normalized_hypergraph_laplacian(&H.inner, weighted)
         .map_err(|e| xgi_error(e.to_string()))?;
     let dense = dense2_to_pyarray(py, l)?;
     let matrix = if sparse {
@@ -409,7 +417,7 @@ fn normalized_hypergraph_laplacian(
     } else {
         dense
     };
-    with_index1(py, matrix, &rows, &h.node_ids, index)
+    with_index1(py, matrix, &rows, &H.node_ids, index)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

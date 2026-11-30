@@ -25,6 +25,7 @@ use hypergraph_rs::generators as gen;
 use hypergraph_rs::generators::uniform::PType;
 
 use crate::hypergraph::{int_or_str_pyobj, PyHypergraph};
+use crate::network::empty_network;
 use crate::pyid::PyIdMap;
 use crate::simplicial::PySimplicialComplex;
 
@@ -38,17 +39,43 @@ fn parse_p_type(p_type: &str) -> PyResult<PType> {
     }
 }
 
-/// `xgi.empty_hypergraph()`.
+/// `xgi.empty_hypergraph(create_using=None, default=None)`: `create_using` is a network to clear
+/// and reuse or a constructor to call, `default` the constructor used when it is `None` (else
+/// `Hypergraph`), as XGI's `_empty_network` reads them.
 #[pyfunction]
-fn empty_hypergraph(py: Python<'_>) -> PyResult<PyHypergraph> {
-    PyHypergraph::from_core_with_int_ids(py, gen::empty_hypergraph())
+#[pyo3(signature = (create_using=None, default=None))]
+fn empty_hypergraph(
+    py: Python<'_>,
+    create_using: Option<&Bound<'_, PyAny>>,
+    default: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    empty_network(py, create_using, default)?.finish(
+        py,
+        || PyHypergraph::from_core_with_int_ids(py, gen::empty_hypergraph()),
+        |_| Ok(()),
+    )
 }
 
-/// `xgi.trivial_hypergraph(n=1)`.
+/// `xgi.trivial_hypergraph(n=1, create_using=None, default=None)`: `n` nodes `0..n`, no edges.
 #[pyfunction]
-#[pyo3(signature = (n=1))]
-fn trivial_hypergraph(py: Python<'_>, n: usize) -> PyResult<PyHypergraph> {
-    PyHypergraph::from_core_with_int_ids(py, gen::trivial_hypergraph(n))
+#[pyo3(signature = (n=1, create_using=None, default=None))]
+fn trivial_hypergraph(
+    py: Python<'_>,
+    n: usize,
+    create_using: Option<&Bound<'_, PyAny>>,
+    default: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    empty_network(py, create_using, default)?.finish(
+        py,
+        || PyHypergraph::from_core_with_int_ids(py, gen::trivial_hypergraph(n)),
+        |h| {
+            h.call_method1(
+                "add_nodes_from",
+                (pyo3::types::PyRange::new(py, 0, n as isize)?,),
+            )?;
+            Ok(())
+        },
+    )
 }
 
 /// `xgi.complete_hypergraph(N, order=None, max_order=None, include_singletons=False)`. XGI's
@@ -72,15 +99,16 @@ fn complete_hypergraph(
 
 /// `xgi.complement(H)` — same node set as `H` (XGI parity), fresh int edge ids.
 #[pyfunction]
-fn complement(py: Python<'_>, h: &PyHypergraph) -> PyResult<PyHypergraph> {
-    let core = gen::complement(&h.inner);
+#[allow(non_snake_case)]
+fn complement(py: Python<'_>, H: &PyHypergraph) -> PyResult<PyHypergraph> {
+    let core = gen::complement(&H.inner);
     let mut edge_ids = PyIdMap::new();
     for eid in core.edge_ids() {
         edge_ids.intern(&int_or_str_pyobj(py, &eid)?)?;
     }
     Ok(PyHypergraph {
         inner: core,
-        node_ids: h.node_ids.clone_via_py(py),
+        node_ids: H.node_ids.clone_via_py(py),
         edge_ids,
         net_attr: serde_json::Map::new(),
     })
@@ -363,15 +391,16 @@ fn uniform_configuration_model(
 
 /// `xgi.random_simplicial_complex(N, ps, seed=None)`.
 #[pyfunction]
-#[pyo3(signature = (n, ps, seed=None))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (N, ps, seed=None))]
 fn random_simplicial_complex(
     py: Python<'_>,
-    n: usize,
+    N: usize,
     ps: Vec<f64>,
     seed: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PySimplicialComplex> {
     let seed = crate::seed::extract_seed(seed)?;
-    let core = gen::random_simplicial_complex(n, &ps, seed)
+    let core = gen::random_simplicial_complex(N, &ps, seed)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     PySimplicialComplex::from_core_with_int_ids(py, core)
 }

@@ -20,7 +20,7 @@ raster-png = ["cells3d", "hypergraph-rs/raster-png"]
 
 [dependencies]
 # Turn on every built module (spec Sec10.1 `all` minus `network` — no network reads in the gate).
-hypergraph-rs = { path = "../hypergraph-rs", version = "0.3.0", features = [
+hypergraph-rs = { path = "../hypergraph-rs", version = "0.4.0", features = [
     "algorithms", "generators", "stats", "readwrite", "layout", "viz",
     "communities", "convert",
 ] }

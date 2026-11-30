@@ -13,20 +13,21 @@ use crate::hypergraph::PyHypergraph;
 /// node ids to their cluster (clusters begin at 0). Deterministic under `seed`; structural
 /// (not exact-XGI) parity per §9.4 (eigendecomposition/k-means, not a bit-for-bit contract).
 #[pyfunction]
-#[pyo3(signature = (h, k=2, max_iter=1_000, seed=None))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, k=2, max_iter=1_000, seed=None))]
 fn spectral_clustering(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     k: usize,
     max_iter: usize,
     seed: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyDict>> {
     let seed = crate::seed::extract_seed(seed)?;
-    let labels = core_comm::spectral_clustering(&h.inner, k, max_iter, seed)
+    let labels = core_comm::spectral_clustering(&H.inner, k, max_iter, seed)
         .map_err(|e| xgi_error(e.to_string()))?;
     let out = PyDict::new(py);
     for (nid, cluster) in labels {
-        if let Some(obj) = h.node_ids.get_obj(py, &nid) {
+        if let Some(obj) = H.node_ids.get_obj(py, &nid) {
             out.set_item(obj, cluster)?;
         }
     }

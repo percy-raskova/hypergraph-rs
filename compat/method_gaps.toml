@@ -13,12 +13,6 @@
 #   owner   = "later:stat-functions" # optional; the later plan that closes it
 
 [[gap]]
-subject = "DiHypergraph"
-name = "clear"
-class = "binding-gap"
-reason = "The core has this method; the Python class does not bind it."
-
-[[gap]]
 subject = "DiHypergraph.edges"
 name = "attrs"
 class = "binding-gap"
@@ -161,12 +155,6 @@ subject = "DiHypergraph.nodes"
 name = "values"
 class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph"
-name = "clear"
-class = "binding-gap"
-reason = "The core has this method; the Python class does not bind it."
 
 [[gap]]
 subject = "Hypergraph"

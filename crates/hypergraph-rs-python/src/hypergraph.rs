@@ -300,7 +300,10 @@ impl PyHypergraph {
     /// `H.add_weighted_edges_from(ebunch, weight="weight", **attr)`: every `edge` is
     /// `(*members, weight_value)`; goes through `add_edges_from` with `{weight: value}` as the edge's
     /// attributes.
-    #[pyo3(signature = (ebunch, weight=None, **attr))]
+    #[pyo3(
+        signature = (ebunch, weight=None, **attr),
+        text_signature = "($self, ebunch, weight='weight', **attr)"
+    )]
     fn add_weighted_edges_from(
         slf: &Bound<'_, Self>,
         ebunch: Bound<'_, PyAny>,
@@ -328,7 +331,7 @@ impl PyHypergraph {
 
     /// `H.add_edges_from(ebunch_to_add, **attr)` — Formats 1-5 (hypergraph.py:633-819).
     #[pyo3(signature = (ebunch_to_add, **attr))]
-    fn add_edges_from(
+    pub(crate) fn add_edges_from(
         &mut self,
         py: Python<'_>,
         ebunch_to_add: Bound<'_, PyAny>,
@@ -479,10 +482,14 @@ impl PyHypergraph {
 
     /// `H.add_node(n, **attr)` — merges the incoming dict into any existing attrs
     /// (core `add_node` REPLACES; the binding composes the merge on top, per core D6).
-    #[pyo3(signature = (n, **attr))]
-    fn add_node(&mut self, n: &Bound<'_, PyAny>, attr: Option<Bound<'_, PyDict>>) -> PyResult<()> {
+    #[pyo3(signature = (node, **attr))]
+    fn add_node(
+        &mut self,
+        node: &Bound<'_, PyAny>,
+        attr: Option<Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
         self.frozen_check()?;
-        let core_id = self.node_ids.intern(n)?;
+        let core_id = self.node_ids.intern(node)?;
         let mut merged = match self.inner.node_attrs(&core_id) {
             Some(Value::Object(m)) => m.clone(),
             _ => serde_json::Map::new(),
@@ -597,12 +604,12 @@ impl PyHypergraph {
     }
 
     /// `H.remove_edge(e)`.
-    fn remove_edge(&mut self, e: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn remove_edge(&mut self, idx: &Bound<'_, PyAny>) -> PyResult<()> {
         self.frozen_check()?;
-        let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
+        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
         let core = self
             .edge_ids
-            .get_key(e)?
+            .get_key(idx)?
             .ok_or_else(|| id_not_found(&repr))?;
         self.inner
             .remove_edge(&core)
@@ -696,6 +703,21 @@ impl PyHypergraph {
                 "Edge {edge_id} does not contain node {node_id}"
             ))),
         }
+    }
+
+    /// `H.clear(remove_net_attr=True)`: removes every node and edge with their attributes, and the
+    /// network attributes unless `remove_net_attr` is false. XGI parity (`hypergraph.py:1309`): the
+    /// edge-id counter is not reset, so the next auto-assigned id continues from the old count.
+    #[pyo3(signature = (remove_net_attr=true))]
+    fn clear(&mut self, remove_net_attr: bool) -> PyResult<()> {
+        self.frozen_check()?;
+        self.inner.clear();
+        self.node_ids = PyIdMap::new();
+        self.edge_ids = PyIdMap::new();
+        if remove_net_attr {
+            self.net_attr.clear();
+        }
+        Ok(())
     }
 
     /// `H.clear_edges()`.
@@ -947,16 +969,16 @@ impl PyHypergraph {
     /// `H.double_edge_swap(n1, n2, e1, e2)`.
     fn double_edge_swap(
         &mut self,
-        n1: &Bound<'_, PyAny>,
-        n2: &Bound<'_, PyAny>,
-        e1: &Bound<'_, PyAny>,
-        e2: &Bound<'_, PyAny>,
+        n_id1: &Bound<'_, PyAny>,
+        n_id2: &Bound<'_, PyAny>,
+        e_id1: &Bound<'_, PyAny>,
+        e_id2: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
         self.frozen_check()?;
-        let n1c = self.node_ids.get_key(n1)?;
-        let n2c = self.node_ids.get_key(n2)?;
-        let e1c = self.edge_ids.get_key(e1)?;
-        let e2c = self.edge_ids.get_key(e2)?;
+        let n1c = self.node_ids.get_key(n_id1)?;
+        let n2c = self.node_ids.get_key(n_id2)?;
+        let e1c = self.edge_ids.get_key(e_id1)?;
+        let e2c = self.edge_ids.get_key(e_id2)?;
         let (Some(n1c), Some(n2c), Some(e1c), Some(e2c)) = (n1c, n2c, e1c, e2c) else {
             return Err(id_not_found(
                 "One of the nodes specified doesn't belong to the specified edge",
@@ -1256,25 +1278,22 @@ impl PyHypergraph {
         })
     }
 
-    fn ingest(&mut self, py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<()> {
-        if let Ok(list) = data.cast::<PyList>() {
-            for edge in list.iter() {
-                self.try_add_one_edge(py, &edge, None, serde_json::Map::new(), false, false)?;
-            }
-            return Ok(());
+    /// An empty hypergraph with no network attributes.
+    pub(crate) fn empty() -> Self {
+        Self {
+            inner: CoreHg::new(),
+            node_ids: PyIdMap::new(),
+            edge_ids: PyIdMap::new(),
+            net_attr: serde_json::Map::new(),
         }
-        if let Ok(dict) = data.cast::<PyDict>() {
-            for (idx, members) in dict.iter() {
-                self.try_add_one_edge(
-                    py,
-                    &members,
-                    Some(&idx),
-                    serde_json::Map::new(),
-                    false,
-                    false,
-                )?;
-            }
-            return Ok(());
+    }
+
+    fn ingest(&mut self, py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<()> {
+        // XGI parity: `to_hypergraph` hands a list to `from_hyperedge_list` and a dict to
+        // `from_hyperedge_dict`, both of which call `add_edges_from`, so every format it reads
+        // (`[members, ...]`, `[(members, attr), ...]`, `[(members, id, attr), ...]`, ...) works.
+        if data.is_instance_of::<PyList>() || data.is_instance_of::<PyDict>() {
+            return self.add_edges_from(py, data.clone(), None);
         }
         if let Ok(other) = data.extract::<PyRef<PyHypergraph>>() {
             self.inner = other.inner.copy();
