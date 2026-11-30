@@ -4,6 +4,7 @@
 //!
 //! The caller writes [`ShowTopology`] in `Update`, `.before(TopologySystems::Install)`, and puts
 //! [`TopologyCamera`] on the camera the person looks through so the pointer can reach the view.
+//! [`ShowLens`] chooses which of the frame's measures the layout is measured by.
 
 mod draw;
 mod install;
@@ -20,7 +21,7 @@ use hypergraph_rs_bevy::{glyph_mesh, Glyph, Motion, Palette};
 
 use crate::config::TopologyConfig;
 use crate::error::TopologyError;
-use crate::frame::TopologyFrame;
+use crate::frame::{Lensed, TopologyFrame};
 use crate::mesh::Batch;
 
 /// The sets of systems in `Update`, in this order.
@@ -42,10 +43,25 @@ pub struct ShowTopology(pub Box<TopologyFrame>);
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct TopologyRefused(pub TopologyError);
 
-/// A frame's layout was measured and the frame installed: how well drawn distances stand for
-/// distances along memberships, and how the measurement ended.
+/// Lay the view out by the measure of this name, from now on. The lens holds across frames;
+/// a frame without a measure of this name is laid out by its first measure. A name that is no
+/// measure of the newest frame is refused, and the lens stays as it was.
+///
+/// Switching lens moves no node and no hyperedge out of the picture: the same bodies travel to
+/// their places under the new lens, turned to face the old ones. A membership at zero under
+/// the new lens loses its line and its spring.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct ShowLens(pub String);
+
+/// A layout was measured and installed: the lens it was measured by, and how well drawn
+/// distances stand for distances along memberships under that lens.
 #[derive(Message, Clone, Debug, PartialEq)]
-pub struct TopologySolved(pub StressReport);
+pub struct TopologySolved {
+    /// The name of the measure the layout was measured by.
+    pub lens: String,
+    /// The fit of the layout, and how the measurement ended.
+    pub report: StressReport,
+}
 
 /// What the pointer is on.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -159,16 +175,45 @@ pub(crate) enum Lines {
     Membranes,
 }
 
-/// A layout being measured, or measured and not yet installed.
+/// A layout being measured, or measured.
 pub(crate) enum Work {
     Running(Task<Result<StressLayout, GeometryError>>),
     Done(Result<StressLayout, GeometryError>),
 }
 
-/// The frame waiting for its layout.
-pub(crate) struct Pending {
+/// A checked frame and its layouts, one for each measure, as far as they are measured.
+pub(crate) struct Layouts {
+    /// Counts the frames taken, so a frame is told apart from the one before it.
+    pub generation: u64,
     pub frame: TopologyFrame,
-    pub work: Work,
+    /// By measure, in the frame's order: `None` until it is asked for.
+    pub work: Vec<Option<Work>>,
+}
+
+impl Layouts {
+    pub fn new(generation: u64, frame: TopologyFrame) -> Self {
+        let work = frame.measures.iter().map(|_| None).collect();
+        Self {
+            generation,
+            frame,
+            work,
+        }
+    }
+
+    /// The measure the lens `wanted` names in this frame, else the first.
+    pub fn lens(&self, wanted: Option<&str>) -> usize {
+        wanted
+            .and_then(|name| self.frame.measure_index(name))
+            .unwrap_or(0)
+    }
+
+    /// The layout under measure `i`, once measured.
+    pub fn done(&self, i: usize) -> Option<&Result<StressLayout, GeometryError>> {
+        match self.work.get(i) {
+            Some(Some(Work::Done(r))) => Some(r),
+            _ => None,
+        }
+    }
 }
 
 /// The view's state: bodies by id, the frame in force, and whether it rests.
@@ -179,7 +224,8 @@ pub(crate) struct View {
     pub spokes: BTreeMap<(String, String), Entity>,
     pub node_visuals: BTreeMap<String, Entity>,
     pub hub_visuals: BTreeMap<String, Entity>,
-    pub frame: TopologyFrame,
+    /// The frame in force, as the lens in force sees it.
+    pub frame: Lensed,
     pub accepted: bool,
     pub next_order: u64,
     pub resting: bool,
@@ -192,8 +238,17 @@ pub(crate) struct View {
     pub membrane_turn: u32,
     /// Each hyperedge's membrane as last drawn, in scene points.
     pub membranes: BTreeMap<String, Vec<Vec<Vec3>>>,
-    /// The next frame, while its layout is measured. A newer frame replaces it.
-    pub pending: Option<Pending>,
+    /// The lens asked for, by name; `None` until the caller asks, which means each frame's
+    /// first measure.
+    pub lens: Option<String>,
+    /// The frames taken so far.
+    pub generation: u64,
+    /// The frame in force and its layouts.
+    pub current: Option<Layouts>,
+    /// The generation and measure of the layout in force.
+    pub shown: Option<(u64, usize)>,
+    /// A newer frame, while its layout under the lens is measured. A newer one replaces it.
+    pub incoming: Option<Layouts>,
     /// The places of the layout in force, as turned to face the last one, in plan coordinates.
     pub placed_nodes: BTreeMap<String, Point>,
     pub placed_edges: BTreeMap<String, Point>,
@@ -278,6 +333,7 @@ impl Plugin for TopologyPlugin {
             .init_resource::<View>()
             .init_resource::<PointerState>()
             .add_message::<ShowTopology>()
+            .add_message::<ShowLens>()
             .add_message::<TopologyRefused>()
             .add_message::<TopologySolved>()
             .add_message::<TopologyPicked>()

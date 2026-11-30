@@ -17,9 +17,10 @@ use crate::TopologyError;
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct TopologyConfig {
     // --- the layout ---
-    /// The length of a membership of weight 1, in scene units. A membership of weight `w` is a
-    /// link of length `unit / w` in the incidence graph the layout measures, so a heavier
-    /// membership holds its member closer to its hyperedge. Finite and above zero.
+    /// The length of a membership worth its measure's reference, in scene units. Under a lens
+    /// whose reference is `r`, a membership of value `w` is a link of length `unit * r / w` in
+    /// the incidence graph the layout measures, so a heavier membership holds its member
+    /// closer to its hyperedge. Finite and above zero.
     pub unit: f64,
     /// The space between parts of the hypergraph that no chain of memberships joins, in scene
     /// units. The distance between two such parts means nothing. Finite and not negative.
@@ -78,7 +79,8 @@ pub struct TopologyConfig {
     /// While bodies move, each membrane is redrawn every this many frames (at least 1): a share
     /// of them each frame, in turn, so the cost is spread evenly.
     pub membrane_every: u32,
-    /// The width of the line of a membership of weight 1. Widths are in proportion to weights.
+    /// The width of the line of a membership worth its measure's reference. Widths are in
+    /// proportion to values under the lens.
     pub spoke_width: f32,
     /// How fast pulses travel along membership lines, in trips per second at an activity of 1.
     pub pulse_speed: f32,
@@ -210,7 +212,8 @@ impl TopologyConfig {
         self.node_radius * size.sqrt()
     }
 
-    /// The length the layout gives a membership of `weight` (above zero): `unit / weight`.
+    /// The length the layout gives a membership of `weight` (above zero, in units of its
+    /// measure's reference): `unit / weight`.
     #[must_use]
     pub fn length(&self, weight: f64) -> f64 {
         self.unit / weight

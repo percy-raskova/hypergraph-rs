@@ -2,7 +2,8 @@
 //!
 //! `cargo run -p hypergraph-rs-topology --release --example bench -- [--large] [--updates N]`
 //!
-//! First it times the layout of era 1 alone, as the plugin measures it, and prints its fit. Then it shows era 1,
+//! First it times the layout of era 1 alone under each lens, as the plugin measures it, and prints its fit. Then it
+//! shows era 1 under the lens `--lens NAME` names (the first by default),
 //! and a new era every 448 updates (7 s; `--era-updates N`), each layout measured within the update that shows
 //! its frame (so the bench does not outrun a background task), and prints the median and 95th percentile of an
 //! update's wall time (physics and the rebuilt line meshes, one update per 64 Hz step) over the moving updates
@@ -18,7 +19,7 @@ use bevy::time::TimeUpdateStrategy;
 use hypergraph_rs::geometry::incidence_stress_layout;
 use hypergraph_rs_bevy::Palette;
 use hypergraph_rs_topology::{
-    ShowTopology, TopologyConfig, TopologyPlugin, TopologySettled, TopologySolved,
+    ShowLens, ShowTopology, TopologyConfig, TopologyPlugin, TopologySettled, TopologySolved,
 };
 use world::Size;
 
@@ -61,6 +62,7 @@ fn main() {
         ..TopologyConfig::default()
     };
     let mut era_updates = 448usize;
+    let mut lens: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -75,12 +77,13 @@ fn main() {
                 config.tolerance = args.next().and_then(|v| v.parse().ok()).expect("a number");
             }
             "--updates" => updates = args.next().and_then(|v| v.parse().ok()).expect("a count"),
+            "--lens" => lens = Some(args.next().expect("a lens")),
             other => panic!("unknown option {other}"),
         }
     }
     let size = if large { Size::Large } else { Size::Small };
-    {
-        let f = world::frame(size, 1);
+    let f = world::frame(size, 1);
+    for (i, measure) in f.measures.iter().enumerate() {
         let nodes: Vec<&str> = f.nodes.iter().map(|n| n.id.as_str()).collect();
         let edges: Vec<(&str, Vec<(&str, f64)>)> = f
             .edges
@@ -89,8 +92,13 @@ fn main() {
                 let ms = e
                     .members
                     .iter()
-                    .filter(|(_, w)| *w > 0.0)
-                    .map(|(m, w)| (m.as_str(), config.length(*w)))
+                    .filter(|m| m.weights[i] > 0.0)
+                    .map(|m| {
+                        (
+                            m.node.as_str(),
+                            config.length(m.weights[i] / measure.reference),
+                        )
+                    })
                     .collect();
                 (e.id.as_str(), ms)
             })
@@ -100,7 +108,8 @@ fn main() {
             incidence_stress_layout(&nodes, &edges, &config.stress_params()).expect("a layout");
         let r = &layout.report;
         println!(
-            "layout vertices={} ms={:.1} rms_error={:.4} max_gradient={:.2e} sweeps={} converged={} components={}",
+            "layout lens={} vertices={} ms={:.1} rms_error={:.4} max_gradient={:.2e} sweeps={} converged={} components={}",
+            measure.name,
             nodes.len() + edges.len(),
             start.elapsed().as_secs_f64() * 1000.0,
             r.rms_error,
@@ -133,6 +142,9 @@ fn main() {
     app.update();
     let (mut moving, mut resting) = (Vec::new(), Vec::new());
     let mut first_rest = None;
+    if let Some(name) = lens {
+        app.world_mut().write_message(ShowLens(name));
+    }
     let mut installs: Vec<Duration> = Vec::new();
     let mut era = 0;
     for i in 0..updates {

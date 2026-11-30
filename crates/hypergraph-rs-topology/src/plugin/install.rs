@@ -11,12 +11,14 @@ use hypergraph_rs::geometry::{incidence_stress_layout, GeometryError, Point, Str
 use hypergraph_rs_bevy::{plan_to_scene, Motion, Palette};
 
 use super::{
-    Arriving, Body, Follows, Leaving, Pending, Shockwave, ShowTopology, Spoke, TopologyAssets,
-    TopologyHub, TopologyNode, TopologyRefused, TopologySolved, View, Work, GLOW_LEVELS,
+    Arriving, Body, Follows, Layouts, Leaving, Shockwave, ShowLens, ShowTopology, Spoke,
+    TopologyAssets, TopologyHub, TopologyNode, TopologyRefused, TopologySolved, View, Work,
+    GLOW_LEVELS,
 };
 use crate::align::{rigid_fit, RigidMotion};
 use crate::config::TopologyConfig;
-use crate::frame::{EdgeFrame, TopologyFrame};
+use crate::error::TopologyError;
+use crate::frame::{Lensed, LensedEdge};
 use crate::seed::{mean, spiral};
 
 /// How a visual looks, kept on it so the drawing systems need not read the frame.
@@ -48,10 +50,11 @@ fn plan_distance(a: Point, b: Point) -> f64 {
     (dx * dx + dy * dy).sqrt()
 }
 
-/// Measures the layout of `frame`: the incidence graph of its nodes and edges, a membership of
-/// weight `w > 0` a link of length `unit / w`.
+/// Measures the layout of `frame` as one lens sees it: the incidence graph of its nodes and
+/// edges, a membership of value `w > 0` (in units of the measure's reference) a link of length
+/// `unit / w`.
 pub(crate) fn measure(
-    frame: &TopologyFrame,
+    frame: &Lensed,
     config: &TopologyConfig,
 ) -> Result<StressLayout, GeometryError> {
     let nodes: Vec<&str> = frame.nodes.iter().map(|n| n.id.as_str()).collect();
@@ -72,29 +75,82 @@ pub(crate) fn measure(
     incidence_stress_layout(&nodes, &edges, &config.stress_params())
 }
 
-/// Takes the last frame shown, checks it, and starts measuring its layout.
+impl Layouts {
+    /// Starts measuring the layout under measure `i`, unless it is started already: on the
+    /// async compute pool, or here and now.
+    fn start(&mut self, i: usize, config: &TopologyConfig) {
+        let Some(slot) = self.work.get_mut(i) else {
+            return;
+        };
+        if slot.is_some() {
+            return;
+        }
+        let lensed = self.frame.through(i);
+        *slot = Some(if config.solve_in_background {
+            let c = config.clone();
+            Work::Running(AsyncComputeTaskPool::get().spawn(async move { measure(&lensed, &c) }))
+        } else {
+            Work::Done(measure(&lensed, config))
+        });
+    }
+
+    /// Takes every measurement that has finished.
+    fn poll(&mut self) {
+        for slot in self.work.iter_mut().flatten() {
+            if let Work::Running(task) = slot {
+                if let Some(result) = check_ready(task) {
+                    *slot = Work::Done(result);
+                }
+            }
+        }
+    }
+}
+
+/// Takes the last frame shown and the last lens asked for, checks them, and starts measuring
+/// what the view needs: a newer frame under the lens, else the frame in force under the lens
+/// and, in the background, under every other measure so a later switch is quick.
 pub(crate) fn request_layout(
     mut shows: MessageReader<ShowTopology>,
+    mut lenses: MessageReader<ShowLens>,
     mut refused: MessageWriter<TopologyRefused>,
     mut view: ResMut<View>,
     config: Res<TopologyConfig>,
     palette: Res<Palette>,
 ) {
-    let Some(frame) = shows.read().last().map(|s| (*s.0).clone()) else {
-        return;
-    };
-    if let Err(e) = frame.validate(palette.swatches.len()) {
-        refused.write(TopologyRefused(e));
-        return;
+    if let Some(frame) = shows.read().last().map(|s| (*s.0).clone()) {
+        match frame.validate(palette.swatches.len()) {
+            Err(e) => {
+                refused.write(TopologyRefused(e));
+            }
+            Ok(()) => {
+                view.generation += 1;
+                // A frame still being measured is dropped, and its tasks with it.
+                view.incoming = Some(Layouts::new(view.generation, frame));
+            }
+        }
     }
-    let work = if config.solve_in_background {
-        let (f, c) = (frame.clone(), config.clone());
-        Work::Running(AsyncComputeTaskPool::get().spawn(async move { measure(&f, &c) }))
-    } else {
-        Work::Done(measure(&frame, &config))
-    };
-    // A frame still being measured is dropped, and its task with it.
-    view.pending = Some(Pending { frame, work });
+    for ShowLens(name) in lenses.read() {
+        let newest = view.incoming.as_ref().or(view.current.as_ref());
+        if newest.is_some_and(|l| l.frame.measure_index(name).is_none()) {
+            refused.write(TopologyRefused(TopologyError::UnknownMeasure(name.clone())));
+        } else {
+            view.lens = Some(name.clone());
+        }
+    }
+    let view = &mut *view;
+    let wanted = view.lens.as_deref();
+    if let Some(l) = view.incoming.as_mut() {
+        let i = l.lens(wanted);
+        l.start(i, &config);
+    } else if let Some(l) = view.current.as_mut() {
+        let i = l.lens(wanted);
+        l.start(i, &config);
+        if config.solve_in_background {
+            for j in 0..l.work.len() {
+                l.start(j, &config);
+            }
+        }
+    }
 }
 
 /// The rigid motion that turns `layout` to face the places in force, over the nodes and
@@ -117,7 +173,18 @@ fn facing(layout: &StressLayout, view: &View) -> RigidMotion {
     rigid_fit(&from, &to)
 }
 
-/// Installs a frame whose layout is ready.
+/// What became of a layout the view was waiting for.
+enum Outcome {
+    /// Still being measured.
+    Waiting,
+    /// Installed.
+    Installed,
+    /// Refused: the view stays as it was.
+    Refused,
+}
+
+/// Installs a newer frame once its layout under the lens is measured, or else the frame in
+/// force under a lens it does not show yet.
 #[allow(
     clippy::too_many_arguments,
     reason = "a Bevy system names every resource and query it reads"
@@ -136,46 +203,65 @@ pub(crate) fn install_layout(
     mut visuals: Query<&mut Look>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let Some(mut pending) = view.pending.take() else {
+    let view = &mut *view;
+    for l in [view.incoming.as_mut(), view.current.as_mut()]
+        .into_iter()
+        .flatten()
+    {
+        l.poll();
+    }
+    let wanted = view.lens.clone();
+    let (layouts, newer) = if let Some(l) = view.incoming.take() {
+        (l, true)
+    } else if let Some(l) = view.current.take() {
+        (l, false)
+    } else {
         return;
     };
-    if let Work::Running(task) = &mut pending.work {
-        match check_ready(task) {
-            Some(result) => pending.work = Work::Done(result),
-            None => {
-                view.pending = Some(pending);
-                return;
+    let i = layouts.lens(wanted.as_deref());
+    let outcome = if !newer && view.shown == Some((layouts.generation, i)) {
+        Outcome::Installed
+    } else {
+        match layouts.done(i) {
+            None => Outcome::Waiting,
+            Some(Err(e)) => {
+                refused.write(TopologyRefused(e.clone().into()));
+                Outcome::Refused
+            }
+            Some(Ok(layout)) => {
+                let lensed = layouts.frame.through(i);
+                let mut it = Installer {
+                    commands: &mut commands,
+                    view: &mut *view,
+                    config: &config,
+                    palette: &palette,
+                    assets: &assets,
+                    now: time.elapsed_secs(),
+                    materials: &mut materials,
+                };
+                install(lensed, layout, &mut it, &bodies, &mut joints, &mut visuals);
+                view.shown = Some((layouts.generation, i));
+                solved.write(TopologySolved {
+                    lens: layouts.frame.measures[i].name.clone(),
+                    report: layout.report.clone(),
+                });
+                Outcome::Installed
             }
         }
-    }
-    let Work::Done(result) = pending.work else {
-        return;
     };
-    match result {
-        Err(e) => {
-            refused.write(TopologyRefused(e.into()));
+    match outcome {
+        // A newer frame waits for its layout; refused, it is dropped and the view stays.
+        Outcome::Waiting if newer => view.incoming = Some(layouts),
+        Outcome::Refused if newer => {}
+        // The frame in force could not be laid out under the lens asked for: the lens goes
+        // back to the one in force.
+        Outcome::Refused => {
+            if let Some((_, shown)) = view.shown {
+                view.lens = Some(layouts.frame.measures[shown].name.clone());
+            }
+            view.current = Some(layouts);
         }
-        Ok(layout) => {
-            let report = layout.report.clone();
-            let mut it = Installer {
-                commands: &mut commands,
-                view: &mut view,
-                config: &config,
-                palette: &palette,
-                assets: &assets,
-                now: time.elapsed_secs(),
-                materials: &mut materials,
-            };
-            install(
-                &pending.frame,
-                &layout,
-                &mut it,
-                &bodies,
-                &mut joints,
-                &mut visuals,
-            );
-            solved.write(TopologySolved(report));
-        }
+        Outcome::Waiting | Outcome::Installed => view.current = Some(layouts),
     }
 }
 
@@ -195,7 +281,7 @@ struct Installer<'a, 'w, 's> {
     reason = "the diff of one frame against the last is one pass"
 )]
 fn install(
-    frame: &TopologyFrame,
+    frame: Lensed,
     layout: &StressLayout,
     it: &mut Installer<'_, '_, '_>,
     bodies: &Query<&Transform, super::IsBody>,
@@ -481,7 +567,7 @@ fn install(
         it.view.spokes.insert((edge.clone(), member.clone()), e);
     }
 
-    it.view.frame = frame.clone();
+    it.view.frame = frame;
     it.view.placed_nodes = node_place;
     it.view.placed_edges = edge_place;
     it.view.report = Some(layout.report.clone());
@@ -520,7 +606,7 @@ fn moving_body(
 
 fn spawn_hub(
     it: &mut Installer<'_, '_, '_>,
-    e: &EdgeFrame,
+    e: &LensedEdge,
     start: Point,
     target: Vec3,
     order: u64,

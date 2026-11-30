@@ -22,9 +22,11 @@ All notable changes to this project are written here. The format follows
 - A topology crate, `hypergraph-rs-topology` (not published), with `TopologyPlugin`: each
   frame is laid out by `geometry::stress_layout` and the fit sent as `TopologySolved`; a new
   layout is turned to face the last by a rigid motion (`rigid_fit`); Rapier bodies are pulled to
-  their places and set exactly on them at rest; membranes, pulses, and a pointer that picks,
-  drags and flings; the `topology` and `bench` examples. `mise run rust:topology` checks it,
-  with and without its `deterministic` feature.
+  their places and set exactly on them at rest; lenses: a frame names the `Measure`s its
+  memberships carry (`MemberFrame::weights`), and `ShowLens` lays the view out by one of
+  them, the others measured ahead in the background; membranes, pulses, and a pointer that
+  picks, drags and flings; the `topology` and `bench` examples. `mise run rust:topology`
+  checks it, with and without its `deterministic` feature.
 
 ### Rust version
 

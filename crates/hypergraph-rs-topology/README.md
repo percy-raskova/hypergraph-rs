@@ -4,8 +4,8 @@ A live topology view of a hypergraph in Bevy. Where things stand is a measuremen
 [Rapier](https://rapier.rs).
 
 Each frame's layout comes from the core's `geometry::stress_layout`. Nodes and hyperedges are placed so that the
-distance between any two of them on the plane is as close as it can be to their distance along memberships, with a
-membership of weight `w` counting `unit / w`. Each layout comes with a `StressReport`, sent as `TopologySolved`. The
+distance between any two of them on the plane is as close as it can be to their distance along memberships, under the
+lens in use (see [Lenses](#lenses)). Each layout comes with a `StressReport`, sent as `TopologySolved`. The
 report gives the root mean square relative error of the drawn distances, the largest gradient left, the sweeps, and
 whether the run converged. A new layout is turned to face the last one by a rigid motion (`rigid_fit`), which changes
 no distance.
@@ -37,13 +37,17 @@ mise run rust:topology
 app.add_plugins(TopologyPlugin::new(TopologyConfig::default(), palette)?);
 // A camera the pointer reaches the view through:
 commands.spawn((Camera3d::default(), TopologyCamera, transform));
+// What memberships carry; the first is the lens until another is asked for:
+let measures = vec![Measure::new("membership", 1.0), Measure::new("hours", 20.0), Measure::new("money", 300.0)];
 // Whenever the hypergraph changes, in Update, before TopologySystems::Install:
-shows.write(ShowTopology(Box::new(TopologyFrame::from_hypergraph(&h, &edges, node_look, weight)?)));
+shows.write(ShowTopology(Box::new(TopologyFrame::from_hypergraph(&h, measures, &edges, node_look, carries)?)));
+// Sort the view by another measure:
+lenses.write(ShowLens("money".into()));
 ```
 
 | Number | Becomes | Encoding |
 | --- | --- | --- |
-| a membership's weight `w` | a link of length `unit / w` in the layout; the line's width | width in proportion to `w`; zero is outside |
+| a membership's value `w` under the lens, whose `Measure::reference` is `r` | a link of length `unit * r / w` in the layout; the line's width | width in proportion to `w / r`; zero is outside |
 | `NodeFrame::size` | the sphere's area and the body's mass | area in proportion to size |
 | `NodeFrame::glow` (0 to 1) | how brightly the node shines | eight equal steps |
 | `EdgeFrame::activity` | how often pulses run to the hub and the hub beats | in proportion to activity |
@@ -51,12 +55,32 @@ shows.write(ShowTopology(Box::new(TopologyFrame::from_hypergraph(&h, &edges, nod
 Parts of the hypergraph that no chain of memberships joins are laid out alone and set in rows, `gap` apart; the
 distance between two parts means nothing.
 
-Messages out: `TopologySolved` (the fit of each layout), `TopologyHovered`, `TopologyPicked` (a click without a drag),
+Messages in: `ShowTopology` and `ShowLens`. Messages out: `TopologySolved` (the lens and the fit of each layout),
+`TopologyHovered`, `TopologyPicked` (a click without a drag),
 `TopologyGrabbed`, `TopologyFlung` (with the speed, for a sound), `TopologySettled`, and `TopologyRefused` (a frame it
 could not check or lay out; the view stays as it was).
 
 By default the layout is measured on Bevy's async compute pool, so the view keeps moving while a large one is worked
-out; `solve_in_background: false` measures it within the update that receives the frame. The answer is the same.
+out, and once a frame is in force the layouts under its other measures are measured there too, so a switch of lens is
+quick. `solve_in_background: false` measures each layout within the update that needs it. The answer is the same.
+
+## Lenses
+
+A frame names the measures its memberships carry (`TopologyFrame::measures`), and each membership carries a value of
+each (`MemberFrame::weights`). The view is laid out by one measure at a time, its lens: plain membership shows the bare
+structure, hours show it bound by time, money bound by money. It works like a query grouped by another key: the data
+stays, and the structure it shows changes. `ShowLens(name)` switches the lens; the same bodies travel to their places
+under the new one, turned to face the old ones, and a membership at zero under it loses its line and spring.
+
+- The lens holds across frames. A frame without a measure of that name is laid out by its first measure.
+- A name that is no measure of the newest frame is refused (`TopologyError::UnknownMeasure`). A lens whose layout fails
+  (too many vertices in one part, say) is refused too, and the lens goes back to the one in force.
+- `Measure::reference` is the caller's statement of scale: a membership worth `reference` is `unit` long. Keep it the
+  same from frame to frame so the size of the picture under one lens can be compared over time. Distances under two
+  lenses are in different units and cannot be compared; shapes can.
+- Length goes as `1 / w`, so a measure whose values span a wide range draws its weakest links very long. That is what
+  the data says under this reading; the caller who wants another reading transforms the values before handing them
+  over and says so.
 
 The plugin adds `RapierPhysicsPlugin` in `FixedUpdate` if the app has none, and sets the default context's solver
 iterations. Bodies have no colliders and ignore gravity.
@@ -84,22 +108,30 @@ cargo run -p hypergraph-rs-topology --release --example topology
 
 A synthetic world of 180 people in 28 clubs, teams, crews and guilds; people in two groups bind those groups together.
 Every seven seconds it moves on an era: people come and go, change their second group, run hot or cool, and groups form
-and dissolve. `--large` draws 2,000 people in 300 groups. A legend in the corner says what the picture measures and how
-well it fits.
+and dissolve. `--large` draws 2,000 people in 300 groups. A legend in the corner says what the picture measures, under
+which lens, and how well it fits.
 
-Keys: `Space` next era now, `P` pause the eras, `R` reduced motion, `O` orbit on or off; the wheel zooms. `--still`
-starts without the orbit, `--era-seconds N` sets the pace, `--screenshot PATH --at S` saves one picture and exits,
-`--measure-seconds N` prints frame times and exits.
+Each membership carries plain membership, hours a week and money a week. The four kinds of group differ in how the two
+relate: teams pay for the hours they take, crews take long hours and pay little, guilds pay well for few hours, and
+clubs take a few hours and dues. A second membership in a crew or a club carries no money, so under the money lens it
+is no link. The hours lens and the money lens pull the same world into different shapes.
+
+Keys: `L` next lens, `Space` next era now, `P` pause the eras, `R` reduced motion, `O` orbit on or off; the wheel
+zooms. `--lens NAME` starts under that lens, `--still` starts without the orbit, `--era-seconds N` sets the pace,
+`--screenshot PATH --at S` saves one picture and exits, `--measure-seconds N` prints frame times and exits.
 
 ## What it costs
 
-`cargo run -p hypergraph-rs-topology --release --example bench [-- --large]` times one layout, then runs the view with
-no window and prints the CPU time of an update. On a 4-core cloud container (2026-11-30):
+`cargo run -p hypergraph-rs-topology --release --example bench [-- --large] [-- --lens NAME]` times the layout of era 1
+under each lens, then runs the view with no window under one lens and prints the CPU time of an update. On a 4-core
+cloud container (2026-11-30), under the membership lens:
 
-| World | Layout (era 1) | Fit | Update while moving (median / p95) | At rest |
+| World | Layout, era 1: membership / hours / money | Fit (RMS) | Update while moving (median / p95) | At rest |
 | --- | --- | --- | --- | --- |
-| 173 nodes, 24 hyperedges, 177 memberships | 16 ms, 288 sweeps | 20% RMS | 2.0 ms / 2.8 ms | 1.4 ms |
-| 1,928 nodes, 246 hyperedges, 1,883 memberships | 0.6 s, 1,050 sweeps (up to 1.8 s in later eras) | 19% RMS | 7.3 ms / 9.5 ms | 2.3 ms |
+| 173 nodes, 24 hyperedges, 177 memberships | 8 / 35 / 15 ms | 26% / 23% / 29% | 2.0 ms / 2.4 ms | 1.3 ms |
+| 1,928 nodes, 246 hyperedges, 1,883 memberships | 0.41 / 0.92 / 0.58 s | 23% / 21% / 22% | 9.1 ms / 13.4 ms | 2.4 ms |
+
+The large world's money layout stopped at the cap of 2,000 sweeps before converging; its report says so.
 
 The layout is quadratic in the vertices of the largest joined part: a part of `k` vertices holds `8 k^2` bytes and each
 sweep costs about `1.5 k^2` square roots. `max_vertices` (4,096 by default) refuses a larger part rather than stall.

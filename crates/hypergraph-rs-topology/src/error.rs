@@ -41,6 +41,24 @@ pub enum TopologyError {
         /// What it must be besides finite.
         rule: &'static str,
     },
+    /// A frame names no measure, so there is no lens to lay it out by.
+    #[error("the frame names no measure; it needs at least one")]
+    NoMeasure,
+    /// A membership carries more or fewer values than the frame has measures.
+    #[error("{member} in {edge} carries {given} values, but the frame has {measures} measures")]
+    WeightCount {
+        /// The hyperedge.
+        edge: String,
+        /// The member.
+        member: String,
+        /// How many values it carries.
+        given: usize,
+        /// How many measures the frame has.
+        measures: usize,
+    },
+    /// A lens was asked for by a name that is no measure of the frame.
+    #[error("{0} is no measure of the frame")]
+    UnknownMeasure(String),
     /// A parameter of the config is out of its range.
     #[error("parameter {name} = {value} is out of range")]
     BadParameter {

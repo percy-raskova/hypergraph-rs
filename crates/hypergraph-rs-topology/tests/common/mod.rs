@@ -6,9 +6,9 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use hypergraph_rs_bevy::Palette;
 use hypergraph_rs_topology::{
-    EdgeFrame, NodeFrame, ShowTopology, StressReport, TopologyConfig, TopologyFrame, TopologyHub,
-    TopologyNode, TopologyPlugin, TopologyRefused, TopologySettled, TopologySolved,
-    TopologySystems,
+    EdgeFrame, Measure, MemberFrame, NodeFrame, ShowLens, ShowTopology, TopologyConfig,
+    TopologyFrame, TopologyHub, TopologyNode, TopologyPlugin, TopologyRefused, TopologySettled,
+    TopologySolved, TopologySystems,
 };
 
 /// One fixed step of 64 Hz, exactly: every update runs one physics step.
@@ -19,7 +19,7 @@ pub const STEP: Duration = Duration::from_micros(15_625);
 pub struct Collected {
     pub refused: Vec<TopologyRefused>,
     pub settled: usize,
-    pub solved: Vec<StressReport>,
+    pub solved: Vec<TopologySolved>,
 }
 
 fn collect(
@@ -30,7 +30,7 @@ fn collect(
 ) {
     out.refused.extend(refused.read().cloned());
     out.settled += settled.read().count();
-    out.solved.extend(solved.read().map(|s| s.0.clone()));
+    out.solved.extend(solved.read().cloned());
 }
 
 /// The default config, with each layout measured within the update that receives its frame.
@@ -98,6 +98,10 @@ pub fn show(app: &mut App, frame: TopologyFrame) {
     app.world_mut().write_message(ShowTopology(Box::new(frame)));
 }
 
+pub fn lens(app: &mut App, name: &str) {
+    app.world_mut().write_message(ShowLens(name.to_owned()));
+}
+
 pub fn run(app: &mut App, updates: usize) {
     for _ in 0..updates {
         app.update();
@@ -120,9 +124,10 @@ pub fn count<C: Component>(app: &mut App) -> usize {
     q.iter(app.world()).count()
 }
 
-/// Nodes `n0..n{nodes}` and edges, each `(id, swatch, activity, members)` with weight 1.
+/// Nodes `n0..n{nodes}` and edges, one measure, `weight`, with every membership at 1.
 pub fn frame(nodes: usize, edges: &[(&str, &[usize])]) -> TopologyFrame {
     TopologyFrame {
+        measures: vec![Measure::new("weight", 1.0)],
         nodes: (0..nodes)
             .map(|i| NodeFrame::new(format!("n{i}"), (i % 3) as u16))
             .collect(),
@@ -132,7 +137,10 @@ pub fn frame(nodes: usize, edges: &[(&str, &[usize])]) -> TopologyFrame {
                 id: (*id).to_owned(),
                 swatch: 1,
                 activity: 1.0,
-                members: members.iter().map(|m| (format!("n{m}"), 1.0)).collect(),
+                members: members
+                    .iter()
+                    .map(|m| MemberFrame::new(format!("n{m}"), vec![1.0]))
+                    .collect(),
             })
             .collect(),
     }

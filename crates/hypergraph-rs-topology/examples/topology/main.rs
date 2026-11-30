@@ -4,13 +4,17 @@
 //! shockwave) and dissolve. With `--large` it is 2,000 people in 300 groups. The numbers are
 //! made up; the layout of them is measured, and the legend in the corner says how well it fits.
 //!
+//! Each membership carries three measures: plain membership, hours a week and money a week
+//! (see `world.rs`). The picture is laid out by one at a time, its lens; `L` moves to the next,
+//! and the same people travel to where that measure puts them.
+//!
 //! Point at a person or a group's ring to light it and what it touches; drag it to pull the
 //! structure apart, and let go to fling it. Its place draws it back.
 //!
-//! Keys: `Space` moves to the next era now, `P` pauses the eras, `R` switches reduced motion,
-//! `O` turns the slow orbit on or off. The wheel zooms.
+//! Keys: `L` the next lens, `Space` the next era now, `P` pauses the eras, `R` switches
+//! reduced motion, `O` turns the slow orbit on or off. The wheel zooms.
 //!
-//! `--still` starts without the orbit.
+//! `--still` starts without the orbit; `--lens NAME` starts under that lens.
 //!
 //! With `--measure-seconds N` frame times are printed in windows and the program exits after N
 //! seconds. With `--screenshot PATH` it saves one picture `--at` seconds in (4 by default) and
@@ -28,7 +32,7 @@ use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::window::{PresentMode, PrimaryWindow};
 use hypergraph_rs_bevy::{FrameWindows, Motion, Palette};
 use hypergraph_rs_topology::{
-    Batch, ShowTopology, TopologyCamera, TopologyConfig, TopologyNode, TopologyPlugin,
+    Batch, ShowLens, ShowTopology, TopologyCamera, TopologyConfig, TopologyNode, TopologyPlugin,
     TopologySolved, TopologySystems,
 };
 use world::Size;
@@ -44,6 +48,7 @@ struct Options {
     at: f64,
     era_seconds: f64,
     orbit: bool,
+    lens: usize,
 }
 
 fn options() -> Options {
@@ -56,6 +61,7 @@ fn options() -> Options {
         at: 4.0,
         era_seconds: 7.0,
         orbit: true,
+        lens: 0,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -73,6 +79,13 @@ fn options() -> Options {
             "--at" => o.at = value().parse().expect("seconds"),
             "--still" => o.orbit = false,
             "--era-seconds" => o.era_seconds = value().parse().expect("seconds"),
+            "--lens" => {
+                let name = value();
+                o.lens = world::measures()
+                    .iter()
+                    .position(|m| m.name == name)
+                    .unwrap_or_else(|| panic!("no lens {name}"));
+            }
             other => panic!("unknown option {other}"),
         }
     }
@@ -96,6 +109,17 @@ struct Run {
     shot: bool,
     unit: f64,
     gap: f64,
+    /// The lens asked for, by its index in `world::measures()`.
+    lens: usize,
+}
+
+/// The reference of each of `world::measures()`, in words, for the legend.
+fn reference_text(lens: &str) -> &'static str {
+    match lens {
+        "hours" => "20 hours a week",
+        "money" => "300 a week",
+        _ => "a membership",
+    }
 }
 
 /// The text in the corner: what the picture measures and how well.
@@ -158,6 +182,7 @@ fn main() {
             shot: false,
             unit,
             gap,
+            lens: o.lens,
         })
         .add_systems(Startup, setup)
         .add_systems(
@@ -243,8 +268,16 @@ fn setup(
     ));
 }
 
-fn eras(time: Res<Time>, mut run: ResMut<Run>, mut shows: MessageWriter<ShowTopology>) {
+fn eras(
+    time: Res<Time>,
+    mut run: ResMut<Run>,
+    mut shows: MessageWriter<ShowTopology>,
+    mut lenses: MessageWriter<ShowLens>,
+) {
     let now = time.elapsed_secs_f64();
+    if run.era == 0 && run.lens != 0 {
+        lenses.write(ShowLens(world::measures()[run.lens].name.clone()));
+    }
     if run.era == 0 || (!run.paused && now >= run.next_era) {
         next(&mut run, &mut shows, now);
     }
@@ -262,7 +295,13 @@ fn keys(
     mut run: ResMut<Run>,
     mut config: ResMut<TopologyConfig>,
     mut shows: MessageWriter<ShowTopology>,
+    mut lenses: MessageWriter<ShowLens>,
 ) {
+    if input.just_pressed(KeyCode::KeyL) {
+        let measures = world::measures();
+        run.lens = (run.lens + 1) % measures.len();
+        lenses.write(ShowLens(measures[run.lens].name.clone()));
+    }
     if input.just_pressed(KeyCode::Space) {
         next(&mut run, &mut shows, time.elapsed_secs_f64());
     }
@@ -318,7 +357,7 @@ fn legend(
     mut solved: MessageReader<TopologySolved>,
     mut texts: Query<&mut Text, With<Legend>>,
 ) {
-    let Some(TopologySolved(r)) = solved.read().last() else {
+    let Some(TopologySolved { lens, report: r }) = solved.read().last() else {
         return;
     };
     let ended = if r.converged {
@@ -326,16 +365,22 @@ fn legend(
     } else {
         format!("stopped at the cap of {} sweeps", r.sweeps)
     };
+    let names: Vec<String> = world::measures().into_iter().map(|m| m.name).collect();
     let line = format!(
-        "SYNTHETIC DATA  era {}\n\
-         Distance on the plane stands for distance along memberships: a membership of weight w is {} / w long.\n\
+        "SYNTHETIC DATA  era {}  lens: {} (L: {})\n\
+         Distance on the plane stands for distance along memberships, by {}: {} is {} units long; worth more, shorter; nothing, no link.\n\
          Fit: drawn distances are off by {:.1}% RMS; {}. Separate parts are set {} apart, their distance means nothing.\n\
-         Sphere area in proportion to size. Line width in proportion to weight. Pulses as often as activity. Glow in 8 steps.",
+         Sphere area in proportion to size. Line width in proportion to {}. Pulses as often as activity. Glow in 8 steps.",
         run.era,
+        lens,
+        names.join(" / "),
+        lens,
+        reference_text(lens),
         run.unit,
         r.rms_error * 100.0,
         ended,
         run.gap,
+        lens,
     );
     for mut t in &mut texts {
         t.0.clone_from(&line);

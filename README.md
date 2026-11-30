@@ -155,8 +155,9 @@ beats. It turns on only the Bevy features `std` and `bevy_pbr` (its example adds
 
 `crates/hypergraph-rs-topology` is a live view of the same hypergraph. Where things rest is
 measured by the core's `geometry::stress_layout`, which reports how well the drawn distances fit
-the distances along memberships; [Rapier](https://rapier.rs) only carries each body to its place
-and lets the person drag and fling it. It is kept apart from the field crate because it carries a
+the distances along memberships, under one of the measures the memberships carry at a time (a
+lens: plain membership, hours, money, whatever the caller names); [Rapier](https://rapier.rs)
+only carries each body to its place and lets the person drag and fling it. It is kept apart from the field crate because it carries a
 physics engine. Same floor, not published; its
 [README](crates/hypergraph-rs-topology/README.md) says how to feed it and what it costs.
 

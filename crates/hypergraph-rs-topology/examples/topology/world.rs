@@ -1,7 +1,19 @@
 //! An invented world that changes: clubs and teams of people, joining, leaving, forming and
 //! dissolving. Nothing here is random; every number comes from a hash of ids and the era.
+//!
+//! Each membership carries three measures, so the view can be sorted by each:
+//!
+//! - `membership`: 1 for every membership, the bare structure;
+//! - `hours`: the hours a week a person gives the group;
+//! - `money`: the money a week that passes through the membership.
+//!
+//! The four kinds of group differ in how the two relate. Teams pay for the hours they take;
+//! crews take long hours and pay little, and a second membership in a crew is unpaid; guilds
+//! pay well for few hours; clubs take a few hours and dues, and a second membership in a club
+//! carries no money either. So the hours lens and the money lens pull the same world into
+//! different shapes.
 
-use hypergraph_rs_topology::{EdgeFrame, NodeFrame, TopologyFrame};
+use hypergraph_rs_topology::{EdgeFrame, Measure, MemberFrame, NodeFrame, TopologyFrame};
 
 /// How big the world is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +61,36 @@ fn group_name(g: usize) -> String {
     format!("{kind} {g}")
 }
 
+/// What memberships carry, and the value of each drawn at the config's `unit`.
+pub fn measures() -> Vec<Measure> {
+    vec![
+        Measure::new("membership", 1.0),
+        Measure::new("hours", 20.0),
+        Measure::new("money", 300.0),
+    ]
+}
+
+/// What a membership of person `i` in group `g` carries: membership, hours a week, money a
+/// week. `home` says whether it is the person's home group.
+fn carries(i: usize, g: usize, home: bool, era: u64) -> Vec<f64> {
+    let u = |k: u64| unit(i as u64, era / 4, 20 + k);
+    let (hours, money) = match (g % 4, home) {
+        // team: wages for hours
+        (1, true) => (30.0 + 15.0 * u(0), 300.0 + 300.0 * u(1)),
+        (1, false) => (6.0 + 6.0 * u(0), 80.0 + 80.0 * u(1)),
+        // crew: long hours, little pay; unpaid as a second group
+        (2, true) => (35.0 + 15.0 * u(0), 60.0 + 60.0 * u(1)),
+        (2, false) => (6.0 + 6.0 * u(0), 0.0),
+        // guild: few hours, well paid
+        (3, true) => (10.0 + 6.0 * u(0), 500.0 + 400.0 * u(1)),
+        (3, false) => (6.0 + 4.0 * u(0), 80.0 + 80.0 * u(1)),
+        // club: a few hours and dues; nothing paid as a second group
+        (_, true) => (8.0 + 6.0 * u(0), 60.0 + 40.0 * u(1)),
+        (_, false) => (6.0 + 4.0 * u(0), 0.0),
+    };
+    vec![1.0, hours, money]
+}
+
 /// The world in era `era`.
 pub fn frame(size: Size, era: u64) -> TopologyFrame {
     let people = size.people();
@@ -59,7 +101,7 @@ pub fn frame(size: Size, era: u64) -> TopologyFrame {
     let alive = |g: usize| unit(g as u64, era / 3, 2) > 0.1;
 
     // Each person belongs to a home group, and some to a second one that shifts with the era.
-    let mut members: Vec<Vec<(String, f64)>> = vec![Vec::new(); groups];
+    let mut members: Vec<Vec<MemberFrame>> = vec![Vec::new(); groups];
     let mut home_of = vec![0usize; people];
     for (i, home) in home_of.iter_mut().enumerate() {
         // Home groups are uneven: low numbers are popular.
@@ -69,12 +111,11 @@ pub fn frame(size: Size, era: u64) -> TopologyFrame {
             continue;
         }
         let id = format!("p{i}");
-        let w = 1.0 + 3.0 * unit(i as u64, era / 4, 4);
-        members[*home].push((id.clone(), w));
+        members[*home].push(MemberFrame::new(id.clone(), carries(i, *home, true, era)));
         if unit(i as u64, era / 2, 5) < 0.12 {
             let near = (*home + 1 + (unit(i as u64, era, 6) * 5.0) as usize) % groups;
             if near != *home {
-                members[near].push((id, 0.4 + unit(i as u64, era, 7)));
+                members[near].push(MemberFrame::new(id, carries(i, near, false, era)));
             }
         }
     }
@@ -104,5 +145,9 @@ pub fn frame(size: Size, era: u64) -> TopologyFrame {
         })
         .collect();
 
-    TopologyFrame { nodes, edges }
+    TopologyFrame {
+        measures: measures(),
+        nodes,
+        edges,
+    }
 }
