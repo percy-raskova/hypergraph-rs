@@ -2246,7 +2246,7 @@ dependencies = [
 
 [[package]]
 name = "hypergraph-rs"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "h3o",
  "indexmap",
@@ -2264,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "hypergraph-rs-bevy"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bevy",
  "hypergraph-rs",
@@ -2273,11 +2273,11 @@ dependencies = [
 
 [[package]]
 name = "hypergraph-rs-cli"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "hypergraph-rs-python"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "flate2",
  "hypergraph-rs",
@@ -2292,7 +2292,7 @@ dependencies = [
 
 [[package]]
 name = "hypergraph-rs-wasm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "wasm-bindgen",
 ]
