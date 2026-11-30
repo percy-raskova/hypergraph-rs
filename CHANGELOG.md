@@ -2,12 +2,53 @@
 
 All notable changes to this project are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each version says which XGI release it
+mirrors; the README's "Versions and XGI" section has the table.
 
 ## [0.4.0] - unreleased
 
+Mirrors XGI 1.1.
+
+Call signatures now match XGI 1.1, checked by a new signature audit. Several changes break code written against
+0.3.0, in Python (parameter names) and in Rust (the edgelist, bipartite and incidence readers); they come first.
+
+### Changed
+
+- **Parameter names follow XGI.** Python functions name the network `H` (it was `h` in 58 of them), and
+  `equal` takes `H1`/`H2`, `from_bipartite_graph` `G`, `random_simplicial_complex` `N`, `get_network_type` `H`.
+  Methods: `add_node(node)`, `remove_edge(idx)`, `double_edge_swap(n_id1, n_id2, e_id1, e_id2)`,
+  `edges.lookup(neighbors)`, `has_simplex(simplex)`, `remove_simplex_ids_from(ebunch)`. A call by the old keyword
+  raises `TypeError`.
+- **`random_layout(H, center=None, seed=None)`**: `center` comes before `seed`, as in XGI, so a positional seed
+  (`random_layout(H, 42)`) is now read as a center.
+- **Re-calling a stat replaces its arguments**, as XGI's `IDStat.__call__` does: `H.nodes.degree(order=1)(weight=
+  "w")` has `order=None`. Bad arguments raise at the call, not at evaluation (D49).
+- **`H.edges.attrs` is a stat**, not a method: `H.edges.attrs.asdict()` gives each edge's attribute dict, and
+  `H.edges.attrs("color", missing=0)` one attribute.
+- **Edgelist readers follow XGI's line rules.** A line holding only a newline is an empty edge; with a
+  delimiter, entries are split literally (`"1, 2"` gives `"1"` and `" 2"`), and a multi-character delimiter is
+  one separator. `comments=None` keeps every character.
+- In Rust, the edgelist, bipartite and incidence readers take `delimiter: Option<&str>` and
+  `comments: Option<&str>` (they took `Option<char>` and `&str`), writers take `delimiter: &str`, and paths are
+  `impl AsRef<Path>`. `read_incidence_matrix` takes `comments`.
+- The divergence register has 42 entries: D45 to D49 are new (writer member order, empty lines with a
+  delimiter, incidence-matrix isolated nodes and cell format, eager stat arguments). The evidence is in
+  `docs/superpowers/specs/evidence/2026-11-30-signature-parity.md`.
+
 ### Added
 
+- `create_using` (and `default`) on `empty_hypergraph`, `trivial_hypergraph`, `from_hyperedge_list` (with
+  `max_order`), `from_hyperedge_dict`, the edgelist and bipartite parsers and readers, and
+  `read_incidence_matrix`: an instance is cleared and filled, a class is called.
+- File arguments take `str`, `bytes`, `os.PathLike` or a file object. Readers and writers take `encoding`;
+  writers take xopen's `compresslevel`, `format` and `threads`, and write gzip, bzip2, xz or zstd by extension or
+  `format=`; readers decompress by extension or by the first bytes. `write_hif` takes the same keywords.
+- `Hypergraph.clear(remove_net_attr=True)` and `DiHypergraph.clear`; `SimplicialComplex.nodes(bunch)`;
+  `nodes.neighbors(n, s=1)`.
+- In Rust, `read_*_from(impl Read)` and `write_*_to(impl Write)` for the edgelist, bipartite and incidence
+  formats, `parse_incidence_matrix`, and `readwrite::lines_of`.
+- A signature audit (`tools/audit_signatures.py`, `compat/signature_gaps.toml`): every parameter name, position
+  and default of the bound functions, constructors and methods against XGI's, strict both ways.
 - A stress layout in `geometry`: `stress_layout` (from a `Hypergraph`, with a length for each
   membership) and `incidence_stress_layout` (from plain ids). Nodes and hyperedges are placed on
   the plane so that the distance between any two is as close as it can be to their distance along
@@ -28,11 +69,25 @@ All notable changes to this project are written here. The format follows
   picks, drags and flings; the `topology` and `bench` examples. `mise run rust:topology`
   checks it, with and without its `deterministic` feature.
 
+### Fixed
+
+Silent differences from XGI 1.1 that the signature audit found. Each gave a wrong result with no error.
+
+- **`parse_edgelist` and `read_edgelist` give `str` node ids** without `nodetype`, as XGI does. Any entry that
+  looked like an integer became an `int`.
+- **`edges.neighbors(e, s=0)`** returned edges sharing no node with `e`.
+- **`read_incidence_matrix`** raises `ValueError` for a cell that is not a number or a ragged row, as
+  `numpy.loadtxt` does. It read such a cell as 0.
+- **`Hypergraph(...)` and `DiHypergraph(...)` read every `add_edges_from` format**: `Hypergraph([([1, 2], {"c":
+  1})])` raised `TypeError`.
+
 ### Rust version
 
 - The topology crate's floor is 1.97.1, like the Bevy crate's.
 
-## [0.3.0] - unreleased
+## [0.3.0] - 2026-11-30
+
+Mirrors XGI 1.1. The first version on crates.io.
 
 The Python package and the conformance gate now mirror XGI 1.1 instead of XGI 0.10.2. Several changes
 break code written against 0.2.0; they come first.
@@ -153,6 +208,8 @@ its siblings, `dispatch_stat`), and XGI's documentation examples run as tests. D
 
 ## [0.2.0] - unreleased
 
+Mirrors XGI 0.10.2. Never published.
+
 ### Added
 
 - A value on every membership. `Hypergraph` has `member_data`, `set_member_data`,
@@ -212,6 +269,8 @@ its siblings, `dispatch_stat`), and XGI's documentation examples run as tests. D
   floor.
 
 ## [0.1.0]
+
+Mirrors XGI 0.10.2. Never published.
 
 The port of XGI to Rust, on top of rustworkx-core.
 

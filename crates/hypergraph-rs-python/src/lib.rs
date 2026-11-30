@@ -10,10 +10,12 @@ mod communities; // Task 12
 mod convert; // Task 12
 mod dihypergraph; // Task 6
 mod errors;
+mod fileio;
 mod generators; // Task 10
 mod hypergraph;
 mod layout; // Task 13
 mod linalg; // Task 8
+mod network;
 mod pyid;
 #[cfg(feature = "cells3d")]
 mod raster; // Phase I Task 8

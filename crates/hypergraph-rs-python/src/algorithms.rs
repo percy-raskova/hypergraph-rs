@@ -143,16 +143,18 @@ fn parse_assort_kind(kind: &str) -> PyResult<AssortKind> {
 
 /// `xgi.dynamical_assortativity(H)`.
 #[pyfunction]
-fn dynamical_assortativity(h: PyRef<'_, PyHypergraph>) -> PyResult<f64> {
-    hypergraph_rs::algorithms::assortativity::dynamical_assortativity(&h.inner)
+#[allow(non_snake_case)]
+fn dynamical_assortativity(H: PyRef<'_, PyHypergraph>) -> PyResult<f64> {
+    hypergraph_rs::algorithms::assortativity::dynamical_assortativity(&H.inner)
         .map_err(|e| xgi_error(e.to_string()))
 }
 
 /// `xgi.degree_assortativity(H, kind="uniform", exact=False, num_samples=1000, seed=None)`.
 #[pyfunction]
-#[pyo3(signature = (h, kind="uniform", exact=false, num_samples=1000, seed=None))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, kind="uniform", exact=false, num_samples=1000, seed=None))]
 fn degree_assortativity(
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     kind: &str,
     exact: bool,
     num_samples: usize,
@@ -169,134 +171,145 @@ fn degree_assortativity(
         ));
     }
     let k = parse_assort_kind(kind)?;
-    hypergraph_rs::algorithms::assortativity::degree_assortativity_exact(&h.inner, k)
+    hypergraph_rs::algorithms::assortativity::degree_assortativity_exact(&H.inner, k)
         .map_err(|e| xgi_error(e.to_string()))
 }
 
 /// `xgi.clique_eigenvector_centrality(H, tol=1e-6, max_iter=1000)` (`max_iter` extra; see module doc).
 #[pyfunction]
-#[pyo3(signature = (h, tol=1e-6, max_iter=1000))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, tol=1e-6, max_iter=1000))]
 fn clique_eigenvector_centrality(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     tol: f64,
     max_iter: usize,
 ) -> PyResult<Py<PyDict>> {
     let m = hypergraph_rs::algorithms::centrality::clique_eigenvector_centrality(
-        &h.inner, tol, max_iter,
+        &H.inner, tol, max_iter,
     );
-    node_f64_dict(py, m, &h.node_ids)
+    node_f64_dict(py, m, &H.node_ids)
 }
 
 /// `xgi.katz_centrality(H, cutoff=100)`.
 #[pyfunction]
-#[pyo3(signature = (h, cutoff=100))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, cutoff=100))]
 fn katz_centrality(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     cutoff: usize,
 ) -> PyResult<Py<PyDict>> {
-    let m = hypergraph_rs::algorithms::centrality::katz_centrality(&h.inner, cutoff);
-    node_f64_dict(py, m, &h.node_ids)
+    let m = hypergraph_rs::algorithms::centrality::katz_centrality(&H.inner, cutoff);
+    node_f64_dict(py, m, &H.node_ids)
 }
 
 /// `xgi.clustering_coefficient(H)`.
 #[pyfunction]
-fn clustering_coefficient(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyDict>> {
-    let m = hypergraph_rs::algorithms::clustering::clustering_coefficient(&h.inner);
-    node_f64_dict(py, m, &h.node_ids)
+#[allow(non_snake_case)]
+fn clustering_coefficient(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyDict>> {
+    let m = hypergraph_rs::algorithms::clustering::clustering_coefficient(&H.inner);
+    node_f64_dict(py, m, &H.node_ids)
 }
 
 /// `xgi.local_clustering_coefficient(H)`.
 #[pyfunction]
+#[allow(non_snake_case)]
 fn local_clustering_coefficient(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
 ) -> PyResult<Py<PyDict>> {
-    let m = hypergraph_rs::algorithms::clustering::local_clustering_coefficient(&h.inner);
-    node_f64_dict(py, m, &h.node_ids)
+    let m = hypergraph_rs::algorithms::clustering::local_clustering_coefficient(&H.inner);
+    node_f64_dict(py, m, &H.node_ids)
 }
 
 /// `xgi.two_node_clustering_coefficient(H, kind="union")`.
 #[pyfunction]
-#[pyo3(signature = (h, kind="union"))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, kind="union"))]
 fn two_node_clustering_coefficient(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     kind: &str,
 ) -> PyResult<Py<PyDict>> {
     if !matches!(kind, "union" | "min" | "max") {
         return Err(xgi_error(format!("invalid kind of clustering: {kind}")));
     }
-    let m = hypergraph_rs::algorithms::clustering::two_node_clustering_coefficient(&h.inner, kind);
-    node_f64_dict(py, m, &h.node_ids)
+    let m = hypergraph_rs::algorithms::clustering::two_node_clustering_coefficient(&H.inner, kind);
+    node_f64_dict(py, m, &H.node_ids)
 }
 
 /// `xgi.is_connected(H)`.
 #[pyfunction]
-fn is_connected(h: PyRef<'_, PyHypergraph>) -> bool {
-    hypergraph_rs::algorithms::connected::is_connected(&h.inner)
+#[allow(non_snake_case)]
+fn is_connected(H: PyRef<'_, PyHypergraph>) -> bool {
+    hypergraph_rs::algorithms::connected::is_connected(&H.inner)
 }
 
 /// `xgi.connected_components(H)` — materialized `list[set]` (deviation: XGI yields a generator).
 #[pyfunction]
-fn connected_components(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyList>> {
-    let comps = hypergraph_rs::algorithms::connected::connected_components(&h.inner);
+#[allow(non_snake_case)]
+fn connected_components(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyList>> {
+    let comps = hypergraph_rs::algorithms::connected::connected_components(&H.inner);
     let out = PyList::empty(py);
     for c in comps {
-        out.append(node_set(py, &c, &h.node_ids)?)?;
+        out.append(node_set(py, &c, &H.node_ids)?)?;
     }
     Ok(out.unbind())
 }
 
 /// `xgi.largest_connected_component(H)`.
 #[pyfunction]
+#[allow(non_snake_case)]
 fn largest_connected_component<'py>(
     py: Python<'py>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
 ) -> PyResult<Bound<'py, PySet>> {
-    let c = hypergraph_rs::algorithms::connected::largest_connected_component(&h.inner);
-    node_set(py, &c, &h.node_ids)
+    let c = hypergraph_rs::algorithms::connected::largest_connected_component(&H.inner);
+    node_set(py, &c, &H.node_ids)
 }
 
 /// `xgi.number_connected_components(H)`.
 #[pyfunction]
-fn number_connected_components(h: PyRef<'_, PyHypergraph>) -> usize {
-    hypergraph_rs::algorithms::connected::number_connected_components(&h.inner)
+#[allow(non_snake_case)]
+fn number_connected_components(H: PyRef<'_, PyHypergraph>) -> usize {
+    hypergraph_rs::algorithms::connected::number_connected_components(&H.inner)
 }
 
 /// `xgi.node_connected_component(H, n)`. XGI raises `XGIError` for a missing node.
 #[pyfunction]
+#[allow(non_snake_case)]
 fn node_connected_component<'py>(
     py: Python<'py>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     n: &Bound<'_, PyAny>,
 ) -> PyResult<Bound<'py, PySet>> {
     let core =
-        resolve_node(&h, n).map_err(|_| xgi_error("Specified node is not in the hypergraph!"))?;
-    let comp = hypergraph_rs::algorithms::connected::node_connected_component(&h.inner, &core)
+        resolve_node(&H, n).map_err(|_| xgi_error("Specified node is not in the hypergraph!"))?;
+    let comp = hypergraph_rs::algorithms::connected::node_connected_component(&H.inner, &core)
         .ok_or_else(|| xgi_error("Specified node is not in the hypergraph!"))?;
-    node_set(py, &comp, &h.node_ids)
+    node_set(py, &comp, &H.node_ids)
 }
 
 /// `xgi.equal(H1, H2, compare_edge_ids=True, compare_attrs=True)` (flags not independently
 /// honored — see module doc).
 #[pyfunction]
-#[pyo3(signature = (h1, h2, compare_edge_ids=true, compare_attrs=true))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H1, H2, compare_edge_ids=true, compare_attrs=true))]
 /// `xgi.equal(H1, H2, compare_edge_ids=True, compare_attrs=True)` — XGI parity
 /// (`algorithms/properties.py:22-88`). Node/edge identity across the two hypergraphs is
 /// compared via the core `String` keys, which are deterministic for hashable-primitive
 /// (int/str/bool) Python ids — the case exercised by the oracle tests.
 fn equal(
-    h1: PyRef<'_, PyHypergraph>,
-    h2: PyRef<'_, PyHypergraph>,
+    H1: PyRef<'_, PyHypergraph>,
+    H2: PyRef<'_, PyHypergraph>,
     compare_edge_ids: bool,
     compare_attrs: bool,
 ) -> bool {
     use std::collections::{BTreeMap, BTreeSet};
 
-    let a = &h1.inner;
-    let b = &h2.inner;
+    let a = &H1.inner;
+    let b = &H2.inner;
 
     let members_of =
         |h: &hypergraph_rs::Hypergraph<Value, Value, Value>, e: &str| -> BTreeSet<String> {
@@ -337,7 +350,7 @@ fn equal(
     }
 
     if compare_attrs {
-        if h1.net_attr != h2.net_attr {
+        if H1.net_attr != H2.net_attr {
             return false;
         }
         let node_attrs = |h: &hypergraph_rs::Hypergraph<Value, Value, Value>| {
@@ -390,9 +403,10 @@ fn equal(
 
 /// `xgi.num_edges_order(H, d=None)`: `H` a `Hypergraph` or a `SimplicialComplex`.
 #[pyfunction]
-#[pyo3(signature = (h, d=None))]
-fn num_edges_order(h: &Bound<'_, PyAny>, d: Option<usize>) -> PyResult<usize> {
-    if let Ok(sc) = h.cast::<crate::simplicial::PySimplicialComplex>() {
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, d=None))]
+fn num_edges_order(H: &Bound<'_, PyAny>, d: Option<usize>) -> PyResult<usize> {
+    if let Ok(sc) = H.cast::<crate::simplicial::PySimplicialComplex>() {
         let sc = sc.borrow();
         let ids = sc.inner.edge_ids();
         return Ok(match d {
@@ -403,24 +417,26 @@ fn num_edges_order(h: &Bound<'_, PyAny>, d: Option<usize>) -> PyResult<usize> {
                 .count(),
         });
     }
-    let h: PyRef<'_, PyHypergraph> = h.extract()?;
+    let H: PyRef<'_, PyHypergraph> = H.extract()?;
     Ok(hypergraph_rs::algorithms::properties::num_edges_order(
-        &h.inner, d,
+        &H.inner, d,
     ))
 }
 
 /// `xgi.max_edge_order(H)`.
 #[pyfunction]
-fn max_edge_order(h: PyRef<'_, PyHypergraph>) -> Option<usize> {
-    hypergraph_rs::algorithms::properties::max_edge_order(&h.inner)
+#[allow(non_snake_case)]
+fn max_edge_order(H: PyRef<'_, PyHypergraph>) -> Option<usize> {
+    hypergraph_rs::algorithms::properties::max_edge_order(&H.inner)
 }
 
 /// `xgi.is_uniform(H)`. XGI returns the order `int` when uniform, else the literal `False`
 /// (`properties.py:164-197`) — the oracle tests assert `is False` (identity), so `None` does
 /// not suffice; return the exact Python object.
 #[pyfunction]
-fn is_uniform(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> Py<PyAny> {
-    match hypergraph_rs::algorithms::properties::is_uniform(&h.inner) {
+#[allow(non_snake_case)]
+fn is_uniform(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> Py<PyAny> {
+    match hypergraph_rs::algorithms::properties::is_uniform(&H.inner) {
         Some(d) => d.into_pyobject(py).unwrap().into_any().unbind(),
         None => PyBool::new(py, false).to_owned().into_any().unbind(),
     }
@@ -429,68 +445,74 @@ fn is_uniform(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> Py<PyAny> {
 /// `xgi.is_possible_order(H, d)`. `d` accepts negative ints (XGI: `(d >= 0) and (d <= d_max)`,
 /// `properties.py:159-160` — a negative `d` is simply `False`, not an error).
 #[pyfunction]
-fn is_possible_order(h: PyRef<'_, PyHypergraph>, d: i64) -> bool {
+#[allow(non_snake_case)]
+fn is_possible_order(H: PyRef<'_, PyHypergraph>, d: i64) -> bool {
     if d < 0 {
         return false;
     }
-    hypergraph_rs::algorithms::properties::is_possible_order(&h.inner, d as usize)
+    hypergraph_rs::algorithms::properties::is_possible_order(&H.inner, d as usize)
 }
 
 /// `xgi.edge_neighborhood(H, n, include_self=False)`.
 #[pyfunction]
-#[pyo3(signature = (h, n, include_self=false))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, n, include_self=false))]
 fn edge_neighborhood<'py>(
     py: Python<'py>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     n: &Bound<'_, PyAny>,
     include_self: bool,
 ) -> PyResult<Bound<'py, PyList>> {
-    let core = resolve_node(&h, n)?;
+    let core = resolve_node(&H, n)?;
     let sets =
-        hypergraph_rs::algorithms::properties::edge_neighborhood(&h.inner, &core, include_self);
+        hypergraph_rs::algorithms::properties::edge_neighborhood(&H.inner, &core, include_self);
     let out = PyList::empty(py);
     for s in sets {
-        out.append(node_set(py, &s, &h.node_ids)?)?;
+        out.append(node_set(py, &s, &H.node_ids)?)?;
     }
     Ok(out)
 }
 
 /// `xgi.degree_counts(H, order=None)`.
 #[pyfunction]
-#[pyo3(signature = (h, order=None))]
-fn degree_counts(h: PyRef<'_, PyHypergraph>, order: Option<usize>) -> Vec<usize> {
-    hypergraph_rs::algorithms::properties::degree_counts(&h.inner, order)
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, order=None))]
+fn degree_counts(H: PyRef<'_, PyHypergraph>, order: Option<usize>) -> Vec<usize> {
+    hypergraph_rs::algorithms::properties::degree_counts(&H.inner, order)
 }
 
 /// `xgi.degree_histogram(H)` → `(degrees, heights)`.
 #[pyfunction]
-fn degree_histogram(h: PyRef<'_, PyHypergraph>) -> (Vec<usize>, Vec<usize>) {
-    hypergraph_rs::algorithms::properties::degree_histogram(&h.inner)
+#[allow(non_snake_case)]
+fn degree_histogram(H: PyRef<'_, PyHypergraph>) -> (Vec<usize>, Vec<usize>) {
+    hypergraph_rs::algorithms::properties::degree_histogram(&H.inner)
 }
 
 /// `xgi.unique_edge_sizes(H)`.
 #[pyfunction]
-fn unique_edge_sizes(h: PyRef<'_, PyHypergraph>) -> Vec<usize> {
-    hypergraph_rs::algorithms::properties::unique_edge_sizes(&h.inner)
+#[allow(non_snake_case)]
+fn unique_edge_sizes(H: PyRef<'_, PyHypergraph>) -> Vec<usize> {
+    hypergraph_rs::algorithms::properties::unique_edge_sizes(&H.inner)
 }
 
 /// `xgi.density(H, order=None, max_order=None, ignore_singletons=False)`.
 #[pyfunction]
-#[pyo3(signature = (h, order=None, max_order=None, ignore_singletons=false))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, order=None, max_order=None, ignore_singletons=false))]
 fn density(
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     order: Option<usize>,
     max_order: Option<usize>,
     ignore_singletons: bool,
 ) -> PyResult<f64> {
-    let n = h.inner.num_nodes();
+    let n = H.inner.num_nodes();
     if n < 1 {
         return Err(xgi_error("Density not defined for empty hypergraph"));
     }
     // XGI parity: the zero-edges short-circuit (`return 0.0`) comes BEFORE the order/max_order
     // range checks (`properties.py:387-389`), so an out-of-range order on an edgeless
     // hypergraph never raises.
-    if h.inner.num_edges() >= 1 {
+    if H.inner.num_edges() >= 1 {
         if let Some(mo) = max_order {
             if order.is_none() && mo >= n {
                 return Err(PyValueError::new_err(
@@ -507,7 +529,7 @@ fn density(
         }
     }
     Ok(hypergraph_rs::algorithms::properties::density(
-        &h.inner,
+        &H.inner,
         order,
         max_order,
         ignore_singletons,
@@ -516,19 +538,20 @@ fn density(
 
 /// `xgi.incidence_density(H, order=None, max_order=None, ignore_singletons=False)`.
 #[pyfunction]
-#[pyo3(signature = (h, order=None, max_order=None, ignore_singletons=false))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, order=None, max_order=None, ignore_singletons=false))]
 fn incidence_density(
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     order: Option<usize>,
     max_order: Option<usize>,
     ignore_singletons: bool,
 ) -> PyResult<f64> {
-    let n = h.inner.num_nodes();
+    let n = H.inner.num_nodes();
     if n < 1 {
         return Err(xgi_error("Density not defined for empty hypergraph"));
     }
     // XGI parity: same zero-edges-before-range-check ordering as `density` (`properties.py:478-480`).
-    if h.inner.num_edges() >= 1 {
+    if H.inner.num_edges() >= 1 {
         if let Some(mo) = max_order {
             if order.is_none() && mo >= n {
                 return Err(PyValueError::new_err(
@@ -545,7 +568,7 @@ fn incidence_density(
         }
     }
     Ok(hypergraph_rs::algorithms::properties::incidence_density(
-        &h.inner,
+        &H.inner,
         order,
         max_order,
         ignore_singletons,
@@ -554,29 +577,31 @@ fn incidence_density(
 
 /// `xgi.single_source_shortest_path_length(H, source)`. XGI raises for a missing source.
 #[pyfunction]
+#[allow(non_snake_case)]
 fn single_source_shortest_path_length<'py>(
     py: Python<'py>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     source: &Bound<'_, PyAny>,
 ) -> PyResult<Py<PyDict>> {
-    let core = resolve_node(&h, source)?;
+    let core = resolve_node(&H, source)?;
     let dist = hypergraph_rs::algorithms::shortest_path::single_source_shortest_path_length(
-        &h.inner, &core,
+        &H.inner, &core,
     )
     .ok_or_else(|| id_not_found(&core))?;
-    node_f64_dict(py, dist, &h.node_ids)
+    node_f64_dict(py, dist, &H.node_ids)
 }
 
 /// `xgi.shortest_path_length(H)` → `{source: {target: dist}}`.
 #[pyfunction]
-fn shortest_path_length(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyList>> {
+#[allow(non_snake_case)]
+fn shortest_path_length(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyList>> {
     // XGI parity: "a generator of tuples (source, dists)" (shortest_path.py:82-96), not a dict
     // keyed by source — iterating `for source, dists in shortest_path_length(H)` unpacks tuples.
-    let all = hypergraph_rs::algorithms::shortest_path::shortest_path_length(&h.inner);
+    let all = hypergraph_rs::algorithms::shortest_path::shortest_path_length(&H.inner);
     let out = PyList::empty(py);
     for (src, dist) in all {
-        if let Some(o) = h.node_ids.get_obj(py, &src) {
-            let dists = node_f64_dict(py, dist, &h.node_ids)?;
+        if let Some(o) = H.node_ids.get_obj(py, &src) {
+            let dists = node_f64_dict(py, dist, &H.node_ids)?;
             out.append((o, dists))?;
         }
     }
@@ -585,10 +610,11 @@ fn shortest_path_length(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> PyResult<
 
 /// `xgi.edit_simpliciality(H, min_size=2, exclude_min_size=True)`.
 #[pyfunction]
-#[pyo3(signature = (h, min_size=2, exclude_min_size=true))]
-fn edit_simpliciality(h: PyRef<'_, PyHypergraph>, min_size: usize, exclude_min_size: bool) -> f64 {
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, min_size=2, exclude_min_size=true))]
+fn edit_simpliciality(H: PyRef<'_, PyHypergraph>, min_size: usize, exclude_min_size: bool) -> f64 {
     hypergraph_rs::algorithms::simpliciality::edit_simpliciality(
-        &h.inner,
+        &H.inner,
         min_size,
         exclude_min_size,
     )
@@ -596,15 +622,16 @@ fn edit_simpliciality(h: PyRef<'_, PyHypergraph>, min_size: usize, exclude_min_s
 
 /// `xgi.simplicial_edit_distance(H, min_size=2, exclude_min_size=True, normalize=True)`.
 #[pyfunction]
-#[pyo3(signature = (h, min_size=2, exclude_min_size=true, normalize=true))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, min_size=2, exclude_min_size=true, normalize=true))]
 fn simplicial_edit_distance(
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     min_size: usize,
     exclude_min_size: bool,
     normalize: bool,
 ) -> f64 {
     hypergraph_rs::algorithms::simpliciality::simplicial_edit_distance(
-        &h.inner,
+        &H.inner,
         min_size,
         exclude_min_size,
         normalize,
@@ -613,14 +640,15 @@ fn simplicial_edit_distance(
 
 /// `xgi.face_edit_simpliciality(H, min_size=2, exclude_min_size=True)`.
 #[pyfunction]
-#[pyo3(signature = (h, min_size=2, exclude_min_size=true))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, min_size=2, exclude_min_size=true))]
 fn face_edit_simpliciality(
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     min_size: usize,
     exclude_min_size: bool,
 ) -> f64 {
     hypergraph_rs::algorithms::simpliciality::face_edit_simpliciality(
-        &h.inner,
+        &H.inner,
         min_size,
         exclude_min_size,
     )
@@ -628,15 +656,16 @@ fn face_edit_simpliciality(
 
 /// `xgi.mean_face_edit_distance(H, min_size=2, exclude_min_size=True, normalize=True)`.
 #[pyfunction]
-#[pyo3(signature = (h, min_size=2, exclude_min_size=true, normalize=true))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, min_size=2, exclude_min_size=true, normalize=true))]
 fn mean_face_edit_distance(
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     min_size: usize,
     exclude_min_size: bool,
     normalize: bool,
 ) -> f64 {
     hypergraph_rs::algorithms::simpliciality::mean_face_edit_distance(
-        &h.inner,
+        &H.inner,
         min_size,
         exclude_min_size,
         normalize,
@@ -645,10 +674,11 @@ fn mean_face_edit_distance(
 
 /// `xgi.simplicial_fraction(H, min_size=2, exclude_min_size=True)`.
 #[pyfunction]
-#[pyo3(signature = (h, min_size=2, exclude_min_size=true))]
-fn simplicial_fraction(h: PyRef<'_, PyHypergraph>, min_size: usize, exclude_min_size: bool) -> f64 {
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, min_size=2, exclude_min_size=true))]
+fn simplicial_fraction(H: PyRef<'_, PyHypergraph>, min_size: usize, exclude_min_size: bool) -> f64 {
     hypergraph_rs::algorithms::simpliciality::simplicial_fraction(
-        &h.inner,
+        &H.inner,
         min_size,
         exclude_min_size,
     )

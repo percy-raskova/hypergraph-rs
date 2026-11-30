@@ -14,8 +14,7 @@
 //! `_BOUND` name this module does not register, so `load_bigg_data` degrades gracefully and
 //! `test_bigg_data.py` stays a documented D7 exclusion.
 
-use std::path::Path;
-
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 use serde_json::Value;
@@ -23,59 +22,60 @@ use serde_json::Value;
 use hypergraph_rs::readwrite as rw;
 
 use crate::errors::xgi_error;
+use crate::fileio::{read_text, write_text, WriteOptions};
 use crate::hypergraph::PyHypergraph;
+use crate::network::{copy_into, empty_network, Network};
 use crate::pyid::PyIdMap;
 
-/// Cast a core string id to a Python object: `cast(idx)` if a cast callable is given; else,
-/// when `default_int` is set, an `int` if the id parses cleanly as one (else `str`) — HIF's
-/// default (`nodetype=None`) preserves the JSON-native type of incidence-array entries (numbers
-/// stay numbers); else a plain `str` (`json.py`'s default — dict-key ids are always JSON
-/// strings, so there is no native-int case to preserve).
+/// What a core id becomes when no cast callable is given.
+#[derive(Clone, Copy)]
+enum IdDefault {
+    /// The id as a `str`: the entries of an edgelist or bipartite edgelist (XGI parses them with
+    /// `str.split` and converts only through `nodetype` / `edgetype`).
+    Str,
+    /// An `int` when the id parses as one, else a `str`: edgelist edge ids (XGI's auto ids) and
+    /// HIF's JSON-native ids (numbers stay numbers).
+    Int,
+}
+
+/// Cast a core string id to a Python object: `cast(idx)` if a cast callable is given, else by
+/// `default`.
 fn cast_id<'py>(
     py: Python<'py>,
     core_id: &str,
     cast: Option<&Bound<'py, PyAny>>,
-    default_int: bool,
+    default: IdDefault,
 ) -> PyResult<Bound<'py, PyAny>> {
-    match cast {
+    match (cast, default) {
         // XGI parity: a `ValueError` from the cast callable (e.g. `int("test")`) is converted
-        // to `TypeError` (`edgelist.py:156-160`, `hypergraph_dict.py:114-120` — both catch
-        // `ValueError` and re-raise `TypeError`).
-        Some(f) => f.call1((core_id,)).map_err(|e| {
+        // to `TypeError` (`edgelist.py`, `bipartite.py` and `hif_dict.py` all catch `ValueError`
+        // and re-raise `TypeError`).
+        (Some(f), _) => f.call1((core_id,)).map_err(|e| {
             if e.is_instance_of::<pyo3::exceptions::PyValueError>(py) {
                 pyo3::exceptions::PyTypeError::new_err("Failed to convert id to the given type.")
             } else {
                 e
             }
         }),
-        None if default_int => match core_id.parse::<i64>() {
+        (None, IdDefault::Int) => match core_id.parse::<i64>() {
             Ok(n) => Ok(n.into_pyobject(py)?.into_any()),
             Err(_) => Ok(PyString::new(py, core_id).into_any()),
         },
-        None => Ok(PyString::new(py, core_id).into_any()),
+        (None, IdDefault::Str) => Ok(PyString::new(py, core_id).into_any()),
     }
 }
 
-/// Build a `PyHypergraph` from a freshly-parsed core `Hypergraph`, casting every node/edge id
-/// via `nodetype`/`edgetype` (or the `default_int` rule — see [`cast_id`]), and seeding
-/// `net_attr` from `hypergraph_data`.
-fn wrap_core(
+/// Build a `PyHypergraph` from a freshly-parsed core `Hypergraph`, casting every node id through
+/// `nodetype` (else `node_default`) and every edge id through `edgetype` (else `edge_default`),
+/// and seeding `net_attr` from `hypergraph_data`.
+fn wrap_core_typed(
     py: Python<'_>,
     core: hypergraph_rs::Hypergraph,
     nodetype: Option<&Bound<'_, PyAny>>,
+    node_default: IdDefault,
     edgetype: Option<&Bound<'_, PyAny>>,
+    edge_default: IdDefault,
     hypergraph_data: Option<&serde_json::Map<String, Value>>,
-) -> PyResult<PyHypergraph> {
-    wrap_core_ex(py, core, nodetype, edgetype, hypergraph_data, false)
-}
-
-fn wrap_core_ex(
-    py: Python<'_>,
-    core: hypergraph_rs::Hypergraph,
-    nodetype: Option<&Bound<'_, PyAny>>,
-    edgetype: Option<&Bound<'_, PyAny>>,
-    hypergraph_data: Option<&serde_json::Map<String, Value>>,
-    default_int: bool,
 ) -> PyResult<PyHypergraph> {
     // `bind`, not `intern`: the cast object must map onto THIS exact core id (the one the
     // freshly-parsed `core::Hypergraph` actually uses internally) — `intern` would instead
@@ -83,12 +83,12 @@ fn wrap_core_ex(
     // int/str casts of numeric strings (see `PyIdMap::bind`'s doc).
     let mut node_ids = PyIdMap::new();
     for nid in core.node_ids() {
-        let obj = cast_id(py, &nid, nodetype, default_int)?;
+        let obj = cast_id(py, &nid, nodetype, node_default)?;
         node_ids.bind(&obj, nid)?;
     }
     let mut edge_ids = PyIdMap::new();
     for eid in core.edge_ids() {
-        let obj = cast_id(py, &eid, edgetype, default_int)?;
+        let obj = cast_id(py, &eid, edgetype, edge_default)?;
         edge_ids.bind(&obj, eid)?;
     }
     Ok(PyHypergraph {
@@ -127,78 +127,47 @@ fn nativize_hif_ids(data: &mut Value, node_ids: &PyIdMap, edge_ids: &PyIdMap, py
     }
 }
 
-/// gzip-compress `bytes` (flate2, default compression) — used when `path` ends in `.gz`, the
-/// only compression format supported (XGI's `xopen(**kwargs)` also does `.xz`/`.bz2`/`.zst`, not
-/// reproduced here — no system-linked compression crate was added for this pass).
-fn maybe_gzip_write(path: &str, bytes: &[u8]) -> PyResult<()> {
-    if path.ends_with(".gz") {
-        use flate2::write::GzEncoder;
-        use flate2::Compression;
-        use std::io::Write;
-        let file = std::fs::File::create(path).map_err(|e| xgi_error(e.to_string()))?;
-        let mut enc = GzEncoder::new(file, Compression::default());
-        enc.write_all(bytes).map_err(|e| xgi_error(e.to_string()))?;
-        enc.finish().map_err(|e| xgi_error(e.to_string()))?;
-        Ok(())
-    } else {
-        std::fs::write(path, bytes).map_err(|e| xgi_error(e.to_string()))
-    }
-}
-
-/// Read `path`'s bytes, gzip-decompressing first if it ends in `.gz` (mirrors [`maybe_gzip_write`]).
-fn maybe_gzip_read(path: &str) -> PyResult<String> {
-    if path.ends_with(".gz") {
-        use flate2::read::GzDecoder;
-        use std::io::Read;
-        let file = std::fs::File::open(path).map_err(|e| xgi_error(e.to_string()))?;
-        let mut dec = GzDecoder::new(file);
-        let mut s = String::new();
-        dec.read_to_string(&mut s)
-            .map_err(|e| xgi_error(e.to_string()))?;
-        Ok(s)
-    } else {
-        std::fs::read_to_string(path).map_err(|e| xgi_error(e.to_string()))
-    }
-}
-
-/// `xgi.write_hif(H, path, **kwargs)`. XGI parity: `xgi.write_hif` (`readwrite/hif.py`, itself
-/// `json.dumps(to_hif_dict(H))`). `**kwargs` (`compresslevel`, `format`, …) are XGI's `xopen`
-/// compression options; only gzip-by-extension (`.gz`) is reproduced (see [`maybe_gzip_write`]).
+/// `xgi.write_hif(H, path, **kwargs)`. XGI parity: `json.dumps(to_hif_dict(H), indent=2)` written
+/// through `xopen(path, "w", **kwargs)`, so `compresslevel`, `format` and `encoding` apply.
 #[pyfunction]
-#[pyo3(signature = (h, path, **_kwargs))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, path, **kwargs))]
 fn write_hif(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
-    path: &str,
-    _kwargs: Option<Bound<'_, PyDict>>,
+    H: PyRef<'_, PyHypergraph>,
+    path: &Bound<'_, PyAny>,
+    kwargs: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<()> {
-    let mut data = rw::to_hif_dict(&h.inner);
-    data["metadata"] = Value::Object(h.net_attr.clone());
-    nativize_hif_ids(&mut data, &h.node_ids, &h.edge_ids, py);
+    let options = WriteOptions::from_kwargs(kwargs, true)?;
+    let mut data = rw::to_hif_dict(&H.inner);
+    data["metadata"] = Value::Object(H.net_attr.clone());
+    nativize_hif_ids(&mut data, &H.node_ids, &H.edge_ids, py);
     let s = serde_json::to_string_pretty(&data).map_err(|e| xgi_error(e.to_string()))?;
-    maybe_gzip_write(path, s.as_bytes())
+    let encoding = options.encoding.as_deref().unwrap_or("utf-8");
+    write_text(path, &s, encoding, &options)
 }
 
-/// `xgi.read_hif(path, nodetype=None, edgetype=None)`.
+/// `xgi.read_hif(path, nodetype=None, edgetype=None)`, read through xopen's text mode (UTF-8).
 #[pyfunction]
 #[pyo3(signature = (path, nodetype=None, edgetype=None))]
 fn read_hif(
     py: Python<'_>,
-    path: &str,
+    path: &Bound<'_, PyAny>,
     nodetype: Option<Bound<'_, PyAny>>,
     edgetype: Option<Bound<'_, PyAny>>,
 ) -> PyResult<PyHypergraph> {
-    let s = maybe_gzip_read(path)?;
+    let s = read_text(path, "utf-8")?;
     let data: Value = serde_json::from_str(&s).map_err(|e| xgi_error(e.to_string()))?;
     let core = rw::from_hif_dict(&data).map_err(|e| xgi_error(e.to_string()))?;
     let metadata = data.get("metadata").and_then(|v| v.as_object());
-    wrap_core_ex(
+    wrap_core_typed(
         py,
         core,
         nodetype.as_ref(),
+        IdDefault::Int,
         edgetype.as_ref(),
+        IdDefault::Int,
         metadata,
-        true,
     )
 }
 
@@ -206,159 +175,285 @@ fn read_hif(
 // Edgelist.
 // ---------------------------------------------------------------------------------------------
 
-fn first_char(s: Option<&str>) -> Option<char> {
-    s.and_then(|s| s.chars().next())
+/// Python's `str.split` raises for an empty separator; the core parsers return a format error.
+fn check_delimiter(delimiter: Option<&str>) -> PyResult<()> {
+    if delimiter == Some("") {
+        return Err(PyValueError::new_err("empty separator"));
+    }
+    Ok(())
 }
 
-/// `xgi.parse_edgelist(lines, comments="#", delimiter=None, nodetype=None)`.
+/// A core parse error: XGI's own `XGIError` text for a short bipartite line, else as it is.
+fn parse_error(e: rw::ReadWriteError) -> PyErr {
+    match e {
+        rw::ReadWriteError::Format(msg) => xgi_error(msg),
+        other => xgi_error(other.to_string()),
+    }
+}
+
+/// The lines of a Python iterable of `str`.
+fn py_lines(lines: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    lines
+        .try_iter()?
+        .map(|line| line?.extract::<String>())
+        .collect()
+}
+
+/// An edgelist hypergraph: nodes are the `str` entries (or `nodetype(entry)`), edges get `int`
+/// ids `0..m`. XGI parity (`edgelist.py`): only `nodetype` converts, there is no `edgetype`.
+fn edgelist_network(
+    py: Python<'_>,
+    core: hypergraph_rs::Hypergraph,
+    create_using: Option<&Bound<'_, PyAny>>,
+    nodetype: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let network = empty_network(py, create_using, None)?;
+    let r = wrap_core_typed(
+        py,
+        core,
+        nodetype,
+        IdDefault::Str,
+        None,
+        IdDefault::Int,
+        None,
+    )?;
+    match network {
+        Network::Native => Ok(Py::new(py, r)?.into_any()),
+        Network::Object(h) => {
+            copy_into(&h, &r, false)?;
+            Ok(h.unbind())
+        }
+    }
+}
+
+/// `xgi.parse_edgelist(lines, comments="#", delimiter=None, create_using=None, nodetype=None)`.
 #[pyfunction]
-#[pyo3(signature = (lines, comments="#", delimiter=None, nodetype=None))]
+#[pyo3(signature = (lines, comments=Some("#"), delimiter=None, create_using=None, nodetype=None))]
 fn parse_edgelist(
     py: Python<'_>,
-    lines: Bound<'_, PyAny>,
-    comments: &str,
+    lines: &Bound<'_, PyAny>,
+    comments: Option<&str>,
     delimiter: Option<&str>,
-    nodetype: Option<Bound<'_, PyAny>>,
-) -> PyResult<PyHypergraph> {
-    let mut raw = Vec::new();
-    for line in lines.try_iter()? {
-        raw.push(line?.extract::<String>()?);
-    }
-    let core = rw::parse_edgelist(raw, first_char(delimiter), comments)
-        .map_err(|e| xgi_error(e.to_string()))?;
-    // XGI parity: `parse_edgelist` has NO `edgetype` parameter at all — edges get the
-    // hypergraph's normal auto-assigned `int` ids (`edgelist.py:120-162`), unaffected by
-    // `nodetype`. `default_int=true` gives that (edges have no cast, so they fall to the
-    // int-if-numeric default; nodes still honor `nodetype` when given).
-    wrap_core_ex(py, core, nodetype.as_ref(), None, None, true)
+    create_using: Option<&Bound<'_, PyAny>>,
+    nodetype: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    check_delimiter(delimiter)?;
+    let core = rw::parse_edgelist(py_lines(lines)?, delimiter, comments).map_err(parse_error)?;
+    edgelist_network(py, core, create_using, nodetype)
 }
 
-/// `xgi.read_edgelist(path, comments="#", delimiter=None, nodetype=None)`.
+/// `xgi.read_edgelist(path, comments="#", delimiter=None, create_using=None, nodetype=None,
+/// encoding="utf-8")`. The file may be compressed (see [`read_text`]).
 #[pyfunction]
-#[pyo3(signature = (path, comments="#", delimiter=None, nodetype=None))]
+#[pyo3(signature = (path, comments=Some("#"), delimiter=None, create_using=None, nodetype=None, encoding="utf-8"))]
 fn read_edgelist(
     py: Python<'_>,
-    path: &str,
-    comments: &str,
+    path: &Bound<'_, PyAny>,
+    comments: Option<&str>,
     delimiter: Option<&str>,
-    nodetype: Option<Bound<'_, PyAny>>,
-) -> PyResult<PyHypergraph> {
-    let core = rw::read_edgelist(Path::new(path), first_char(delimiter), comments)
-        .map_err(|e| xgi_error(e.to_string()))?;
-    // Same edge-id parity note as `parse_edgelist` above.
-    wrap_core_ex(py, core, nodetype.as_ref(), None, None, true)
+    create_using: Option<&Bound<'_, PyAny>>,
+    nodetype: Option<&Bound<'_, PyAny>>,
+    encoding: &str,
+) -> PyResult<Py<PyAny>> {
+    check_delimiter(delimiter)?;
+    let text = read_text(path, encoding)?;
+    let core = rw::parse_edgelist(rw::lines_of(&text), delimiter, comments).map_err(parse_error)?;
+    edgelist_network(py, core, create_using, nodetype)
 }
 
-/// `xgi.write_edgelist(H, path, delimiter=" ")`.
+/// `str(obj)` for each id in `ids`, joined by `delimiter`.
+fn joined_str(py: Python<'_>, map: &PyIdMap, ids: &[String], delimiter: &str) -> PyResult<String> {
+    let mut parts = Vec::with_capacity(ids.len());
+    for id in ids {
+        match map.get_obj(py, id) {
+            Some(obj) => parts.push(obj.str()?.to_str()?.to_owned()),
+            None => parts.push(id.clone()),
+        }
+    }
+    Ok(parts.join(delimiter))
+}
+
+/// `xgi.write_edgelist(H, path, delimiter=" ", encoding="utf-8", **kwargs)`: one line per edge,
+/// `str()` of each member, members in insertion order. `**kwargs` go to xopen (`compresslevel`,
+/// `format`, `threads`).
 #[pyfunction]
-#[pyo3(signature = (h, path, delimiter=" "))]
-fn write_edgelist(h: PyRef<'_, PyHypergraph>, path: &str, delimiter: &str) -> PyResult<()> {
-    let d = first_char(Some(delimiter)).unwrap_or(' ');
-    rw::write_edgelist(&h.inner, Path::new(path), d).map_err(|e| xgi_error(e.to_string()))
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, path, delimiter=" ", encoding="utf-8", **kwargs))]
+fn write_edgelist(
+    py: Python<'_>,
+    H: PyRef<'_, PyHypergraph>,
+    path: &Bound<'_, PyAny>,
+    delimiter: &str,
+    encoding: &str,
+    kwargs: Option<&Bound<'_, PyDict>>,
+) -> PyResult<()> {
+    let options = WriteOptions::from_kwargs(kwargs, false)?;
+    let mut text = String::new();
+    for e in H.inner.edge_ids() {
+        let members = H.inner.members(&e).unwrap_or_default();
+        text.push_str(&joined_str(py, &H.node_ids, &members, delimiter)?);
+        text.push('\n');
+    }
+    write_text(path, &text, encoding, &options)
 }
 
 // ---------------------------------------------------------------------------------------------
 // Bipartite edgelist.
 // ---------------------------------------------------------------------------------------------
 
-/// `xgi.parse_bipartite_edgelist(lines, comments="#", delimiter=None, nodetype=None,
-/// edgetype=None, dual=False)`.
+/// A bipartite-edgelist hypergraph: node and edge ids are the `str` entries, or
+/// `nodetype(entry)` / `edgetype(entry)`. With `create_using`, edges keep these ids.
+fn bipartite_network(
+    py: Python<'_>,
+    core: hypergraph_rs::Hypergraph,
+    create_using: Option<&Bound<'_, PyAny>>,
+    nodetype: Option<&Bound<'_, PyAny>>,
+    edgetype: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    let network = empty_network(py, create_using, None)?;
+    let r = wrap_core_typed(
+        py,
+        core,
+        nodetype,
+        IdDefault::Str,
+        edgetype,
+        IdDefault::Str,
+        None,
+    )?;
+    match network {
+        Network::Native => Ok(Py::new(py, r)?.into_any()),
+        Network::Object(h) => {
+            copy_into(&h, &r, true)?;
+            Ok(h.unbind())
+        }
+    }
+}
+
+/// `xgi.parse_bipartite_edgelist(lines, comments="#", delimiter=None, create_using=None,
+/// nodetype=None, edgetype=None, dual=False)`.
 #[pyfunction]
-#[pyo3(signature = (lines, comments="#", delimiter=None, nodetype=None, edgetype=None, dual=false))]
+#[pyo3(signature = (lines, comments=Some("#"), delimiter=None, create_using=None, nodetype=None, edgetype=None, dual=false))]
 #[allow(clippy::too_many_arguments)]
 fn parse_bipartite_edgelist(
     py: Python<'_>,
-    lines: Bound<'_, PyAny>,
-    comments: &str,
+    lines: &Bound<'_, PyAny>,
+    comments: Option<&str>,
     delimiter: Option<&str>,
-    nodetype: Option<Bound<'_, PyAny>>,
-    edgetype: Option<Bound<'_, PyAny>>,
+    create_using: Option<&Bound<'_, PyAny>>,
+    nodetype: Option<&Bound<'_, PyAny>>,
+    edgetype: Option<&Bound<'_, PyAny>>,
     dual: bool,
-) -> PyResult<PyHypergraph> {
-    let mut raw = Vec::new();
-    for line in lines.try_iter()? {
-        raw.push(line?.extract::<String>()?);
-    }
-    let core = rw::parse_bipartite_edgelist(raw, first_char(delimiter), comments, dual)
-        .map_err(|e| xgi_error(e.to_string()))?;
-    wrap_core(py, core, nodetype.as_ref(), edgetype.as_ref(), None)
+) -> PyResult<Py<PyAny>> {
+    check_delimiter(delimiter)?;
+    let core = rw::parse_bipartite_edgelist(py_lines(lines)?, delimiter, comments, dual)
+        .map_err(parse_error)?;
+    bipartite_network(py, core, create_using, nodetype, edgetype)
 }
 
-/// `xgi.read_bipartite_edgelist(path, comments="#", delimiter=None, nodetype=None,
-/// edgetype=None, dual=False)`.
+/// `xgi.read_bipartite_edgelist(path, comments="#", delimiter=None, create_using=None,
+/// nodetype=None, edgetype=None, dual=False, encoding="utf-8")`.
 #[pyfunction]
-#[pyo3(signature = (path, comments="#", delimiter=None, nodetype=None, edgetype=None, dual=false))]
+#[pyo3(signature = (path, comments=Some("#"), delimiter=None, create_using=None, nodetype=None, edgetype=None, dual=false, encoding="utf-8"))]
 #[allow(clippy::too_many_arguments)]
 fn read_bipartite_edgelist(
     py: Python<'_>,
-    path: &str,
-    comments: &str,
+    path: &Bound<'_, PyAny>,
+    comments: Option<&str>,
     delimiter: Option<&str>,
-    nodetype: Option<Bound<'_, PyAny>>,
-    edgetype: Option<Bound<'_, PyAny>>,
+    create_using: Option<&Bound<'_, PyAny>>,
+    nodetype: Option<&Bound<'_, PyAny>>,
+    edgetype: Option<&Bound<'_, PyAny>>,
     dual: bool,
-) -> PyResult<PyHypergraph> {
-    let core = rw::read_bipartite_edgelist(Path::new(path), first_char(delimiter), comments, dual)
-        .map_err(|e| xgi_error(e.to_string()))?;
-    wrap_core(py, core, nodetype.as_ref(), edgetype.as_ref(), None)
+    encoding: &str,
+) -> PyResult<Py<PyAny>> {
+    check_delimiter(delimiter)?;
+    let text = read_text(path, encoding)?;
+    let core = rw::parse_bipartite_edgelist(rw::lines_of(&text), delimiter, comments, dual)
+        .map_err(parse_error)?;
+    bipartite_network(py, core, create_using, nodetype, edgetype)
 }
 
-/// `xgi.write_bipartite_edgelist(H, path, delimiter=" ")`.
+/// `xgi.write_bipartite_edgelist(H, path, delimiter=" ", encoding="utf-8", **kwargs)`: one
+/// `str(node)<delimiter>str(edge)` line per membership.
 #[pyfunction]
-#[pyo3(signature = (h, path, delimiter=" "))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, path, delimiter=" ", encoding="utf-8", **kwargs))]
 fn write_bipartite_edgelist(
-    h: PyRef<'_, PyHypergraph>,
-    path: &str,
+    py: Python<'_>,
+    H: PyRef<'_, PyHypergraph>,
+    path: &Bound<'_, PyAny>,
     delimiter: &str,
+    encoding: &str,
+    kwargs: Option<&Bound<'_, PyDict>>,
 ) -> PyResult<()> {
-    let d = first_char(Some(delimiter)).unwrap_or(' ');
-    rw::write_bipartite_edgelist(&h.inner, Path::new(path), d).map_err(|e| xgi_error(e.to_string()))
+    let options = WriteOptions::from_kwargs(kwargs, false)?;
+    let mut text = String::new();
+    for e in H.inner.edge_ids() {
+        let edge = joined_str(py, &H.edge_ids, std::slice::from_ref(&e), "")?;
+        for m in H.inner.members(&e).unwrap_or_default() {
+            text.push_str(&joined_str(py, &H.node_ids, std::slice::from_ref(&m), "")?);
+            text.push_str(delimiter);
+            text.push_str(&edge);
+            text.push('\n');
+        }
+    }
+    write_text(path, &text, encoding, &options)
 }
 
 // ---------------------------------------------------------------------------------------------
 // Incidence matrix.
 // ---------------------------------------------------------------------------------------------
 
-/// `xgi.read_incidence_matrix(path, comments="#", delimiter=None)`. Positional integer ids
-/// (`"0".."k-1"`) — matches `from_incidence_matrix` (core doc: `readwrite/incidence.rs`).
+/// `xgi.read_incidence_matrix(path, comments="#", delimiter=None, create_using=None,
+/// encoding="utf-8")`. Rows are nodes and columns edges, ids the `int` positions; read as
+/// `numpy.loadtxt` reads (a cell that is not a number, or a ragged row, is a `ValueError`). Every
+/// row is a node, an all-zero one an isolated node (registered: XGI drops it).
 #[pyfunction]
-#[pyo3(signature = (path, comments="#", delimiter=None))]
+#[pyo3(signature = (path, comments=Some("#"), delimiter=None, create_using=None, encoding="utf-8"))]
 fn read_incidence_matrix(
     py: Python<'_>,
-    path: &str,
-    comments: &str,
+    path: &Bound<'_, PyAny>,
+    comments: Option<&str>,
     delimiter: Option<&str>,
-) -> PyResult<PyHypergraph> {
-    // XGI parity: `read_incidence_matrix` strips lines starting with `comments` before parsing
-    // rows. The core reader has no comment-stripping (dense-matrix format only), so it's applied
-    // binding-side: filter to a temp file, hand that to the core reader, then clean up.
-    let raw = std::fs::read_to_string(path).map_err(|e| xgi_error(e.to_string()))?;
-    let filtered: String = raw
-        .lines()
-        .filter(|line| !comments.is_empty() && !line.trim_start().starts_with(comments))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let tmp = std::env::temp_dir().join(format!(
-        "hypergraph_rs_read_incidence_{}_{nanos}.tmp",
-        std::process::id()
-    ));
-    std::fs::write(&tmp, filtered).map_err(|e| xgi_error(e.to_string()))?;
-    let result = rw::read_incidence_matrix(&tmp, first_char(delimiter));
-    let _ = std::fs::remove_file(&tmp);
-    let core = result.map_err(|e| xgi_error(e.to_string()))?;
-    PyHypergraph::from_core_with_int_ids(py, core)
+    create_using: Option<&Bound<'_, PyAny>>,
+    encoding: &str,
+) -> PyResult<Py<PyAny>> {
+    check_delimiter(delimiter)?;
+    let text = read_text(path, encoding)?;
+    let core = rw::parse_incidence_matrix(rw::lines_of(&text), delimiter, comments).map_err(
+        |e| match e {
+            rw::ReadWriteError::Format(msg) => PyValueError::new_err(msg),
+            other => xgi_error(other.to_string()),
+        },
+    )?;
+    let network = empty_network(py, create_using, None)?;
+    let r = PyHypergraph::from_core_with_int_ids(py, core)?;
+    match network {
+        Network::Native => Ok(Py::new(py, r)?.into_any()),
+        Network::Object(h) => {
+            copy_into(&h, &r, true)?;
+            Ok(h.unbind())
+        }
+    }
 }
 
-/// `xgi.write_incidence_matrix(H, path, delimiter=" ")`.
+/// `xgi.write_incidence_matrix(H, path, delimiter=" ", encoding="utf-8")`. Cells are `0`/`1`
+/// (registered: numpy's `savetxt` writes `%.18e` floats). The file is compressed by its extension,
+/// as `numpy.savetxt` does for `.gz`.
 #[pyfunction]
-#[pyo3(signature = (h, path, delimiter=" "))]
-fn write_incidence_matrix(h: PyRef<'_, PyHypergraph>, path: &str, delimiter: &str) -> PyResult<()> {
-    let d = first_char(Some(delimiter)).unwrap_or(' ');
-    rw::write_incidence_matrix(&h.inner, Path::new(path), d).map_err(|e| xgi_error(e.to_string()))
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, path, delimiter=" ", encoding="utf-8"))]
+fn write_incidence_matrix(
+    H: PyRef<'_, PyHypergraph>,
+    path: &Bound<'_, PyAny>,
+    delimiter: &str,
+    encoding: &str,
+) -> PyResult<()> {
+    let mut buf = Vec::new();
+    rw::write_incidence_matrix_to(&H.inner, &mut buf, delimiter)
+        .map_err(|e| xgi_error(e.to_string()))?;
+    let text = String::from_utf8(buf).map_err(|e| xgi_error(e.to_string()))?;
+    write_text(path, &text, encoding, &WriteOptions::none())
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
