@@ -1,0 +1,24 @@
+[package]
+name = "hypergraph-rs-topology"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.97.1"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "A live topology view of a hypergraph in Bevy: nodes as bodies, hyperedges as hubs on springs, simulated by Rapier"
+
+[features]
+# Rapier's cross-platform bit-determinism. Off by default because it costs speed.
+deterministic = ["bevy_rapier3d/enhanced-determinism"]
+
+[dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["std", "bevy_pbr"] }
+bevy_rapier3d = { version = "0.37", default-features = false, features = ["dim3"] }
+hypergraph-rs = { path = "../hypergraph-rs", default-features = false, features = ["geometry"] }
+hypergraph-rs-bevy = { path = "../hypergraph-rs-bevy" }
+thiserror.workspace = true
+
+[dev-dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["std", "bevy_pbr", "bevy_winit", "x11", "multi_threaded"] }
