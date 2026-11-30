@@ -145,16 +145,16 @@ impl FieldStyles {
         }
         for s in &self.sets {
             swatch(palette, s.swatch)?;
-            positive("width", s.line.width)?;
+            positive("line.width", s.line.width)?;
             if let Some((on, off)) = s.line.dash {
                 if !(on.is_finite() && on > 0.0 && off.is_finite() && off > 0.0) {
                     let value = if on.is_finite() && on > 0.0 { off } else { on };
-                    return Err(bad("dash", f64::from(value)));
+                    return Err(bad("line.dash", f64::from(value)));
                 }
             }
             if let Some(h) = &s.hatch {
-                positive("spacing", h.spacing)?;
-                positive("width", h.width)?;
+                positive("hatch.spacing", h.spacing)?;
+                positive("hatch.width", h.width)?;
             }
         }
         for s in &self.streams {
