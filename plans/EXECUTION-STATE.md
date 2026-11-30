@@ -13,9 +13,14 @@ work.
 
 ## Standing constraints
 
-- **No publishing.** No crates.io, PyPI, npm, twine, `gh release` or `wasm-pack publish`. Build,
-  `--dry-run`, pack and smoke only. Publishing is the owner's decision. (Cited by
-  `pyproject.toml` and `docs/superpowers/`.)
+- **Agents never publish.** No `cargo publish`, PyPI, npm, twine, `gh release` or
+  `wasm-pack publish` from an agent or a session, and no registry tokens. Build, `--dry-run`, pack
+  and smoke only. (Cited by `pyproject.toml` and `docs/superpowers/`.)
+- **The owner publishes the core crate to crates.io.** On 2026-11-30 the owner decided that
+  `hypergraph-rs` (the core crate only) goes to crates.io. The owner runs the first
+  `cargo publish` by hand; later releases go through `.github/workflows/release.yml`, which runs
+  only on a version tag the owner pushes. Every other crate in the workspace keeps
+  `publish = false`. Nothing goes to PyPI or npm; that is still the owner's decision.
 - **Babylon consumes the Python package** as an opt-in uv dependency group. If `pyproject.toml`
   gains Python dependencies or changes `requires-python`, babylon's CI metadata stub must change
   with it. Do not rename the distribution (`hypergraph-rs`) or the module (`hypergraph_rs`)

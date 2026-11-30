@@ -6,6 +6,8 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+# A stub: nothing to publish until the command surface exists.
+publish = false
 description = "CLI for hypergraph-rs"
 
 [[bin]]

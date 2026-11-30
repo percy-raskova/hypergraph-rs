@@ -46,3 +46,5 @@ geometry = []
 
 [package.metadata.docs.rs]
 all-features = true
+# Marks each item with the feature that turns it on (`cfg_attr(docsrs, ...)` in lib.rs).
+rustdoc-args = ["--cfg", "docsrs"]

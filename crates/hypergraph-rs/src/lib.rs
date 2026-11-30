@@ -6,7 +6,7 @@
 //! [rustworkx-core](https://crates.io/crates/rustworkx-core). Node and edge ids are strings,
 //! and every listing keeps the order in which things were added.
 //!
-//! It is not on crates.io yet. Depend on it from git, as the README shows.
+//! Add it with `cargo add hypergraph-rs`.
 //!
 //! ## Quick start
 //!
@@ -102,6 +102,9 @@
 //! ## Minimum Rust version
 //!
 //! Rust 1.90, for the workspace and for every feature of this crate.
+
+// docs.rs builds with `--cfg docsrs` on nightly; `doc_cfg` labels each item with its feature.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 #[cfg(feature = "algorithms")]
 pub mod algorithms;

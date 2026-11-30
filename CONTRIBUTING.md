@@ -103,6 +103,31 @@ copy would be a different, incompatible type.
 
 `crates/hypergraph-rs/LICENSE` is a copy of the `LICENSE` at the root, so that the packed
 crate carries the license text. If you change one, change the other.
+`crates/hypergraph-rs/LICENSE-XGI.md` carries XGI's license, because the crate is a port of
+XGI. When the XGI pin moves, update the tag and commit it names.
+
+## Releasing to crates.io
+
+Only the core crate, `hypergraph-rs`, is published. Every other crate has `publish = false`.
+Only the owner publishes; contributors and agents never run `cargo publish` and never hold a
+token.
+
+1. Date the version's section in `CHANGELOG.md`, set `version` in the root `Cargo.toml`, and merge that to `main` with every check green.
+2. Check the package: `cargo publish -p hypergraph-rs --dry-run --locked`.
+3. Tag the merge commit `vX.Y.Z` (the same version as `Cargo.toml`) and push the tag.
+   `.github/workflows/release.yml` checks that the tag matches the version, runs the dry run,
+   and publishes with a short-lived token from crates.io trusted publishing.
+
+The first release is the exception. Trusted publishing can only be set up for a crate that
+already exists, so the owner runs step 2 and then `cargo publish -p hypergraph-rs --locked`
+from their own machine, with their own crates.io token. Then, on crates.io, under the crate's
+Settings, add a trusted publisher: repository `percy-raskova/hypergraph-rs`, workflow
+`release.yml`, environment `crates-io`. Tag that first release too, so the tags match
+crates.io; the workflow's publish step fails on a version that is already there, and that
+failure is expected once.
+
+A published version cannot be deleted, only yanked. Do not publish with a known wrong result
+in it.
 
 ## Commits
 

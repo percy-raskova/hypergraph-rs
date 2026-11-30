@@ -26,14 +26,22 @@ stubs: they do nothing yet.
 
 ## Use it
 
-It is not on crates.io yet. Depend on it from git:
+Add it from crates.io:
+
+```sh
+cargo add hypergraph-rs
+```
+
+To follow `main` between releases, depend on it from git, and pin a commit with `rev = "..."`
+if you want a build that does not move:
 
 ```toml
 [dependencies]
 hypergraph-rs = { git = "https://github.com/percy-raskova/hypergraph-rs" }
 ```
 
-Pin a commit with `rev = "..."` if you want a build that does not move.
+The API reference is on [docs.rs](https://docs.rs/hypergraph-rs). Only the core crate is
+published; the other crates in this repository are not.
 
 ## Quick start
 
@@ -161,4 +169,5 @@ To report a vulnerability, see `SECURITY.md`.
 
 ## License
 
-BSD-3-Clause, the same license as XGI. See `LICENSE`.
+BSD-3-Clause, the same license as XGI. See `LICENSE`. The crate is a port of XGI, so it also
+carries XGI's license, in `crates/hypergraph-rs/LICENSE-XGI.md`.

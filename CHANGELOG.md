@@ -58,6 +58,10 @@ break code written against 0.2.0; they come first.
 
 ### Added
 
+- **The core crate is ready for crates.io.** It carries XGI's license (`LICENSE-XGI.md`), docs.rs
+  labels each item with the feature that turns it on, and `.github/workflows/release.yml` publishes a
+  version tag through crates.io trusted publishing. The CLI crate is marked `publish = false`;
+  `CONTRIBUTING.md` says how a release is made.
 - The growth generators of XGI 1.1: `pseudofractal_simplicial_complex`, `apollonian_complex` and
   `network_geometry_flavor` (Rust `generators::growth`, Python `generators.growth`). In Python the first two
   equal XGI's id for id; the Rust versions have XGI's counts and structure under other labels (D42).
