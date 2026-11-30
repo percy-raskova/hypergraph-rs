@@ -15,10 +15,11 @@ Run these before you open a pull request. CI runs the same mise tasks.
 
 | Command | What it checks |
 | --- | --- |
-| `mise run rust:check` | format, clippy with warnings denied, tests and docs for the workspace except the Bevy crate; then clippy, tests and docs for the core crate with every feature on; then `mise run rust:features` |
+| `mise run rust:check` | format, clippy with warnings denied, tests and docs for the workspace except the Bevy and topology crates; then clippy, tests and docs for the core crate with every feature on; then `mise run rust:features` |
 | `mise run rust:features` | the core crate builds with no feature, and with each feature alone, without the defaults |
-| `mise run rust:msrv` | the build at the minimum Rust version: the workspace except the Bevy crate, then the core crate with every feature on |
+| `mise run rust:msrv` | the build at the minimum Rust version: the workspace except the Bevy and topology crates, then the core crate with every feature on |
 | `mise run rust:bevy` | the Bevy crate: its lib with its own features, clippy, tests, docs, then its own floor |
+| `mise run rust:topology` | the topology crate (Bevy and Rapier): clippy and tests with and without `deterministic`, docs, then its own floor |
 | `mise run py:gate` | the XGI conformance gate (needs `.venv` and a built extension: `.venv/bin/maturin develop`) |
 | `cargo deny check` | advisories, licenses and sources |
 | `cargo package -p hypergraph-rs --locked` | the core crate packs. Nothing is published |
@@ -37,7 +38,9 @@ not hold a dependency back to keep the floor.
 
 The Bevy crate, `crates/hypergraph-rs-bevy`, has its own floor: `rust-version` in its own
 `Cargo.toml`, 1.97.1, which is Bevy's. `mise run rust:check` and `mise run rust:msrv` leave
-it out, and `mise run rust:bevy` checks it at that floor.
+it out, and `mise run rust:bevy` checks it at that floor. The topology crate,
+`crates/hypergraph-rs-topology`, has the same floor and is left out the same way;
+`mise run rust:topology` checks it.
 
 ## Tests
 

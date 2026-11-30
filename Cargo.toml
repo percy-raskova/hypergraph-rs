@@ -5,6 +5,7 @@ members = [
     "crates/hypergraph-rs-wasm",
     "crates/hypergraph-rs-cli",
     "crates/hypergraph-rs-bevy",
+    "crates/hypergraph-rs-topology",
 ]
 # Resolver 2 on purpose. An update takes the newest version of every crate. If
 # one needs a newer Rust than `rust-version` below, the floor check fails and
@@ -27,13 +28,14 @@ repository = "https://github.com/percy-raskova/hypergraph-rs"
 # Each requirement's floor is the lowest version the workspace builds and the
 # core crate passes its tests with; the `minimal-versions` job in ci.yml checks
 # it. Some floors come from other crates in the graph, not from this code:
-# indexmap 2.13 (toml, via the Bevy crate), serde 1.0.225 and thiserror
+# indexmap 2.13 (toml, via the Bevy crate), serde 1.0.228 (bitflags 2.10 or
+# later with serde on, via the topology crate's bevy_rapier3d), thiserror
 # 2.0.12 (naga, via Bevy), sprs 0.11.4 (the first to accept ndarray 0.17).
 # serde_json 1.0.85 is this crate's own: older ones print 5.0 as "5".
 # When code starts to need something newer, raise the floor here.
 rustworkx-core = "0.18"
 indexmap = "2.13"
-serde = { version = "1.0.225", features = ["derive"] }
+serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.85"
 thiserror = "2.0.12"
 # RNG line pinned to match what rustworkx-core 0.18 resolves (rand 0.10.2 /

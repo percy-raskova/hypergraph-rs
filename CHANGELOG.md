@@ -35,7 +35,7 @@ Call signatures now match XGI 1.1, checked by a new signature audit. Several cha
   delimiter, incidence-matrix isolated nodes and cell format, eager stat arguments). The evidence is in
   `docs/superpowers/specs/evidence/2026-11-30-signature-parity.md`.
 - **Dependency floors are honest.** The lowest versions `Cargo.toml` allowed did not resolve, build or pass
-  the tests. The floors are now `indexmap` 2.13, `serde` 1.0.225, `serde_json` 1.0.85, `thiserror` 2.0.12 and
+  the tests. The floors are now `indexmap` 2.13, `serde` 1.0.228, `serde_json` 1.0.85, `thiserror` 2.0.12 and
   `sprs` 0.11.4. With the newest versions, which Cargo picks by default, nothing changes. CI now builds and
   tests the crate at the lowest versions the requirements allow.
 
@@ -53,6 +53,25 @@ Call signatures now match XGI 1.1, checked by a new signature audit. Several cha
   formats, `parse_incidence_matrix`, and `readwrite::lines_of`.
 - A signature audit (`tools/audit_signatures.py`, `compat/signature_gaps.toml`): every parameter name, position
   and default of the bound functions, constructors and methods against XGI's, strict both ways.
+- A stress layout in `geometry`: `stress_layout` (from a `Hypergraph`, with a length for each
+  membership) and `incidence_stress_layout` (from plain ids). Nodes and hyperedges are placed on
+  the plane so that the distance between any two is as close as it can be to their distance along
+  memberships, by stress majorization from a pivot MDS start. `StressLayout` carries the places
+  and a `StressReport`: the stress, the root mean square relative error of the drawn distances,
+  the largest gradient left, the sweeps, whether it converged, and the number of joined parts.
+  Parts that no chain of memberships joins are laid out alone and set in rows, `gap` apart.
+  `StressParams` holds the tolerance, the most sweeps, the gap and the most vertices a part may
+  have (`DEFAULT_TOLERANCE`, `DEFAULT_MAX_SWEEPS`, `DEFAULT_MAX_VERTICES`). The same input gives
+  the same bits on every machine. `GeometryError` gains `DuplicateId`, `UnknownNode`,
+  `DuplicateMember`, `BadLength` and `TooManyVertices`.
+- A topology crate, `hypergraph-rs-topology` (not published), with `TopologyPlugin`: each
+  frame is laid out by `geometry::stress_layout` and the fit sent as `TopologySolved`; a new
+  layout is turned to face the last by a rigid motion (`rigid_fit`); Rapier bodies are pulled to
+  their places and set exactly on them at rest; lenses: a frame names the `Measure`s its
+  memberships carry (`MemberFrame::weights`), and `ShowLens` lays the view out by one of
+  them, the others measured ahead in the background; membranes, pulses, and a pointer that
+  picks, drags and flings; the `topology` and `bench` examples. `mise run rust:topology`
+  checks it, with and without its `deterministic` feature.
 
 ### Fixed
 
@@ -65,6 +84,10 @@ Silent differences from XGI 1.1 that the signature audit found. Each gave a wron
   `numpy.loadtxt` does. It read such a cell as 0.
 - **`Hypergraph(...)` and `DiHypergraph(...)` read every `add_edges_from` format**: `Hypergraph([([1, 2], {"c":
   1})])` raised `TypeError`.
+
+### Rust version
+
+- The topology crate's floor is 1.97.1, like the Bevy crate's.
 
 ## [0.3.0] - 2026-11-30
 

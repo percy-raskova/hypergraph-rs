@@ -20,9 +20,9 @@ description = "Rust full gate: format:check + lint (clippy -D warnings) + test +
 run = """
 set -e
 cargo fmt --all -- --check
-cargo clippy --workspace --exclude hypergraph-rs-bevy --all-targets --locked -- -D warnings
-cargo test --workspace --exclude hypergraph-rs-bevy --locked
-RUSTDOCFLAGS='-D warnings' cargo doc --workspace --exclude hypergraph-rs-bevy --no-deps --locked
+cargo clippy --workspace --exclude hypergraph-rs-bevy --exclude hypergraph-rs-topology --all-targets --locked -- -D warnings
+cargo test --workspace --exclude hypergraph-rs-bevy --exclude hypergraph-rs-topology --locked
+RUSTDOCFLAGS='-D warnings' cargo doc --workspace --exclude hypergraph-rs-bevy --exclude hypergraph-rs-topology --no-deps --locked
 # The core crate again with every feature on. `network`, `cells3d` and
 # `raster-png` are in no binding, so the workspace legs above never build them
 # and never run their tests.
@@ -81,7 +81,7 @@ set -e
 MSRV=$(grep '^rust-version' Cargo.toml | cut -d'"' -f2)
 echo "MSRV floor: $MSRV"
 rustup toolchain install "$MSRV" --profile minimal
-cargo +"$MSRV" check --workspace --exclude hypergraph-rs-bevy --locked
+cargo +"$MSRV" check --workspace --exclude hypergraph-rs-bevy --exclude hypergraph-rs-topology --locked
 # The workspace leg builds only the features a binding turns on. `network`,
 # `cells3d` and `raster-png` are in no binding, so the core crate is built
 # once more with every feature.
@@ -100,6 +100,22 @@ FLOOR=$(grep '^rust-version' crates/hypergraph-rs-bevy/Cargo.toml | cut -d'"' -f
 echo "Bevy crate floor: $FLOOR"
 rustup toolchain install "$FLOOR" --profile minimal
 cargo +"$FLOOR" check -p hypergraph-rs-bevy --all-targets --locked
+"""
+
+[tasks."rust:topology"]
+description = "The topology crate (Bevy + Rapier), in its own job: its lib, clippy -D warnings with and without `deterministic`, tests both ways, docs, then its own floor. Sequential."
+run = """
+set -e
+cargo check -p hypergraph-rs-topology --lib --locked
+cargo clippy -p hypergraph-rs-topology --all-targets --locked -- -D warnings
+cargo clippy -p hypergraph-rs-topology --all-targets --features deterministic --locked -- -D warnings
+cargo test -p hypergraph-rs-topology --locked
+cargo test -p hypergraph-rs-topology --features deterministic --locked
+RUSTDOCFLAGS='-D warnings' cargo doc -p hypergraph-rs-topology --no-deps --locked
+FLOOR=$(grep '^rust-version' crates/hypergraph-rs-topology/Cargo.toml | cut -d'"' -f2)
+echo "Topology crate floor: $FLOOR"
+rustup toolchain install "$FLOOR" --profile minimal
+cargo +"$FLOOR" check -p hypergraph-rs-topology --all-targets --locked
 """
 
 [tasks."py:build"]
