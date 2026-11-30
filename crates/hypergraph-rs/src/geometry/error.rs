@@ -58,4 +58,41 @@ pub enum GeometryError {
         /// The limit.
         limit: usize,
     },
+    /// An id is given twice where ids must be distinct.
+    #[error("id {0} is given twice")]
+    DuplicateId(String),
+    /// A member of an edge is not among the nodes.
+    #[error("member {node} of edge {edge} is not a node")]
+    UnknownNode {
+        /// The edge.
+        edge: String,
+        /// The member that is not a node.
+        node: String,
+    },
+    /// A node is listed twice among the members of one edge.
+    #[error("member {node} of edge {edge} is listed twice")]
+    DuplicateMember {
+        /// The edge.
+        edge: String,
+        /// The member listed twice.
+        node: String,
+    },
+    /// The length of a membership is not finite and above zero.
+    #[error("membership of {node} in edge {edge} has length {value}, which is not finite and above zero")]
+    BadLength {
+        /// The edge.
+        edge: String,
+        /// The member.
+        node: String,
+        /// The length.
+        value: f64,
+    },
+    /// A connected part of the incidence graph has more vertices than the limit allows.
+    #[error("a connected part of {vertices} vertices exceeds the limit of {limit}")]
+    TooManyVertices {
+        /// The count of vertices (nodes and edges) in the part.
+        vertices: usize,
+        /// The limit.
+        limit: usize,
+    },
 }
