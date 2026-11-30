@@ -3,7 +3,8 @@
 Every built-in stat of both network kinds is evaluated on the same random networks by both
 libraries, and the values, their Python types, the reductions, names, reprs, multi-stats,
 `filterby` and the network-level proxies are compared. Registered divergences are compared as
-the register says: a weighted degree with a float weight is correctly rounded here (D51).
+the register says: a weighted degree with a float weight is correctly rounded here (D50), and
+Katz centrality gives Python floats (D37) and 0 for a network of singleton edges (D51).
 """
 
 import math
