@@ -54,8 +54,9 @@ fn positions_to_dict(
 fn random_layout(
     py: Python<'_>,
     h: PyRef<'_, PyHypergraph>,
-    seed: Option<u64>,
+    seed: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyDict>> {
+    let seed = crate::seed::extract_seed(seed)?;
     let result = spring_layout(&h.inner, 0, seed);
     positions_to_dict(py, &h, &result)
 }
@@ -66,23 +67,27 @@ fn random_layout(
 fn pairwise_spring_layout(
     py: Python<'_>,
     h: PyRef<'_, PyHypergraph>,
-    seed: Option<u64>,
+    seed: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyDict>> {
+    let seed = crate::seed::extract_seed(seed)?;
     let result = spring_layout(&h.inner, PAIRWISE_SPRING_ITERATIONS, seed);
     positions_to_dict(py, &h, &result)
 }
 
 /// `xgi.bipartite_spring_layout(H, seed=None)` — two-column agent/hyperedge placement (Phase 5's
 /// deterministic `bipartite_layout`, not force-directed — declared deviation; `seed` is accepted
-/// for XGI signature parity and ignored since the placement has no RNG to seed). Returns the XGI
+/// for XGI signature parity and ignored since the placement has no RNG to seed: a `Generator` seed
+/// is consumed by one draw, as everywhere, but its value changes nothing; this layout is
+/// deterministic by construction, so two different seeds give the same placement). Returns the XGI
 /// shape: a `(node_positions, edge_positions)` tuple of dicts (`xgi/drawing/layout.py:186-226`).
 #[pyfunction]
 #[pyo3(signature = (h, seed=None))]
 fn bipartite_spring_layout(
     py: Python<'_>,
     h: PyRef<'_, PyHypergraph>,
-    seed: Option<u64>,
+    seed: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<(Py<PyDict>, Py<PyDict>)> {
+    let seed = crate::seed::extract_seed(seed)?;
     let _ = seed;
     let result = bipartite_layout(&h.inner, BipartiteAlign::Vertical);
     let nodes = PyDict::new(py);

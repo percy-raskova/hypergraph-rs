@@ -7,12 +7,14 @@ use hypergraph_rs::core::error::EdgeError;
 use hypergraph_rs::core::kinds::DiRole;
 use hypergraph_rs::DiHypergraph as CoreDiHg;
 use hypergraph_rs::MembershipError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 use serde_json::Value;
 
 use crate::errors::{id_not_found, xgi_error};
-use crate::pyid::{json_to_py, py_any_to_json, PyIdMap};
+use crate::pyid::{json_to_py, node_items, py_any_to_json, split_node_item, PyIdMap};
+use crate::views::node_dtype_is_dict;
 
 fn warn_user(py: Python<'_>, msg: &str) -> PyResult<()> {
     py.import("warnings")?.call_method1(
@@ -26,7 +28,7 @@ fn parse_direction(direction: &str) -> PyResult<DiRole> {
     match direction {
         "in" => Ok(DiRole::Tail),
         "out" => Ok(DiRole::Head),
-        _ => Err(xgi_error("Invalid direction!")),
+        _ => Err(PyValueError::new_err("Invalid direction!")),
     }
 }
 
@@ -102,28 +104,18 @@ impl PyDiHypergraph {
         }
     }
 
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        let list = PyList::empty(py);
-        for eid in self.inner.edge_ids() {
-            let (tail, head) = self.inner.dimembers(&eid).unwrap_or_default();
-            let tail_set = PySet::empty(py)?;
-            for n in tail {
-                if let Some(o) = self.node_ids.get_obj(py, &n) {
-                    tail_set.add(o)?;
-                }
-            }
-            let head_set = PySet::empty(py)?;
-            for n in head {
-                if let Some(o) = self.node_ids.get_obj(py, &n) {
-                    head_set.add(o)?;
-                }
-            }
-            list.append(PyTuple::new(
-                py,
-                [tail_set.into_any(), head_set.into_any()],
-            )?)?;
-        }
-        Ok(format!("DiHypergraph({})", list.repr()?))
+    fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        let py = slf.py();
+        let edges = PyDiEdgeView {
+            dh: slf.clone().unbind(),
+            ids: None,
+        };
+        let members = edges.dimembers(py, None, None)?;
+        Ok(format!(
+            "{}({})",
+            slf.get_type().name()?,
+            members.bind(py).repr()?
+        ))
     }
 
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
@@ -212,6 +204,12 @@ impl PyDiHypergraph {
         Ok(d.unbind())
     }
 
+    /// `DH._edge_uid` — the id the next edge added without an id will get (read-only here).
+    #[getter]
+    fn _edge_uid(&self) -> u64 {
+        self.inner.next_edge_id()
+    }
+
     #[getter]
     fn is_frozen(&self) -> bool {
         self.inner.is_frozen()
@@ -238,7 +236,7 @@ impl PyDiHypergraph {
                 e_attrs.insert(k.str()?.to_string(), py_any_to_json(&v)?);
             }
         }
-        self.try_add_one_edge(py, &members, idx.as_ref(), e_attrs, false)
+        self.try_add_one_edge(py, &members, idx.as_ref(), e_attrs, EdgeCaller::Single)
     }
 
     /// `DH.add_edges_from(ebunch_to_add, **attr)` — Formats 1,2,3,4,5 (dihypergraph.py:587-786).
@@ -259,7 +257,13 @@ impl PyDiHypergraph {
 
         if let Ok(dict) = ebunch_to_add.cast::<PyDict>() {
             for (idx, members) in dict.iter() {
-                self.try_add_one_edge(py, &members, Some(&idx), base_attr.clone(), true)?;
+                self.try_add_one_edge(
+                    py,
+                    &members,
+                    Some(&idx),
+                    base_attr.clone(),
+                    EdgeCaller::BunchDict,
+                )?;
             }
             return Ok(());
         }
@@ -353,7 +357,7 @@ impl PyDiHypergraph {
             for (k, v) in extra_attrs {
                 merged.insert(k, v);
             }
-            self.try_add_one_edge(py, &members, idx.as_ref(), merged, true)?;
+            self.try_add_one_edge(py, &members, idx.as_ref(), merged, EdgeCaller::BunchList)?;
 
             match iter.next() {
                 Some(r) => current = r?,
@@ -406,15 +410,8 @@ impl PyDiHypergraph {
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
         self.frozen_check()?;
-        for item in nodes_for_adding.try_iter()? {
-            let item = item?;
-            let (id_obj, item_attr) = match item.cast::<PyTuple>() {
-                Ok(t) if t.len() == 2 && t.get_item(1)?.cast::<PyDict>().is_ok() => {
-                    let d = t.get_item(1)?.cast::<PyDict>().unwrap().clone();
-                    (t.get_item(0)?, Some(d))
-                }
-                _ => (item.clone(), None),
-            };
+        for item in node_items(&nodes_for_adding)? {
+            let (id_obj, item_attr) = split_node_item(item?)?;
             let core_id = self.node_ids.intern(&id_obj)?;
             let mut merged = match self.inner.node_attrs(&core_id) {
                 Some(Value::Object(m)) => m.clone(),
@@ -600,6 +597,22 @@ impl PyDiHypergraph {
         }
     }
 
+    /// `DH.pos(n=None)`: the `"pos"` attribute of every node as a dict, or of node `n` alone
+    /// (`None` for a node without one; `IDNotFound` for a missing node).
+    #[pyo3(signature = (n=None))]
+    fn pos(&self, py: Python<'_>, n: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
+        let d = self.pos_dict(py)?;
+        match n {
+            None => Ok(d.into_any().unbind()),
+            Some(n) => {
+                let repr = n.repr()?.to_string();
+                d.get_item(n)?
+                    .map(|v| v.unbind())
+                    .ok_or_else(|| id_not_found(&repr))
+            }
+        }
+    }
+
     /// `DH.set_node_attributes(values, name=None)`.
     #[pyo3(signature = (values, name=None))]
     fn set_node_attributes(
@@ -641,12 +654,13 @@ impl PyDiHypergraph {
         self.copy(py)
     }
 
-    /// `DH.cleanup(isolates=False, relabel=True, in_place=True)` (dihypergraph.py:1044-1058).
-    #[pyo3(signature = (isolates=false, relabel=true, in_place=true))]
+    /// `DH.cleanup(isolates=False, empties=False, relabel=True, in_place=True)` (XGI 1.1).
+    #[pyo3(signature = (isolates=false, empties=false, relabel=true, in_place=true))]
     fn cleanup(
         &mut self,
         py: Python<'_>,
         isolates: bool,
+        empties: bool,
         relabel: bool,
         in_place: bool,
     ) -> PyResult<Option<Py<PyDiHypergraph>>> {
@@ -659,6 +673,18 @@ impl PyDiHypergraph {
             edge_ids: self.edge_ids.clone_via_py(py),
             net_attr: self.net_attr.clone(),
         };
+        if !empties {
+            let e: Vec<String> = work
+                .inner
+                .edge_ids()
+                .into_iter()
+                .filter(|id| work.inner.size(id) == 0)
+                .collect();
+            for id in &e {
+                let _ = work.inner.remove_edge(id);
+                work.edge_ids.forget(id);
+            }
+        }
         if !isolates {
             let i = work.inner.isolate_node_ids();
             for n in &i {
@@ -864,6 +890,7 @@ impl PyDiHypergraph {
         state.set_item("nodes", nodes)?;
         state.set_item("edges", edges)?;
         state.set_item("net_attr", net)?;
+        state.set_item("edge_uid", self.inner.next_edge_id())?;
 
         let func = py
             .import("hypergraph_rs")?
@@ -872,7 +899,42 @@ impl PyDiHypergraph {
     }
 }
 
+/// Which XGI method a directed edge is added for: the order of its checks and its warning text follow it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EdgeCaller {
+    /// `add_edge` and the constructor.
+    Single,
+    /// The dict form of `add_edges_from`.
+    BunchDict,
+    /// The list forms of `add_edges_from`.
+    BunchList,
+}
+
+impl EdgeCaller {
+    /// `add_edges_from` writes the full stop that `add_edge` leaves out.
+    fn warns_with_period(self) -> bool {
+        self != Self::Single
+    }
+}
+
 impl PyDiHypergraph {
+    /// `{node: attrs["pos"] or None}` for every node, in node order.
+    fn pos_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let d = PyDict::new(py);
+        for nid in self.inner.node_ids() {
+            let v = self
+                .inner
+                .node_attrs(&nid)
+                .and_then(|a| a.get("pos"))
+                .cloned()
+                .unwrap_or(Value::Null);
+            if let Some(obj) = self.node_ids.get_obj(py, &nid) {
+                d.set_item(obj, json_to_py(py, &v)?)?;
+            }
+        }
+        Ok(d)
+    }
+
     fn frozen_check(&self) -> PyResult<()> {
         if self.inner.is_frozen() {
             Err(xgi_error("Frozen higher-order network can't be modified"))
@@ -928,13 +990,19 @@ impl PyDiHypergraph {
     fn ingest(&mut self, py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(list) = data.cast::<PyList>() {
             for edge in list.iter() {
-                self.try_add_one_edge(py, &edge, None, serde_json::Map::new(), false)?;
+                self.try_add_one_edge(py, &edge, None, serde_json::Map::new(), EdgeCaller::Single)?;
             }
             return Ok(());
         }
         if let Ok(dict) = data.cast::<PyDict>() {
             for (idx, members) in dict.iter() {
-                self.try_add_one_edge(py, &members, Some(&idx), serde_json::Map::new(), false)?;
+                self.try_add_one_edge(
+                    py,
+                    &members,
+                    Some(&idx),
+                    serde_json::Map::new(),
+                    EdgeCaller::Single,
+                )?;
             }
             return Ok(());
         }
@@ -947,55 +1015,71 @@ impl PyDiHypergraph {
         Err(xgi_error("could not interpret data as a dihypergraph"))
     }
 
+    /// Adds one directed edge, with the order of checks of the XGI 1.1 method that `caller` stands for.
     fn try_add_one_edge(
         &mut self,
         py: Python<'_>,
         members: &Bound<'_, PyAny>,
         idx: Option<&Bound<'_, PyAny>>,
         attrs: serde_json::Map<String, Value>,
-        warn_with_period: bool,
+        caller: EdgeCaller,
     ) -> PyResult<()> {
-        // `members` must be a subscriptable (tail, head) pair — list or tuple, indexed `[0]`/`[1]`
-        // (XGI: `isinstance(members, (tuple, list))`, dihypergraph.py:553). A bare `set` of two
-        // items (`test_add_edge_rejects_set`) has no `__getitem__` and must raise, so this can't
-        // be "iterate and take the first two items".
-        let tail_iterable = members
-            .get_item(0)
-            .map_err(|_| xgi_error("Directed edge must be a list or tuple!"))?;
-        let head_iterable = members
-            .get_item(1)
-            .map_err(|_| xgi_error("Directed edge must be a list or tuple!"))?;
+        let warn_dup = |this: &Self, idx: &Bound<'_, PyAny>| -> PyResult<bool> {
+            if this.edge_ids.get_key(idx)?.is_none() {
+                return Ok(false);
+            }
+            // XGI writes the members as given, not as a set (`dihypergraph.py` `warn(f"uid {idx} ...")`).
+            let msg = format!(
+                "uid {} already exists, cannot add edge {}{}",
+                idx.str()?,
+                members.str()?,
+                if caller.warns_with_period() { "." } else { "" }
+            );
+            warn_user(py, &msg)?;
+            Ok(true)
+        };
+        // XGI 1.1: the dict form of `add_edges_from` warns about a duplicate id first, then checks
+        // `isinstance(members, (tuple, list))`; `add_edge` checks the type and reads `members[0]` and
+        // `members[1]` first (a short list is an `IndexError`), then warns, and only then iterates the
+        // tail and the head. The other forms of `add_edges_from` warn first and index `members` inside a
+        // `try` that turns a `TypeError` into `ValueError("Invalid ebunch format")`.
+        if caller == EdgeCaller::BunchDict || caller == EdgeCaller::BunchList {
+            if let Some(idx) = idx {
+                if warn_dup(self, idx)? {
+                    return Ok(());
+                }
+            }
+        }
+        if caller != EdgeCaller::BunchList
+            && !(members.is_instance_of::<PyList>() || members.is_instance_of::<PyTuple>())
+        {
+            return Err(PyTypeError::new_err(
+                "Directed edge must be a list or tuple!",
+            ));
+        }
+        let invalid_bunch = |e: PyErr| -> PyErr {
+            if caller != EdgeCaller::Single && e.is_instance_of::<PyTypeError>(py) {
+                PyValueError::new_err("Invalid ebunch format")
+            } else {
+                e
+            }
+        };
+        let tail_iterable = members.get_item(0).map_err(invalid_bunch)?;
+        let head_iterable = members.get_item(1).map_err(invalid_bunch)?;
+        if caller == EdgeCaller::Single {
+            if let Some(idx) = idx {
+                if warn_dup(self, idx)? {
+                    return Ok(());
+                }
+            }
+        }
         let mut tail_objs: Vec<Bound<PyAny>> = Vec::new();
-        for m in tail_iterable.try_iter()? {
+        for m in tail_iterable.try_iter().map_err(invalid_bunch)? {
             tail_objs.push(m?);
         }
         let mut head_objs: Vec<Bound<PyAny>> = Vec::new();
-        for m in head_iterable.try_iter()? {
+        for m in head_iterable.try_iter().map_err(invalid_bunch)? {
             head_objs.push(m?);
-        }
-
-        if let Some(idx) = idx {
-            if self.edge_ids.get_key(idx)?.is_some() {
-                let members_set = PySet::empty(py)?;
-                for o in tail_objs.iter().chain(head_objs.iter()) {
-                    members_set.add(o)?;
-                }
-                let msg = if warn_with_period {
-                    format!(
-                        "uid {} already exists, cannot add edge {}.",
-                        idx.str()?,
-                        members_set.repr()?
-                    )
-                } else {
-                    format!(
-                        "uid {} already exists, cannot add edge {}",
-                        idx.str()?,
-                        members_set.repr()?
-                    )
-                };
-                warn_user(py, &msg)?;
-                return Ok(());
-            }
         }
 
         let mut tail = Vec::new();
@@ -1208,7 +1292,7 @@ fn reconstruct_dihypergraph(py: Python<'_>, state: Bound<'_, PyDict>) -> PyResul
             m.insert(k.str()?.to_string(), py_any_to_json(&v)?);
         }
         let pair = PyTuple::new(py, [tail, head])?;
-        dh.try_add_one_edge(py, pair.as_any(), Some(&idx), m, false)?;
+        dh.try_add_one_edge(py, pair.as_any(), Some(&idx), m, EdgeCaller::Single)?;
     }
     let net: Bound<PyDict> = state
         .get_item("net_attr")?
@@ -1219,6 +1303,7 @@ fn reconstruct_dihypergraph(py: Python<'_>, state: Bound<'_, PyDict>) -> PyResul
         dh.net_attr
             .insert(k.str()?.to_string(), py_any_to_json(&v)?);
     }
+    crate::hypergraph::restore_edge_uid(&state, |i| dh.inner.update_uid_counter(i))?;
     Ok(dh)
 }
 
@@ -1360,10 +1445,16 @@ impl PyDiNodeView {
         Ok(d.unbind())
     }
 
-    /// `DH.nodes.memberships(n=None)` -> a SET of edge ids the node belongs to (head or tail),
-    /// or a dict of sets for all nodes in this view when `n` is omitted.
-    #[pyo3(signature = (n=None))]
-    fn memberships(&self, py: Python<'_>, n: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
+    /// `DH.nodes.memberships(n=None, dtype=dict)` -> a SET of edge ids the node belongs to (head or
+    /// tail), or, when `n` is omitted, the sets of all nodes in this view as a dict (the default) or
+    /// a list in view order (`dtype=list`).
+    #[pyo3(signature = (n=None, dtype=None))]
+    fn memberships(
+        &self,
+        py: Python<'_>,
+        n: Option<&Bound<'_, PyAny>>,
+        dtype: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyAny>> {
         let dh = self.dh.borrow(py);
         match n {
             Some(n) => {
@@ -1378,6 +1469,7 @@ impl PyDiNodeView {
                 Ok(set.into_any().unbind())
             }
             None => {
+                let as_dict = node_dtype_is_dict(py, dtype)?;
                 let d = PyDict::new(py);
                 for nid in self.effective_ids(&dh) {
                     let Some(obj) = dh.node_ids.get_obj(py, &nid) else {
@@ -1391,15 +1483,25 @@ impl PyDiNodeView {
                     }
                     d.set_item(obj, set)?;
                 }
-                Ok(d.into_any().unbind())
+                if as_dict {
+                    Ok(d.into_any().unbind())
+                } else {
+                    Ok(d.values().into_any().unbind())
+                }
             }
         }
     }
 
-    /// `DH.nodes.dimemberships(n=None)` -> `(in_edges, out_edges)` as a pair of SETs, or a dict
-    /// of pairs for all nodes in this view when `n` is omitted.
-    #[pyo3(signature = (n=None))]
-    fn dimemberships(&self, py: Python<'_>, n: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
+    /// `DH.nodes.dimemberships(n=None, dtype=dict)` -> `(in_edges, out_edges)` as a pair of SETs, or,
+    /// when `n` is omitted, the pairs of all nodes in this view as a dict (the default) or a list in
+    /// view order (`dtype=list`).
+    #[pyo3(signature = (n=None, dtype=None))]
+    fn dimemberships(
+        &self,
+        py: Python<'_>,
+        n: Option<&Bound<'_, PyAny>>,
+        dtype: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyAny>> {
         let dh = self.dh.borrow(py);
         let pair_for = |py: Python<'_>, core: &str| -> PyResult<Py<PyTuple>> {
             let (in_e, out_e) = dh.inner.dimemberships(core).unwrap_or_default();
@@ -1424,6 +1526,7 @@ impl PyDiNodeView {
                 Ok(pair_for(py, &core)?.into_any())
             }
             None => {
+                let as_dict = node_dtype_is_dict(py, dtype)?;
                 let d = PyDict::new(py);
                 for nid in self.effective_ids(&dh) {
                     let Some(obj) = dh.node_ids.get_obj(py, &nid) else {
@@ -1431,7 +1534,11 @@ impl PyDiNodeView {
                     };
                     d.set_item(obj, pair_for(py, &nid)?)?;
                 }
-                Ok(d.into_any().unbind())
+                if as_dict {
+                    Ok(d.into_any().unbind())
+                } else {
+                    Ok(d.values().into_any().unbind())
+                }
             }
         }
     }
@@ -1446,6 +1553,25 @@ impl PyDiNodeView {
             .collect();
         drop(dh);
         self.sub(py, ids)
+    }
+
+    /// `DH.nodes.pos`: the node attribute `"pos"` (`None` for a node without one).
+    #[getter]
+    fn pos(&self, py: Python<'_>) -> PyResult<DiNodeAttrStat> {
+        let dh = self.dh.borrow(py);
+        let mut items = Vec::new();
+        for nid in self.effective_ids(&dh) {
+            let v = dh
+                .inner
+                .node_attrs(&nid)
+                .and_then(|a| a.get("pos"))
+                .cloned()
+                .unwrap_or(Value::Null);
+            if let Some(obj) = dh.node_ids.get_obj(py, &nid) {
+                items.push((obj.unbind(), json_to_py(py, &v)?.unbind()));
+            }
+        }
+        Ok(DiNodeAttrStat { items, error: None })
     }
 
     #[getter]
@@ -1577,6 +1703,22 @@ impl PyDiNodeView {
 // DiEdgeView
 // ---------------------------------------------------------------------------------------------
 
+/// `warnings.warn("DiEdgeView.<old> is deprecated ... Use DiEdgeView.<new> instead.",
+/// DeprecationWarning, stacklevel=2)`: the warning points at the caller of the alias. Called
+/// from Rust there is no Python frame of its own, so level 1 is already the Python caller.
+fn warn_deprecated(py: Python<'_>, old: &str, new: &str) -> PyResult<()> {
+    let msg = format!(
+        "DiEdgeView.{old} is deprecated and will be removed in a future release. \
+         Use DiEdgeView.{new} instead."
+    );
+    PyErr::warn(
+        py,
+        &py.get_type::<pyo3::exceptions::PyDeprecationWarning>(),
+        &std::ffi::CString::new(msg).expect("no NUL in the message"),
+        1,
+    )
+}
+
 #[pyclass(name = "DiEdgeView", module = "hypergraph_rs")]
 pub struct PyDiEdgeView {
     pub dh: Py<PyDiHypergraph>,
@@ -1597,7 +1739,7 @@ impl PyDiEdgeView {
 
     fn is_dict_dtype(py: Python<'_>, dtype: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
         match dtype {
-            None => Ok(false),
+            None => Ok(true),
             Some(d) => {
                 if d.is(py.get_type::<PyDict>()) {
                     Ok(true)
@@ -1613,6 +1755,19 @@ impl PyDiEdgeView {
 
 #[pymethods]
 impl PyDiEdgeView {
+    /// `DH.edges.empty()` — the sub-view of edges whose tail and head are both empty
+    /// (XGI: `filterby("size", 0)`).
+    fn empty(&self, py: Python<'_>) -> PyDiEdgeView {
+        let dh = self.dh.borrow(py);
+        let ids: Vec<String> = self
+            .effective_ids(&dh)
+            .into_iter()
+            .filter(|e| dh.inner.size(e) == 0)
+            .collect();
+        drop(dh);
+        self.sub(py, ids)
+    }
+
     fn __len__(&self, py: Python<'_>) -> usize {
         let dh = self.dh.borrow(py);
         self.effective_ids(&dh).len()
@@ -1724,7 +1879,7 @@ impl PyDiEdgeView {
         Ok(d.unbind())
     }
 
-    /// `DH.edges.dimembers(e=None, dtype=list)` -> `(tail, head)` pair(s) of SETs.
+    /// `DH.edges.dimembers(e=None, dtype=dict)` -> `(tail, head)` pair(s) of SETs.
     #[pyo3(signature = (e=None, dtype=None))]
     fn dimembers(
         &self,
@@ -1776,7 +1931,7 @@ impl PyDiEdgeView {
         }
     }
 
-    /// `DH.edges.members(e=None, dtype=list)` -> `tail ∪ head` set(s).
+    /// `DH.edges.members(e=None, dtype=dict)` -> `tail ∪ head` set(s).
     #[pyo3(signature = (e=None, dtype=None))]
     fn members(
         &self,
@@ -1824,7 +1979,7 @@ impl PyDiEdgeView {
         }
     }
 
-    /// `DH.edges.tail(e=None, dtype=list)` -> the tail (sender) node ids.
+    /// `DH.edges.tail(e=None, dtype=dict)` -> the tail (sender) node ids.
     #[pyo3(signature = (e=None, dtype=None))]
     fn tail(
         &self,
@@ -1872,7 +2027,31 @@ impl PyDiEdgeView {
         }
     }
 
-    /// `DH.edges.head(e=None, dtype=list)` -> the head (receiver) node ids.
+    /// Deprecated alias of [`Self::tail`]: warns, then returns exactly `tail(e, dtype)`.
+    #[pyo3(signature = (e=None, dtype=None))]
+    fn sources(
+        &self,
+        py: Python<'_>,
+        e: Option<&Bound<'_, PyAny>>,
+        dtype: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyAny>> {
+        warn_deprecated(py, "sources", "tail")?;
+        self.tail(py, e, dtype)
+    }
+
+    /// Deprecated alias of [`Self::head`]: warns, then returns exactly `head(e, dtype)`.
+    #[pyo3(signature = (e=None, dtype=None))]
+    fn targets(
+        &self,
+        py: Python<'_>,
+        e: Option<&Bound<'_, PyAny>>,
+        dtype: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyAny>> {
+        warn_deprecated(py, "targets", "head")?;
+        self.head(py, e, dtype)
+    }
+
+    /// `DH.edges.head(e=None, dtype=dict)` -> the head (receiver) node ids.
     #[pyo3(signature = (e=None, dtype=None))]
     fn head(
         &self,
@@ -2264,6 +2443,74 @@ impl DiStat {
     }
 }
 
+/// The values of one node attribute over a directed node view (`DH.nodes.pos`): like `DiStat`,
+/// but the values are the attribute's own Python objects, not numbers.
+#[pyclass(name = "DiNodeAttrStat", module = "hypergraph_rs")]
+pub struct DiNodeAttrStat {
+    items: Vec<(Py<PyAny>, Py<PyAny>)>,
+    /// The `TypeError` message of a stat called with arguments, raised when it is evaluated (XGI's
+    /// `pos(net, bunch)` takes none; `IDStat.__call__` only stores them).
+    error: Option<String>,
+}
+
+#[pymethods]
+impl DiNodeAttrStat {
+    #[pyo3(signature = (*args, **kwargs))]
+    fn __call__(
+        &self,
+        py: Python<'_>,
+        args: &Bound<'_, PyTuple>,
+        kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<DiNodeAttrStat> {
+        Ok(DiNodeAttrStat {
+            items: self
+                .items
+                .iter()
+                .map(|(k, v)| (k.clone_ref(py), v.clone_ref(py)))
+                .collect(),
+            error: crate::stats::pos_call_error(args, kwargs)?,
+        })
+    }
+
+    fn asdict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        self.check()?;
+        let d = PyDict::new(py);
+        for (k, v) in &self.items {
+            d.set_item(k.clone_ref(py), v.clone_ref(py))?;
+        }
+        Ok(d.unbind())
+    }
+
+    fn aslist(&self, py: Python<'_>) -> PyResult<Py<PyList>> {
+        self.check()?;
+        let list = PyList::empty(py);
+        for (_, v) in &self.items {
+            list.append(v.clone_ref(py))?;
+        }
+        Ok(list.unbind())
+    }
+
+    fn __getitem__(&self, py: Python<'_>, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let repr = key.repr().map(|r| r.to_string()).unwrap_or_default();
+        for (k, v) in &self.items {
+            if k.bind(py).eq(key).unwrap_or(false) {
+                self.check()?;
+                return Ok(v.clone_ref(py));
+            }
+        }
+        Err(id_not_found(&repr))
+    }
+}
+
+impl DiNodeAttrStat {
+    fn check(&self) -> PyResult<()> {
+        match &self.error {
+            Some(msg) => Err(pyo3::exceptions::PyTypeError::new_err(msg.clone())),
+            None => Ok(()),
+        }
+    }
+}
+
 /// `f64` -> Python `int` when integral, else `float` (mirrors `stats::PyNodeStat`'s degree
 /// numeric coercion — `H.degree()` values are ints unless `weight=` introduces a fraction).
 fn numeric(py: Python<'_>, v: f64) -> PyResult<Py<PyAny>> {
@@ -2279,6 +2526,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDiNodeView>()?;
     m.add_class::<PyDiEdgeView>()?;
     m.add_class::<DiStat>()?;
+    m.add_class::<DiNodeAttrStat>()?;
     let func = pyo3::wrap_pyfunction!(reconstruct_dihypergraph, m)?;
     func.setattr("__module__", "hypergraph_rs")?;
     m.add_function(func)?;

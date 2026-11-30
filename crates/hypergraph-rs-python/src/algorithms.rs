@@ -158,7 +158,11 @@ fn degree_assortativity(
     num_samples: usize,
     seed: Option<Bound<'_, PyAny>>,
 ) -> PyResult<f64> {
-    let _ = (num_samples, seed); // only the exact path is ported (see module doc)
+    let _ = num_samples; // only the exact path is ported (see module doc)
+                         // Neither path draws today (the sampling path is not ported): the seed is checked, and a Generator
+                         // is left as it was. XGI's exact path never draws either (`default_rng(gen)` hands the same
+                         // Generator back and nothing uses it).
+    crate::seed::check_seed(seed.as_ref())?;
     if !exact {
         return Err(PyNotImplementedError::new_err(
             "degree_assortativity(exact=False) (random sampling) is not ported; call with exact=True",
@@ -384,11 +388,25 @@ fn equal(
     true
 }
 
-/// `xgi.num_edges_order(H, d=None)`.
+/// `xgi.num_edges_order(H, d=None)`: `H` a `Hypergraph` or a `SimplicialComplex`.
 #[pyfunction]
 #[pyo3(signature = (h, d=None))]
-fn num_edges_order(h: PyRef<'_, PyHypergraph>, d: Option<usize>) -> usize {
-    hypergraph_rs::algorithms::properties::num_edges_order(&h.inner, d)
+fn num_edges_order(h: &Bound<'_, PyAny>, d: Option<usize>) -> PyResult<usize> {
+    if let Ok(sc) = h.cast::<crate::simplicial::PySimplicialComplex>() {
+        let sc = sc.borrow();
+        let ids = sc.inner.edge_ids();
+        return Ok(match d {
+            None => ids.len(),
+            Some(order) => ids
+                .iter()
+                .filter(|e| sc.inner.members(e).map(|m| m.len()) == Some(order + 1))
+                .count(),
+        });
+    }
+    let h: PyRef<'_, PyHypergraph> = h.extract()?;
+    Ok(hypergraph_rs::algorithms::properties::num_edges_order(
+        &h.inner, d,
+    ))
 }
 
 /// `xgi.max_edge_order(H)`.

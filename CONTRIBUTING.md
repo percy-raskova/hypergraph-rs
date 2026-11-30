@@ -38,7 +38,7 @@ not hold a dependency back to keep the floor.
   each area (`test_member_data.rs`, `test_id_lookup.rs`, ...). Doc examples run as tests too.
 - `crates/hypergraph-rs/tests/conformance/main.rs` replays XGI's recorded answers from
   `crates/hypergraph-rs/conformance/xgi_ground_truth.json`. Do not edit that file by hand.
-  `mise run rust:fixtures` regenerates it from XGI 0.10.2. A change in it is news: find out why
+  `mise run rust:fixtures` regenerates it from XGI 1.1. A change in it is news: find out why
   before you commit it.
 - Write the test first and see it fail for the reason you expect.
 - Nothing may depend on the order in which a `HashMap` is iterated. Listings follow insertion
@@ -57,7 +57,31 @@ no extension itself. It runs, against the extension in `.venv`:
 
 A ported test that fails is put in one of the classes in `tests/EXCLUSIONS.md`: fix the
 binding, fix the core, or record a reason in `compat/exclusions.toml`. Never record one to
-hide a bug that can be fixed. XGI is pinned at 0.10.2 on purpose.
+hide a bug that can be fixed.
+
+XGI is pinned at exactly 1.1 on purpose, and the gate refuses any other version. The tests in
+`tests/ported` are copies of XGI's own, written only by `mise run py:import-tests <tag>`, and
+they carry XGI's license in `tests/ported/LICENSE-XGI.md`. Do not edit them by hand.
+
+Three parts of XGI 1.1 are left to later plans, each with its own owner in
+`compat/exclusions.toml` (`tests/EXCLUSIONS.md` names their entries): the online data loaders,
+user-defined statistics, and XGI's documentation examples run as tests. Drawing with matplotlib
+and `xgi.skill` are out of scope.
+
+## Following a new XGI release
+
+Every XGI release is followed by a new conformance pass, as the raise to 1.1 did
+(`plans/2026-11-21-xgi-1-1-raise.md`):
+
+1. Add the tag and its commit to `KNOWN_TAGS` in `tools/import_tests.py`.
+2. Run `mise run py:import-tests <tag>`, move the pin (`XGI_TARGET`, CI, the mise tasks) and
+   install the new XGI in `.venv`.
+3. Run the ported suite and file every new failure in `compat/exclusions.toml` as a strict
+   expected failure, with the task that clears it as its owner (widen `OWNER_PATTERN` in
+   `tools/taxonomy.py` for the pass, and narrow it again when the pass closes).
+4. Regenerate the Rust oracle with `mise run rust:fixtures` and re-measure
+   `compat/divergences.toml`, with the evidence in `docs/superpowers/specs/evidence/`.
+5. Clear the owned entries one task at a time, and close with the release notes.
 
 ## Updating dependencies
 

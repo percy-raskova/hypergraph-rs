@@ -1,0 +1,209 @@
+# Written by tools/import_tests.py. Do not edit.
+tag = "v1.1"
+commit = "c9891680372393a325657e45ace033050fb9a2f8"
+xgi_version = "1.1"
+conftest_sha256 = "2a923914e98068ce4eead3afdc8498f92cfcbc760b3fc658f87b3ee5dee9e117"
+
+[[file]]
+path = "algorithms/test_assortativity.py"
+sha256 = "1e1ce95ce43766ad2f35648e2e30163e34f588a164544a6d34e70985626249a5"
+
+[[file]]
+path = "algorithms/test_centrality.py"
+sha256 = "2457ecef599a94f8756a0350e1502380f01b18be192252c2e31a0851fdf54fab"
+
+[[file]]
+path = "algorithms/test_clustering.py"
+sha256 = "033d1a8cb6a127c86b24b67b7a29faec73fd56030421e4632b20846f68b9df94"
+
+[[file]]
+path = "algorithms/test_connected.py"
+sha256 = "310ec6f5199495fe49d8200b50e5b7e187d8fb581ee354194ef6249ce4acb3e4"
+
+[[file]]
+path = "algorithms/test_properties.py"
+sha256 = "acccbd488f5036a911f7d30b5f7e633cd15a86c3221ae2483667b1143d8b4948"
+
+[[file]]
+path = "algorithms/test_shortest_path.py"
+sha256 = "a3d3249bbe5343238d4d4a79659f507c468ac95642bae6c3b620c644a2740ae0"
+
+[[file]]
+path = "algorithms/test_simpliciality.py"
+sha256 = "1178a6125ffe9ef708ae5b2afb8ad56022d902ce6f281f11584114c8ae8ae85e"
+
+[[file]]
+path = "communities/test_spectral.py"
+sha256 = "976a0beab75b386c6613f7c6079dc6081554b62c63ffb7ad6e9b8d44d220a902"
+
+[[file]]
+path = "convert/test_bipartite_edges.py"
+sha256 = "d642d3d4fbb33f11a75d3ee69eef93dc661a5caa69b192763c7bbe384f330018"
+
+[[file]]
+path = "convert/test_bipartite_graph.py"
+sha256 = "74d0c1d592be5a66e53369eb6271cb83734d7dafafd5fedb3d30859e8ac03b6c"
+
+[[file]]
+path = "convert/test_encapsulation_dag.py"
+sha256 = "6e24857b57cc92d32996bcef4fbfaee20ecce6909fbe4267f820b27fae07f42a"
+
+[[file]]
+path = "convert/test_graph.py"
+sha256 = "47c3389bf7137c32da6f1264ea06ed4258371409f5b0b0c9bda518f63f28361a"
+
+[[file]]
+path = "convert/test_hif_dict.py"
+sha256 = "e1a95028db8b98e35eb10a239180c985fc0a627f07b2a3b782bfe43ea5c8db30"
+
+[[file]]
+path = "convert/test_higher_order_network.py"
+sha256 = "066d7a4f81ba660eb42430a6ab90257ea2a24645ab94522370bea32ac96309ac"
+
+[[file]]
+path = "convert/test_hyperedges.py"
+sha256 = "d43d752efeac7d157f7c3dbb54946b7dce7b1ecec47b0b3296cb3484fc4add66"
+
+[[file]]
+path = "convert/test_incidence.py"
+sha256 = "55e694b688c1b5bc70a5b39e17fbfa086c6f63ec7627949d024a8e6cf7a46676"
+
+[[file]]
+path = "convert/test_k_skeleton.py"
+sha256 = "4e1446bbc02226388a55e35a7348e86a6517ffb22727e7b9b3ff00f3ec310d4c"
+
+[[file]]
+path = "convert/test_line_graph.py"
+sha256 = "8d9b569bed37a5ad5265c5d25eb92c202dd491a55844518a46a3ed4e24a370b6"
+
+[[file]]
+path = "convert/test_pandas.py"
+sha256 = "2eb7922390e2647104fd53fcdebf80071a493b8b483c55f07e7c3b77a6356fb5"
+
+[[file]]
+path = "core/test_dihypergraph.py"
+sha256 = "f1139890a98c41d04ca8c907ef9565a745c581ec6a5881da06d33582ee7cfbdc"
+
+[[file]]
+path = "core/test_globalviews.py"
+sha256 = "b22d3108cc6cf3c26b5a35d4d761dae1480c7f1c19082ea2f79c071d07722d7e"
+
+[[file]]
+path = "core/test_hypergraph.py"
+sha256 = "e07dee79d3ed8811bb20fd82a53b8dcfb9cd64fa800c8e8f3b9d9e569fa63d08"
+
+[[file]]
+path = "core/test_simplicialcomplex.py"
+sha256 = "80baa2fe985ed2f463f96b90903c27db1b585a0de1f2a6bed4668d30023c12a4"
+
+[[file]]
+path = "core/test_views.py"
+sha256 = "980cd1c7e60f9884d221f55adfc108934c52e9005ad9ac50bf77f597db1b0e40"
+
+[[file]]
+path = "drawing/test_draw.py"
+sha256 = "4aabdce76b3dae9108f13289545d4e0f9d46ccd2e338c90d0f3f0b8c526da290"
+
+[[file]]
+path = "drawing/test_draw_utils.py"
+sha256 = "3dac9712f7cc2bc26f7f982069850b05a0fcd5e93e006f96adfd98763d179f67"
+
+[[file]]
+path = "drawing/test_layout.py"
+sha256 = "370f98d86191df538e5a1b0ea20298c3d92992cfacb9ba9209e3e46ba7f19685"
+
+[[file]]
+path = "generators/test_classic.py"
+sha256 = "9e13f809dbb53dbd093b5e47909a255db8360ba812d0ca4e4652fb54936d5504"
+
+[[file]]
+path = "generators/test_growth.py"
+sha256 = "65d571b4a6eca5bad12f28d6967bcf573847fc5c062f26fa095f96cbb249361a"
+
+[[file]]
+path = "generators/test_lattice.py"
+sha256 = "e4af463a156755f1d61e79163a67a1d1a688860c5072b9acb8efd35a8437b654"
+
+[[file]]
+path = "generators/test_random.py"
+sha256 = "b786d0b83f5cd416b1c86b03d8efd0b0e8350b602842262d1e6c660568ab5621"
+
+[[file]]
+path = "generators/test_randomizing.py"
+sha256 = "7eec42c1ec830dc4bdcefaf23169d5f02c9f4919918fbd3ebebe8b733dae7872"
+
+[[file]]
+path = "generators/test_simple.py"
+sha256 = "3586fceebdd2426caa6a7120dfe9a4514e8aa79d0c32bd00105de0b529d226bc"
+
+[[file]]
+path = "generators/test_simplicial_complexes.py"
+sha256 = "2c5d5710b8a600e58588d3d03b7bcfabd0aed42dbc4489276b987bb1a1a440d9"
+
+[[file]]
+path = "generators/test_uniform.py"
+sha256 = "3fd2d000782a0fede05c23d4c9968aaaaa269ed7edaaebcddd6b73ed166b01ba"
+
+[[file]]
+path = "linalg/test_matrix.py"
+sha256 = "9512cfe4a77bcd3ea2f16bb9829317fb9a2713e148a28042464167e256019097"
+
+[[file]]
+path = "readwrite/test_ahorn_data.py"
+sha256 = "4f1a9ebc3824545fffd083f67935e95b9a049140dea2c70d6702959faffdc5ce"
+
+[[file]]
+path = "readwrite/test_bigg_data.py"
+sha256 = "160d13e3620b90e58eba88273c3762b35d739eba1961aede5f0e6006a00c8233"
+
+[[file]]
+path = "readwrite/test_bipartite_edgelist.py"
+sha256 = "96b8c85627537286285fe1025f36c9a574ef647d8d5049bc742a08df658ed983"
+
+[[file]]
+path = "readwrite/test_edgelist.py"
+sha256 = "8638ab93568db37aa39750a78b4bbdb6322b0a63f9e1c6c8484c7dbcb28a138e"
+
+[[file]]
+path = "readwrite/test_hif.py"
+sha256 = "362110de7e8e4fb9ffc849941f926dcdeb4fea62491f06b72bffb69b85ee6640"
+
+[[file]]
+path = "readwrite/test_hypergraphx_data.py"
+sha256 = "4aa85acb6c9376cb4accfd3b9ccbd40d3c3ac936aa6bc0187bfb282c9f1ce79d"
+
+[[file]]
+path = "readwrite/test_incidence_matrix.py"
+sha256 = "4c7314b20c4a6b9e2262ac50d7b7e51f4167560420b047acd9e3f9e028c74efe"
+
+[[file]]
+path = "readwrite/test_xgi_data.py"
+sha256 = "5c0a2140dc50259de63397db63d2dcfc8992008b56347e7fbf75b13e6dfe8151"
+
+[[file]]
+path = "stats/test_core_stats_functions.py"
+sha256 = "1a1cffff92cb5ccef6e6297704e26e984caf78ba94f94785b6b83b71013d9df6"
+
+[[file]]
+path = "stats/test_diedgestats.py"
+sha256 = "83f4e1b39264d4b6543c9b48d545773a113228c5f816dea73175956a944359f6"
+
+[[file]]
+path = "stats/test_dinodestats.py"
+sha256 = "abe1dd216b088ea815be576fd8267ce72f4199d687225f81c5b7b85f723039f6"
+
+[[file]]
+path = "stats/test_edgestats.py"
+sha256 = "ef1965f470b7f88fbad7f94f8a711571592472f80297fcb23f1120cf22fe3675"
+
+[[file]]
+path = "stats/test_nodestats.py"
+sha256 = "d8c81d28a6048cc835d066914f877a6663a430b778cf655a1a4cd756a7687dfe"
+
+[[file]]
+path = "test_import_time.py"
+sha256 = "be833e901cccbd7176558f79eb6ac3869c98dc5c0ee6e9b4e2396a9142eeb309"
+
+[[file]]
+path = "utils/test_utilities.py"
+sha256 = "cfd2248ace0d03ca969107c44d7b1f85e1b2ab1301763634bbe1b9ae8df85ec0"
