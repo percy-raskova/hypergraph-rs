@@ -72,6 +72,32 @@ jobs:
       - name: "MSRV floor check (identical to local — mise run rust:msrv)"
         run: mise run rust:msrv
 
+  minimal-versions:
+    name: Lowest dependency versions the requirements allow
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # The floors in Cargo.toml are a promise to users: any version they
+      # allow must work. Only nightly Cargo can resolve each direct dependency
+      # to its lowest allowed version; the build itself uses the pinned
+      # toolchain, as every other job.
+      - name: Install nightly (for the resolver flag only)
+        run: rustup toolchain install nightly --profile minimal
+
+      - name: Resolve direct dependencies to their lowest allowed versions
+        run: cargo +nightly update -Z direct-minimal-versions
+
+      - name: Tests of the core crate, every feature on
+        run: cargo test -p hypergraph-rs --all-features
+
+      - name: Tests of the core crate, default features
+        run: cargo test -p hypergraph-rs
+
+      - name: The core crate builds with no feature
+        run: cargo check -p hypergraph-rs --no-default-features
+
   semver:
     name: Semver check of the core crate against crates.io
     runs-on: ubuntu-latest

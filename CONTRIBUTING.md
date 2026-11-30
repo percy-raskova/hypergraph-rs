@@ -22,6 +22,7 @@ Run these before you open a pull request. CI runs the same mise tasks.
 | `mise run py:gate` | the XGI conformance gate (needs `.venv` and a built extension: `.venv/bin/maturin develop`) |
 | `cargo deny check` | advisories, licenses and sources |
 | `cargo package -p hypergraph-rs --locked` | the core crate packs. Nothing is published |
+| `cargo +nightly update -Z direct-minimal-versions`, then `cargo test -p hypergraph-rs --all-features` | every direct dependency at the lowest version `Cargo.toml` allows still works; `git checkout Cargo.lock` afterwards |
 | `cargo semver-checks -p hypergraph-rs` | the version in `Cargo.toml` is large enough for the API change since the newest version on crates.io ([cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks)) |
 
 Run one cargo command at a time: they share one build directory and lock it.
@@ -99,6 +100,10 @@ Run `cargo update`. For a new major version, change the requirement in `Cargo.to
 Then run every check above. The workspace uses resolver 2 on purpose: an update takes the
 newest version of every crate, and if one needs a newer Rust than `rust-version`, the floor
 check fails. Raise the floor then. A newer toolchain brings new lints; fix what they find.
+
+A requirement's floor in `Cargo.toml` is a promise to users that any version it allows works.
+When code starts to use something a newer version of a crate added, raise the floor; the
+`minimal-versions` job in CI fails until you do.
 
 Dependabot opens a pull request each week for the crates and for the actions. Every Monday,
 with nothing changed here, CI also runs:
