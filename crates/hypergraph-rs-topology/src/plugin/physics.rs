@@ -65,9 +65,9 @@ pub(crate) fn apply_forces(
         })
         .collect();
     ns.sort_by_key(|n| n.0);
-    let mut hs: Vec<(u64, Entity, (f32, f32))> = hubs
+    let mut hs: Vec<(u64, Entity, (f32, f32), String)> = hubs
         .iter()
-        .filter_map(|(h, t)| Some((h.order, *view.hubs.get(&h.id)?, plan(t))))
+        .filter_map(|(h, t)| Some((h.order, *view.hubs.get(&h.id)?, plan(t), h.id.clone())))
         .collect();
     hs.sort_by_key(|h| h.0);
 
@@ -87,15 +87,46 @@ pub(crate) fn apply_forces(
     }
     let hub_params = RepulsionParams {
         strength: config.hub_repulsion,
-        cutoff: config.cutoff * 2.0,
+        cutoff: config.hub_cutoff,
         ..node_params
     };
+    // A hub's charge grows with the square root of its members, so a big hyperedge claims
+    // room in proportion to the disc its members fill.
+    let sizes: std::collections::BTreeMap<&str, usize> = view
+        .frame
+        .edges
+        .iter()
+        .map(|e| {
+            (
+                e.id.as_str(),
+                e.members.iter().filter(|(_, w)| *w > 0.0).count(),
+            )
+        })
+        .collect();
     let points: Vec<(f32, f32)> = hs.iter().map(|h| h.2).collect();
-    let charges = vec![1.0; points.len()];
+    let charges: Vec<f32> = hs
+        .iter()
+        .map(|h| {
+            let m = sizes.get(h.3.as_str()).copied().unwrap_or(1).max(1);
+            (m as f32).sqrt() * 0.5
+        })
+        .collect();
     for (h, f) in hs.iter().zip(repulsion(&points, &charges, &hub_params)) {
         if let Ok((mut force, mut d)) = forces.get_mut(h.1) {
             write(&mut force, f);
             cool(&mut d, damping);
+        }
+    }
+}
+
+/// Keeps the default context's solver iterations at the config's.
+pub(crate) fn tune_solver(
+    config: Res<TopologyConfig>,
+    mut contexts: Query<&mut RapierContextSimulation, With<DefaultRapierContext>>,
+) {
+    for mut ctx in &mut contexts {
+        if ctx.integration_parameters.num_solver_iterations != config.solver_iterations {
+            ctx.integration_parameters.num_solver_iterations = config.solver_iterations;
         }
     }
 }
@@ -118,12 +149,17 @@ pub(crate) fn check_rest(
         .iter()
         .map(|v| v.linear.length_squared())
         .fold(0.0_f32, f32::max);
-    if fastest > limit || pointer.dragging.is_some() {
+    if pointer.dragging.is_some() {
+        view.calm_steps = 0;
+        return;
+    }
+    let spent = view.awake_steps >= config.max_awake_steps;
+    if fastest > limit && !spent {
         view.calm_steps = 0;
         return;
     }
     view.calm_steps += 1;
-    if view.calm_steps >= config.rest_steps {
+    if view.calm_steps >= config.rest_steps || spent {
         view.resting = true;
         settled.write(TopologySettled);
     }

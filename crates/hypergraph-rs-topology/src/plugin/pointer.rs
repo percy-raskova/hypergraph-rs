@@ -63,6 +63,8 @@ pub(crate) fn pointer(
     )>,
     mut hovered: MessageWriter<TopologyHovered>,
     mut picked: MessageWriter<TopologyPicked>,
+    mut grabbed: MessageWriter<super::TopologyGrabbed>,
+    mut flung: MessageWriter<super::TopologyFlung>,
 ) {
     let (Ok(window), Ok((camera, camera_at)), Some(buttons)) =
         (windows.single(), cameras.single(), buttons)
@@ -111,6 +113,7 @@ pub(crate) fn pointer(
                     let mut bodies = reads.p2();
                     if let Ok((mut rb, _, _)) = bodies.get_mut(e) {
                         *rb = RigidBody::KinematicPositionBased;
+                        grabbed.write(super::TopologyGrabbed(target.clone()));
                         state.dragging = Some((target, e));
                         state.last = on_plane.map(|p| (p, now));
                         state.velocity = Vec2::ZERO;
@@ -151,6 +154,10 @@ pub(crate) fn pointer(
             };
             let v = state.velocity.clamp_length_max(FLING_LIMIT);
             let fling = Vec3::new(v.x, 0.0, v.y);
+            flung.write(super::TopologyFlung {
+                picked: target.clone(),
+                speed: if held { 0.0 } else { v.length() },
+            });
             if let Ok((mut rb, _, mut vel)) = reads.p2().get_mut(e) {
                 *rb = if held {
                     RigidBody::Fixed

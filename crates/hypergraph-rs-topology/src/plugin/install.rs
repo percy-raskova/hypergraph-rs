@@ -34,6 +34,14 @@ fn plan_of(t: &Transform) -> Point {
     (f64::from(t.translation.x), -f64::from(t.translation.z))
 }
 
+fn groups(config: &TopologyConfig) -> CollisionGroups {
+    if config.collisions {
+        CollisionGroups::default()
+    } else {
+        CollisionGroups::new(Group::GROUP_1, Group::NONE)
+    }
+}
+
 fn node_body(
     config: &TopologyConfig,
     n: &NodeFrame,
@@ -239,7 +247,7 @@ pub(crate) fn install_frame(
             // Retune a node that stays.
             let (rb, collider, mass) = node_body(&config, n);
             let mut cmd = commands.entity(body);
-            cmd.insert((rb, collider, mass));
+            cmd.insert((rb, collider, mass, groups(&config)));
             if let Some(pin) = n.pin {
                 cmd.insert(Transform::from_translation(plan_to_scene(
                     pin,
@@ -287,6 +295,7 @@ pub(crate) fn install_frame(
                 Velocity::zero(),
                 Sleeping::disabled(),
                 Restitution::coefficient(0.45),
+                groups(&config),
                 Friction::coefficient(0.0),
                 Transform::from_translation(translation),
             ))

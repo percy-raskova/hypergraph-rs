@@ -83,15 +83,17 @@ impl Batch {
         self.quad([at + long, at + wide, at - wide, at - long], [color; 4]);
     }
 
-    /// Writes the batch into `mesh`, replacing its positions, normals, colours and indices.
-    pub fn write_to(&self, mesh: &mut Mesh) {
-        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.positions.clone());
+    /// Moves the batch into `mesh`, replacing its positions, normals, colours and indices. The
+    /// batch is left empty.
+    pub fn write_to(&mut self, mesh: &mut Mesh) {
+        let normals = vec![[0.0_f32, 1.0, 0.0]; self.positions.len()];
         mesh.insert_attribute(
-            Mesh::ATTRIBUTE_NORMAL,
-            vec![[0.0_f32, 1.0, 0.0]; self.positions.len()],
+            Mesh::ATTRIBUTE_POSITION,
+            std::mem::take(&mut self.positions),
         );
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.colors.clone());
-        mesh.insert_indices(Indices::U32(self.indices.clone()));
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, std::mem::take(&mut self.colors));
+        mesh.insert_indices(Indices::U32(std::mem::take(&mut self.indices)));
     }
 
     /// A new mesh holding the batch.
@@ -101,7 +103,7 @@ impl Batch {
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::default(),
         );
-        self.write_to(&mut mesh);
+        self.clone().write_to(&mut mesh);
         mesh
     }
 }

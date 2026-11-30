@@ -36,7 +36,8 @@ pub use forces::{repulsion, RepulsionParams};
 pub use frame::{EdgeFrame, NodeFrame, TopologyFrame};
 pub use mesh::{scaled, Batch};
 pub use plugin::{
-    Picked, ShowTopology, Spoke, TopologyCamera, TopologyHovered, TopologyHub, TopologyNode,
-    TopologyPicked, TopologyPlugin, TopologyRefused, TopologySettled, TopologySystems,
+    Picked, ShowTopology, Spoke, TopologyCamera, TopologyFlung, TopologyGrabbed, TopologyHovered,
+    TopologyHub, TopologyNode, TopologyPicked, TopologyPlugin, TopologyRefused, TopologySettled,
+    TopologySystems,
 };
 pub use seed::{mean, spiral};

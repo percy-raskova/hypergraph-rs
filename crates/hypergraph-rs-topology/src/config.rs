@@ -32,25 +32,39 @@ pub struct TopologyConfig {
     /// The damping of a membership spring.
     pub spring_damping: f32,
     /// The shortest rest length of a membership spring. A hyperedge of many members gets
-    /// longer springs, so its members fit round its hub.
+    /// longer springs, so its members fit round its hub (see `rest_length`).
     pub spoke_length: f32,
     // --- repulsion ---
     /// How hard two nodes of size 1 push apart at distance 1.
     pub node_repulsion: f32,
     /// How hard two hubs push apart at distance 1, so hyperedges keep their own ground.
     pub hub_repulsion: f32,
-    /// The distance beyond which nothing pushes. Repulsion fades smoothly to zero there.
+    /// The distance beyond which no node pushes another. Repulsion fades smoothly to zero there.
     pub cutoff: f32,
+    /// The distance beyond which no hub pushes another. Longer than `cutoff`, so hyperedges
+    /// spread out over the plane while nodes only keep their own room.
+    pub hub_cutoff: f32,
     /// The most neighbours one body examines in a step. Bounds the cost in a dense clump.
     pub max_neighbours: usize,
     /// A pull of every body toward the origin, per unit of distance, so the graph stays in view.
     pub centering: f32,
+    /// Whether nodes collide. With collisions, bodies never overlap and bounce off each other
+    /// when flung; without, repulsion alone keeps them apart and a step costs far less, which
+    /// matters past a thousand or so nodes.
+    pub collisions: bool,
+    /// Rapier's solver iterations per step. A layout needs little accuracy; fewer is cheaper.
+    /// At least 1. Applied to the default Rapier context.
+    pub solver_iterations: usize,
     // --- rest ---
     /// The view rests when no body has moved faster than this, in units per second, for
     /// `rest_steps` steps.
     pub rest_speed: f32,
     /// See `rest_speed`.
     pub rest_steps: u32,
+    /// The view rests at the latest this many physics steps after it woke, however slowly
+    /// bodies still creep, unless the person is dragging. Large layouts unfold for a long time
+    /// at speeds nobody sees; this bounds the time the simulation costs anything. At least 1.
+    pub max_awake_steps: u32,
     // --- look ---
     /// The height of the plane the bodies move on.
     pub plane_height: f32,
@@ -58,7 +72,8 @@ pub struct TopologyConfig {
     pub membrane_reach: f64,
     /// The share of a hyperedge's weight its membrane must hold, in `(0, 1]`.
     pub membrane_share: f64,
-    /// While bodies move, membranes are redrawn every this many frames (at least 1).
+    /// While bodies move, each membrane is redrawn every this many frames (at least 1): a share
+    /// of them each frame, in turn, so the cost is spread evenly.
     pub membrane_every: u32,
     /// The width of a membership line.
     pub spoke_width: f32,
@@ -85,14 +100,18 @@ impl Default for TopologyConfig {
             cooled_damping: 10.0,
             stiffness: 9.0,
             spring_damping: 0.6,
-            spoke_length: 2.2,
+            spoke_length: 1.2,
             node_repulsion: 1.6,
-            hub_repulsion: 14.0,
+            hub_repulsion: 60.0,
             cutoff: 3.5,
+            hub_cutoff: 16.0,
             max_neighbours: 48,
             centering: 0.0,
-            rest_speed: 0.05,
+            collisions: true,
+            solver_iterations: 2,
+            rest_speed: 0.1,
             rest_steps: 32,
+            max_awake_steps: 640,
             plane_height: 0.0,
             membrane_reach: 1.4,
             membrane_share: 0.9,
@@ -151,6 +170,7 @@ impl TopologyConfig {
         at_least_zero("node_repulsion", self.node_repulsion)?;
         at_least_zero("hub_repulsion", self.hub_repulsion)?;
         positive("cutoff", self.cutoff)?;
+        positive("hub_cutoff", self.hub_cutoff)?;
         at_least_zero("centering", self.centering)?;
         positive("rest_speed", self.rest_speed)?;
         if !self.plane_height.is_finite() {
@@ -182,8 +202,10 @@ impl TopologyConfig {
         }
         let counts = [
             ("max_neighbours", self.max_neighbours as f64),
+            ("solver_iterations", self.solver_iterations as f64),
             ("rest_steps", f64::from(self.rest_steps)),
             ("cool_steps", f64::from(self.cool_steps)),
+            ("max_awake_steps", f64::from(self.max_awake_steps)),
             ("membrane_every", f64::from(self.membrane_every)),
         ];
         for (name, value) in counts {
@@ -209,12 +231,12 @@ impl TopologyConfig {
     }
 
     /// The rest length of a membership spring in a hyperedge of `members` members whose
-    /// nodes have the mean radius `mean_radius`: long enough that the members, side by side
-    /// with a little room, fit round the hub.
+    /// nodes have the mean radius `mean_radius`: the members fill a disc round the hub, so the
+    /// springs grow with the square root of the count. A ring would leave a hole for other
+    /// hyperedges to fall into.
     #[must_use]
     pub fn rest_length(&self, members: usize, mean_radius: f32) -> f32 {
-        // Circumference 2πr must hold `members` nodes of diameter 2·mean_radius, plus half again.
-        let need = members as f32 * mean_radius * 3.0 / std::f32::consts::TAU;
+        let need = (members as f32).sqrt() * mean_radius * 1.3;
         self.spoke_length.max(need)
     }
 }

@@ -21,4 +21,9 @@ hypergraph-rs-bevy = { path = "../hypergraph-rs-bevy" }
 thiserror.workspace = true
 
 [dev-dependencies]
-bevy = { version = "0.20.1", default-features = false, features = ["std", "bevy_pbr", "bevy_winit", "x11", "multi_threaded"] }
+# The example alone: a window, threads, bloom, and PNG for --screenshot.
+bevy = { version = "0.20.1", default-features = false, features = ["std", "bevy_pbr", "bevy_winit", "x11", "multi_threaded", "bevy_post_process", "png"] }
+
+[[example]]
+name = "topology"
+path = "examples/topology/main.rs"

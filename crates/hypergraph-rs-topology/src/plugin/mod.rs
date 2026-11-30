@@ -56,6 +56,19 @@ pub struct TopologyPicked(pub Picked);
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct TopologyHovered(pub Option<Picked>);
 
+/// The person took hold of a node or a hub and began to drag it.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct TopologyGrabbed(pub Picked);
+
+/// The person let go of what they dragged; it leaves the hand at `speed` units a second.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct TopologyFlung {
+    /// What was let go.
+    pub picked: Picked,
+    /// How fast it left the hand.
+    pub speed: f32,
+}
+
 /// Every body has come to rest. Nothing moves until the next frame or touch.
 #[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TopologySettled;
@@ -143,7 +156,10 @@ pub(crate) struct View {
     pub awake_steps: u32,
     /// Set when anything drawn from the bodies' places needs redrawing.
     pub moved: bool,
-    pub frames_since_membranes: u32,
+    /// Counts frames, to choose which membranes are redrawn in turn.
+    pub membrane_turn: u32,
+    /// Each hyperedge's membrane as last drawn, in scene points.
+    pub membranes: BTreeMap<String, Vec<Vec<Vec3>>>,
 }
 
 impl View {
@@ -227,6 +243,8 @@ impl Plugin for TopologyPlugin {
             .add_message::<TopologyPicked>()
             .add_message::<TopologyHovered>()
             .add_message::<TopologySettled>()
+            .add_message::<TopologyGrabbed>()
+            .add_message::<TopologyFlung>()
             .configure_sets(
                 Update,
                 (
@@ -256,7 +274,7 @@ impl Plugin for TopologyPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                physics::apply_forces.before(PhysicsSet::SyncBackend),
+                (physics::tune_solver, physics::apply_forces).before(PhysicsSet::SyncBackend),
             )
             .add_systems(
                 FixedUpdate,

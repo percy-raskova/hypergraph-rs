@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
+use bevy::tasks::ComputeTaskPool;
 use hypergraph_rs::geometry::{weighted_outline, OutlineParams, Point};
 use hypergraph_rs_bevy::{outline_paths, plan_to_scene, Motion, Palette};
 
@@ -20,7 +21,10 @@ const LEAVE_SECS: f32 = 0.4;
 /// How long a shockwave spreads.
 const WAVE_SECS: f32 = 1.1;
 /// Segments of a drawn membrane ring.
-const RING_SEGMENTS: u32 = 40;
+const RING_SEGMENTS: u32 = 32;
+
+/// The nodes and hyperedges lit by the pointer.
+pub(crate) type Lit = (BTreeSet<String>, BTreeSet<String>);
 
 /// Overshoots a little and settles: 0 at 0, 1 at 1.
 fn ease_out_back(t: f32) -> f32 {
@@ -43,10 +47,7 @@ fn phase(a: &str, b: &str) -> f32 {
 
 /// The nodes and hyperedges the pointer lights: what it is on, and everything joined to that.
 /// `None` lights everything.
-pub(crate) fn lit(
-    view: &View,
-    pointer: &PointerState,
-) -> Option<(BTreeSet<String>, BTreeSet<String>)> {
+pub(crate) fn lit(view: &View, pointer: &PointerState) -> Option<Lit> {
     let on = pointer
         .dragging
         .as_ref()
@@ -222,6 +223,7 @@ pub(crate) fn draw_lines(
     mut lines: Query<(&Lines, &mut Visibility)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut scratch: Local<Batch>,
+    mut membranes_lit: Local<Option<Option<Lit>>>,
 ) {
     let moving = live(&config, &view, &pointer);
     let full = config.motion == Motion::Full;
@@ -272,12 +274,12 @@ pub(crate) fn draw_lines(
                 };
                 let x = (now * e.activity * config.pulse_speed + phase(&e.id, m)).fract();
                 // Bright as it leaves the member, brightest just before it reaches the hub.
-                let k = (0.6 + 2.4 * x * x) * dim;
+                let k = (1.2 + 4.0 * x * x) * dim;
                 let p = at.lerp(hub, x);
                 scratch.diamond(
                     Vec3::new(p.x, h + 0.01, p.z),
                     hub - at,
-                    config.node_radius * 0.28,
+                    config.node_radius * 0.42,
                     scaled(color, k),
                 );
             }
@@ -325,51 +327,115 @@ pub(crate) fn draw_lines(
         scratch.write_to(&mut mesh);
     }
 
-    // Membranes: costly, so every few frames while moving, and once more at rest.
-    view.frames_since_membranes += 1;
-    if view.frames_since_membranes >= config.membrane_every || view.resting {
-        view.frames_since_membranes = 0;
-        scratch.clear();
-        let reach = config.membrane_reach;
-        let params = OutlineParams::new(reach, reach / 3.0, config.membrane_share);
-        let mut cache: BTreeMap<&str, Point> = BTreeMap::new();
-        for (id, e) in &view.node_visuals {
-            if let Ok(t) = visuals.get(*e) {
-                cache.insert(
-                    id.as_str(),
-                    (f64::from(t.translation.x), -f64::from(t.translation.z)),
-                );
-            }
+    // Membranes: costly, so each is redrawn every few frames while moving, a share of them
+    // each frame in turn; all of them once more at rest.
+    let every = config.membrane_every;
+    let turn = view.membrane_turn;
+    view.membrane_turn = turn.wrapping_add(1);
+    let reach = config.membrane_reach;
+    let params = OutlineParams::new(reach, reach / 2.0, config.membrane_share);
+    let mut cache: BTreeMap<&str, Point> = BTreeMap::new();
+    for (id, e) in &view.node_visuals {
+        if let Ok(t) = visuals.get(*e) {
+            cache.insert(
+                id.as_str(),
+                (f64::from(t.translation.x), -f64::from(t.translation.z)),
+            );
         }
-        for e in &view.frame.edges {
-            let members: Vec<(Point, f64)> = e
+    }
+    // Each membrane is a pure function of its members' places: they are drawn in parallel and
+    // gathered in the frame's order.
+    let due: Vec<(String, Vec<(Point, f64)>)> = view
+        .frame
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| {
+            view.resting
+                || !view.membranes.contains_key(&e.id)
+                || (*i as u32) % every == turn % every
+        })
+        .map(|(_, e)| {
+            let members = e
                 .members
                 .iter()
                 .filter(|(_, w)| *w > 0.0)
                 .filter_map(|(m, w)| cache.get(m.as_str()).map(|p| (*p, *w)))
                 .collect();
-            let Ok(Some(drawn)) = weighted_outline(&members, &params) else {
-                continue;
-            };
-            let Ok(paths) = outline_paths(&drawn.outline, RING_SEGMENTS) else {
-                continue;
-            };
-            let dim = if lit.as_ref().is_some_and(|(_, es)| !es.contains(&e.id)) {
-                config.dim_others * 0.5
-            } else {
-                1.0
-            };
-            let color = palette.swatches[usize::from(e.swatch)].to_linear();
-            for path in &paths {
-                let scene: Vec<Vec3> = path.iter().map(|p| plan_to_scene(*p, h - 0.002)).collect();
-                // A wide faint halo under a thin bright line: it reads as light, not ink.
-                scratch.ring(&scene, config.spoke_width * 9.0, scaled(color, 0.07 * dim));
-                scratch.ring(&scene, config.spoke_width * 1.6, scaled(color, 0.85 * dim));
-            }
+            (e.id.clone(), members)
+        })
+        .collect();
+    let draw = |members: &[(Point, f64)]| -> Vec<Vec<Vec3>> {
+        let paths = match weighted_outline(members, &params) {
+            Ok(Some(drawn)) => outline_paths(&drawn.outline, RING_SEGMENTS).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        paths
+            .iter()
+            .map(|path| path.iter().map(|p| plan_to_scene(*p, h - 0.002)).collect())
+            .collect()
+    };
+    let redrawn: Vec<(String, Vec<Vec<Vec3>>)> = match ComputeTaskPool::try_get() {
+        Some(pool) if due.len() > 8 => {
+            let chunk = due.len().div_ceil(pool.thread_num().max(1));
+            pool.scope(|s| {
+                for part in due.chunks(chunk) {
+                    let draw = &draw;
+                    s.spawn(async move {
+                        part.iter()
+                            .map(|(id, m)| (id.clone(), draw(m)))
+                            .collect::<Vec<_>>()
+                    });
+                }
+            })
+            .into_iter()
+            .flatten()
+            .collect()
         }
-        if let Some(mut mesh) = meshes.get_mut(&assets.membranes) {
-            scratch.write_to(&mut mesh);
+        _ => due.iter().map(|(id, m)| (id.clone(), draw(m))).collect(),
+    };
+    drop(cache);
+    let live: BTreeSet<&str> = view.frame.edges.iter().map(|e| e.id.as_str()).collect();
+    let stale: Vec<String> = view
+        .membranes
+        .keys()
+        .filter(|k| !live.contains(k.as_str()))
+        .cloned()
+        .collect();
+    let mut changed = !redrawn.is_empty() || membranes_lit.as_ref() != Some(&lit);
+    for k in stale {
+        view.membranes.remove(&k);
+        changed = true;
+    }
+    for (id, scene) in redrawn {
+        view.membranes.insert(id, scene);
+    }
+    if !changed {
+        if view.resting {
+            view.moved = false;
         }
+        return;
+    }
+    *membranes_lit = Some(lit.clone());
+    scratch.clear();
+    for e in &view.frame.edges {
+        let Some(paths) = view.membranes.get(&e.id) else {
+            continue;
+        };
+        let dim = if lit.as_ref().is_some_and(|(_, es)| !es.contains(&e.id)) {
+            config.dim_others * 0.5
+        } else {
+            1.0
+        };
+        let color = palette.swatches[usize::from(e.swatch)].to_linear();
+        for scene in paths {
+            // A wide faint halo under a thin bright line: it reads as light, not ink.
+            scratch.ring(scene, config.spoke_width * 9.0, scaled(color, 0.07 * dim));
+            scratch.ring(scene, config.spoke_width * 1.6, scaled(color, 0.85 * dim));
+        }
+    }
+    if let Some(mut mesh) = meshes.get_mut(&assets.membranes) {
+        scratch.write_to(&mut mesh);
     }
 
     if view.resting {
