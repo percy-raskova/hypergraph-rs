@@ -144,12 +144,22 @@ are not mirrored yet, each the subject of a later plan: the online data loaders,
 statistics (`nodestat_func` and its siblings), and XGI's documentation examples run as tests.
 Drawing with matplotlib and `xgi.skill` are out of scope. `CHANGELOG.md` lists the rest.
 
+## Bevy
+
+`crates/hypergraph-rs-bevy` draws a hypergraph in [Bevy](https://bevy.org) 0.20.1: a ground
+of regions, hatched outlines of hyperedges, particles, and marks that move along paths in
+beats. It turns on only the Bevy features `std` and `bevy_pbr` (its example adds
+`bevy_winit`, `x11` and `multi_threaded`). It has its own minimum Rust version, 1.97.1
+(Bevy's), and is not published. Its
+[README](crates/hypergraph-rs-bevy/README.md) says how to use it and how to run the example.
+
 ## Rust version
 
 The minimum Rust version is 1.90, for the workspace and for every feature of the core crate.
 It is the lowest version the newest dependencies allow, and it rises when they need it.
 `rust-toolchain.toml` pins the toolchain used for development, 1.100.0. `mise run rust:msrv`
-checks the floor.
+checks the floor. The Bevy crate has its own floor, 1.97.1, which `mise run rust:bevy`
+checks.
 
 ## Checks
 
@@ -158,6 +168,7 @@ Run these with [mise](https://mise.jdx.dev):
 - `mise run rust:check`: format, lint, tests and docs, then the same with every feature on,
   then every feature alone. CI runs the same task.
 - `mise run rust:msrv`: the build at the minimum Rust version.
+- `mise run rust:bevy`: the Bevy crate, in its own job, then the build at its own floor.
 - `mise run py:gate`: the XGI conformance gate.
 - `cargo deny check`: advisories, licenses and sources.
 

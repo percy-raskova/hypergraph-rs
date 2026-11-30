@@ -81,6 +81,13 @@ break code written against 0.2.0; they come first.
 - The gate: XGI's tests are imported by tag (`mise run py:import-tests v1.1`) and cannot reach the real XGI;
   XGI's license travels with them in `tests/ported/LICENSE-XGI.md`; a methods audit
   (`compat/method_gaps.toml`) lists every public name XGI has on a class, view or stat that the library lacks.
+- A Bevy crate, `hypergraph-rs-bevy` (not published), with `FieldPlugin`: a ground of regions
+  that bends or rises and sinks in blocks, hatched outlines of hyperedges, particles, and marks
+  that move along paths in beats; and the `field` example. `mise run rust:bevy` checks it.
+
+### Rust version
+
+- The Bevy crate's floor is 1.97.1 (Bevy 0.20.1's); the rest of the workspace keeps its own.
 
 ### Not yet mirrored
 
