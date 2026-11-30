@@ -281,8 +281,8 @@ reason = "deferred: same face-id-ordering core gap as test_add_simplices_from_fo
 [[test_exclusion]]
 path = "core/test_simplicialcomplex.py"
 test = "test_add_simplices_from"
-class = "deferred-symbol"
-reason = "deferred: uses add_simplices_from(..., max_order=...) — XGI's max_order truncation kwarg is not built (no phase implemented it; not in the Task 7 scope any binding wired)."
+class = "binding-gap"
+reason = "max_order is built (D44 for max_order below len - 2, which this test does not reach) and the rest of the test passes when run by hand; it stops at its first assertion, S1.nodes == S2.nodes, because SCNodeView has no __eq__, and its next one calls max_edge_order(S), which takes only a Hypergraph."
 
 [[test_exclusion]]
 path = "core/test_simplicialcomplex.py"
@@ -307,12 +307,6 @@ path = "core/test_simplicialcomplex.py"
 test = "test_issue_445"
 class = "core-gap"
 reason = "deferred: same core-gap as test_remove_node (also calls SC.remove_node)."
-
-[[test_exclusion]]
-path = "core/test_views.py"
-test = "test_maximal"
-class = "deferred-symbol"
-reason = "deferred: SCEdgeView.maximal()/scoped-call not yet ported for SimplicialComplex (Task 7 rebuild still open in this pass); tracked for the simplicial-complex tier, not a P0-tier gap."
 
 [[test_exclusion]]
 path = "core/test_views.py"

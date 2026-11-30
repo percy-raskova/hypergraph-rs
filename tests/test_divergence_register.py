@@ -13,9 +13,12 @@ EVIDENCE_DOC = EVIDENCE_DIR / "2026-07-30-divergence-register-measurement.md"
 """The first measurement, against XGI 0.10.2: the text of every entry the XGI 1.1 pass kept."""
 PASS_DOC = EVIDENCE_DIR / "2026-11-21-xgi-1-1-register-pass.md"
 """The re-measurement against XGI 1.1 (the 0.3.0 close): the text of every entry it reworded or added."""
+AUDIT_DOC = EVIDENCE_DIR / "2026-11-30-parity-audit-fixes.md"
+"""The 2026-11-30 parity audit's fixes: the text of every entry it reworded or added. It wins over PASS_DOC."""
 
-RETIRED = {"D11", "D14", "D17"}
-"""Entries the XGI 1.1 pass retired because XGI 1.1 now agrees with the library."""
+RETIRED = {"D11", "D14", "D17", "D34"}
+"""Entries retired because XGI 1.1 now agrees with the library: D11, D14 and D17 by the XGI 1.1 pass, D34
+(cleanup's return value) by the 2026-11-30 parity audit."""
 
 # D38 (F7, subclassability) was found during the method-layer sweep AFTER the
 # evidence document froze, so it has no counterpart there by design — it is
@@ -51,7 +54,7 @@ def _evidence_entries(doc: pathlib.Path = EVIDENCE_DOC) -> list[dict]:
 def test_register_is_populated() -> None:
     """36 entries against XGI 0.10.2 (34 measured in the first evidence
     document, plus D38 and D39 found after it froze); the XGI 1.1 pass retired
-    3 and added 4."""
+    3 and added 4; the 2026-11-30 parity audit retired 1 and added 1."""
     assert len(_register()) == 37, (
         "the measured register is 37 entries; a short register reads as "
         "complete when it is not"
@@ -76,13 +79,6 @@ def test_no_entry_has_unknown_or_missing_fields() -> None:
         assert extra == set(), f"{entry.get('id')}: unknown fields {sorted(extra)}"
         absent = FIELDS - set(entry)
         assert absent == set(), f"{entry.get('id')}: missing fields {sorted(absent)}"
-
-
-def test_d34_names_the_default_path_not_in_place_false() -> None:
-    """in_place=False is the one cleanup path that AGREES; the first draft
-    inverted this and it was caught only by re-measurement."""
-    entry = next(e for e in _register() if e["id"] == "D34")
-    assert "in_place=False" not in entry["api"]
 
 
 def test_dead_register_entries_are_absent() -> None:
@@ -115,6 +111,7 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     first measurement's block. Matched by id, not position."""
     first_by_id = {e["id"]: e for e in _evidence_entries()}
     pass_by_id = {e["id"]: e for e in _evidence_entries(PASS_DOC)}
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(AUDIT_DOC)})
     mismatches = []
     shipped_ids = set()
     # Bounded: one pass over the 37 shipped entries.
@@ -142,3 +139,8 @@ def test_the_pass_names_every_entry_it_touched() -> None:
     assert {e["id"] for e in _evidence_entries(PASS_DOC)} == {
         "D7", "D9", "D30", "D34", "D36", "D40", "D41", "D42", "D43"
     }
+
+
+def test_the_audit_names_every_entry_it_touched() -> None:
+    """The 2026-11-30 parity audit's block holds exactly its reworded and new entries."""
+    assert {e["id"] for e in _evidence_entries(AUDIT_DOC)} == {"D43", "D44"}

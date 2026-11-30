@@ -7,6 +7,9 @@
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
 # retired D11, D14 and D17, reworded D7, D9, D30, D34 and D36, and added D40-D43.
+# The 2026-11-30 parity audit
+# (docs/superpowers/specs/evidence/2026-11-30-parity-audit-fixes.md) retired
+# D34, reworded D43 and added D44.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -215,13 +218,6 @@ xgi = "Persists; downstream merge_duplicate_edges(merge_rule='union') then sees 
 class = "divergence"
 reason = "Same snapshot-copy root cause as D27 but on the PUBLIC view surface, so it corrupts ordinary user code with no signal. The single most dangerous entry in this file."
 [[divergence]]
-id = "D34"
-api = "Hypergraph.cleanup() and Hypergraph.cleanup(in_place=True) — the DEFAULT path"
-ours = "Returns None on the default and in_place=True paths. in_place=False returns a Hypergraph and AGREES with xgi."
-xgi = "Returns the cleaned Hypergraph on all three paths (hypergraph.py:1602 `return _H` in XGI 1.1)."
-class = "divergence"
-reason = "Opposite direction from D8 (where dropping the return value is the conformant choice). `x = H.cleanup()` binds None and the next attribute access raises. ARITY CORRECTED 2026-07-30: the first draft named in_place=False, which is the one path that agrees; the divergence is on the default path everyone calls. Re-measured 2026-11-30 against XGI 1.1: unchanged, only the line number moved."
-[[divergence]]
 id = "D35"
 api = "hypergraph_rs.exception.XGIError"
 ours = "A distinct class: `xgi.exception.XGIError is hypergraph_rs.exception.XGIError` is False and it is not a subclass."
@@ -280,7 +276,15 @@ reason = "No Rust order reproduces CPython's set order. Rust-only: the Python fu
 [[divergence]]
 id = "D43"
 api = "Every seeded random generator (watts_strogatz_hypergraph, network_geometry_flavor, simplicial_chung_lu_hypergraph, random_nested_hypergraph, and the rest)"
-ours = "The same seed gives the same result in the library, but not XGI's result: the draws come from a PCG64 stream, not numpy's. seed=None is deterministic too (seed 0), except energy_distribution callables in network_geometry_flavor, which get numpy's fresh entropy as in XGI."
-xgi = "numpy.random.default_rng(seed): seed=None draws fresh entropy, so two unseeded calls differ."
+ours = "The same seed gives the same result in the library, but not XGI's result: the draws come from a PCG64 stream, not numpy's. seed=None draws a fresh seed from os.urandom, so two unseeded calls differ, as in XGI."
+xgi = "numpy.random.default_rng(seed): the same seed gives numpy's stream; seed=None draws fresh entropy, so two unseeded calls differ."
 class = "divergence"
-reason = "Seeded parity with numpy's streams is not a goal: the library promises the same statistical properties, which tests/test_generator_statistics.py checks against XGI 1.1 over 200 seeds per parameter set. Rust and Python users of 0.3.0 also get other hypergraphs than 0.2.0 gave for watts_strogatz_hypergraph."
+reason = "Seeded parity with numpy's streams is not a goal: the library promises the same statistical properties, which tests/test_generator_statistics.py checks against XGI 1.1 over 200 seeds per parameter set. Rust and Python users of 0.3.0 also get other hypergraphs than 0.2.0 gave for watts_strogatz_hypergraph. Until the 2026-11-30 parity audit the Python layer read seed=None as seed 0, so unseeded ensembles were N copies of one sample; that half is gone. The Rust crate keeps None as seed 0."
+
+[[divergence]]
+id = "D44"
+api = "SimplicialComplex.add_simplices_from(ebunch, max_order=k) and add_weighted_simplices_from(..., max_order=k), for a simplex of more than k + 2 members"
+ours = "The simplex is dropped and its faces of order at most k are added without attributes (with k < 1, only its nodes): add_simplices_from([[1, 2, 3, 4]], max_order=1) gives the 6 edges of size 2, _edge_uid 7."
+xgi = "The simplex is dropped and every proper face of size >= 2 is added whatever k is (simplicialcomplex.py:496 and :591, powerset(members, include_singletons=False)): the same call also adds the 4 triangles, order 2 > max_order, _edge_uid 11. With k = len - 2 the two agree."
+class = "upstream-bug"
+reason = "XGI's docstring says the subfaces are added up to max_order; its code ignores k once a simplex is too large. The library follows the docstring. XGI's own test (test_add_simplices_from) uses only k = len - 2, where both agree. Found by the 2026-11-30 parity audit."
