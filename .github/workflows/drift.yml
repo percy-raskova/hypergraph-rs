@@ -1,0 +1,50 @@
+name: Dependency drift
+
+# A library's Cargo.lock is not published: a new user of hypergraph-rs gets
+# the newest version of every dependency that its requirements allow, on
+# whatever Rust they have. The other workflows build with the committed lock
+# and the toolchain pinned in rust-toolchain.toml, so they cannot see a
+# dependency release or a Rust release that breaks the crate. This one can.
+#
+# It runs weekly with nothing changed in this repository; a failed scheduled
+# run emails the owner. House rules as in ci.yml: timeouts on every job, no
+# continue-on-error, every action pinned to a full commit.
+
+on:
+  schedule:
+    - cron: "47 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest:
+    name: Newest dependencies on Rust ${{ matrix.toolchain }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [stable, beta]
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Rust ${{ matrix.toolchain }}
+        run: rustup toolchain install "${RUSTUP_TOOLCHAIN}" --profile minimal
+
+      - name: Take the newest version of every dependency
+        run: cargo update --verbose
+
+      - name: Tests of the core crate, every feature on
+        run: cargo test -p hypergraph-rs --all-features
+
+      - name: Tests of the core crate, default features
+        run: cargo test -p hypergraph-rs
+
+      - name: Docs of the core crate, every feature on
+        run: cargo doc -p hypergraph-rs --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
