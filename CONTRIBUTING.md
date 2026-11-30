@@ -22,6 +22,7 @@ Run these before you open a pull request. CI runs the same mise tasks.
 | `mise run py:gate` | the XGI conformance gate (needs `.venv` and a built extension: `.venv/bin/maturin develop`) |
 | `cargo deny check` | advisories, licenses and sources |
 | `cargo package -p hypergraph-rs --locked` | the core crate packs. Nothing is published |
+| `cargo semver-checks -p hypergraph-rs` | the version in `Cargo.toml` is large enough for the API change since the newest version on crates.io ([cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks)) |
 
 Run one cargo command at a time: they share one build directory and lock it.
 
@@ -99,7 +100,17 @@ Then run every check above. The workspace uses resolver 2 on purpose: an update 
 newest version of every crate, and if one needs a newer Rust than `rust-version`, the floor
 check fails. Raise the floor then. A newer toolchain brings new lints; fix what they find.
 
-Dependabot opens a pull request each week for the crates and for the actions.
+Dependabot opens a pull request each week for the crates and for the actions. Every Monday,
+with nothing changed here, CI also runs:
+
+- the full CI (`ci.yml`), because the Python test tools are unpinned;
+- `cargo deny check` (`supply-chain.yml`), because a new advisory lands on its own;
+- CodeQL (`codeql.yml`);
+- `drift.yml`: the core crate's tests and docs with every dependency at its newest version
+  (`cargo update`, which is what a new user of the crate gets, since a library's lockfile is
+  not published) on the newest stable Rust and on beta. A failure there is a dependency or a
+  Rust release about to break users: fix it before Dependabot's pull request or the next Rust
+  release lands.
 
 Do not add a direct dependency on `petgraph`: it comes through `rustworkx-core`, and a second
 copy would be a different, incompatible type.
