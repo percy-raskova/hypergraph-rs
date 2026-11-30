@@ -1,4 +1,4 @@
-# Deferred symbols (71/165 not built by any phase)
+# Deferred symbols (64/165 not built by any phase)
 
 - `adjacency_tensor` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `barycenter_kamada_kawai_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -6,10 +6,6 @@
 - `binomial_sequence` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `boundary_matrix` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `degree_corrected_stochastic_block_model_hypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `diedgestat_func` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `dinodestat_func` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `dispatch_many_stats` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `dispatch_stat` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `download_xgi_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_bipartite` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_directed_dyads` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -19,7 +15,6 @@
 - `draw_simplices` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_undirected_dyads` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `edge_positions_from_barycenters` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `edgestat_func` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `empirical_subsets_filter` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `empty_dihypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `empty_simplicial_complex` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -33,7 +28,6 @@
 - `from_simplex_dict` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `geometric` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `h_eigenvector_centrality` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `hist` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `hodge_laplacian` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `k_skeleton` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `largest_connected_hypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -44,7 +38,6 @@
 - `load_xgi_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `node_edge_centrality` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `node_swap` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `nodestat_func` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `pairwise_incidence` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `pca_transform` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `random_flag_complex` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -72,20 +65,20 @@
 - `write_hif_collection` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `z_eigenvector_centrality` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 
-# Bound-partial symbols (5/165)
+# Bound-partial symbols (4/165)
 
 These are bound, but some argument shapes or environments raise. See `compat/partial_symbols.toml` for the exact triggers.
 
-- `DiHypergraph`
 - `degree_assortativity`
 - `draw`
 - `draw_hyperedges`
 - `draw_nodes`
 
-# Bound symbols (89/165)
+# Bound symbols (97/165)
 
 Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed through the `_deferred` stub factory. Absence from the partial list above is not evidence a symbol never raises — it may simply be unmeasured.
 
+- `DiHypergraph`
 - `Hypergraph`
 - `SimplicialComplex`
 - `adjacency_matrix`
@@ -105,9 +98,14 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `degree_histogram`
 - `degree_matrix`
 - `density`
+- `diedgestat_func`
+- `dinodestat_func`
+- `dispatch_many_stats`
+- `dispatch_stat`
 - `dual_dict`
 - `dynamical_assortativity`
 - `edge_neighborhood`
+- `edgestat_func`
 - `edit_simpliciality`
 - `empty_hypergraph`
 - `equal`
@@ -118,6 +116,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `from_hyperedge_dict`
 - `from_hyperedge_list`
 - `get_network_type`
+- `hist`
 - `incidence_density`
 - `incidence_matrix`
 - `intersection_profile`
@@ -133,6 +132,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `multiorder_laplacian`
 - `network_geometry_flavor`
 - `node_connected_component`
+- `nodestat_func`
 - `normalized_hypergraph_laplacian`
 - `num_edges_order`
 - `number_connected_components`

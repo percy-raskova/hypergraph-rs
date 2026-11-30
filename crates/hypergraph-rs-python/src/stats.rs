@@ -1,686 +1,477 @@
-//! `stats`: the general `Stat` proxy objects (Task 11) — `H.nodes.degree`, `H.edges.size`,
-//! `H.edges.order`, `H.nodes.attrs(key)` / `H.edges.attrs(key)`. Replaces Task 5's per-kind
-//! stand-in stats (`views::PyNodeDegreeStat` / `PyEdgeSizeStat` / `PyEdgeOrderStat`) with a single
-//! parametrized `NodeStat`/`EdgeStat` pyclass, mirroring XGI's `xgi/stats/nodestats.py` /
-//! `edgestats.py` `Stat` machinery over Phase 4's `node_degree`/`edge_size` core methods.
+//! Kernels behind `hypergraph_rs.stats`.
 //!
-//! XGI's `stats/__init__.py` decorator machinery (`__all__` — `nodestat_func`, `edgestat_func`,
-//! `dispatch_stat`, …) is unbound decorator plumbing, not observable state; `tests/stats/
-//! test_core_stats_functions.py` (which tests that machinery directly) is a documented exclusion
-//! (Task 15 triage) — the binding only needs the observable `.asdict()`/`.aslist()`/subscript
-//! surface.
+//! The stat objects themselves (`NodeStat`, `EdgeStat`, `DiNodeStat`, `DiEdgeStat`, the
+//! multi-stats, `dispatch_stat` and the `*stat_func` decorators) are the Python port of XGI's
+//! `xgi/stats/__init__.py` in `python/hypergraph_rs/stats/`. Each stat function there,
+//! `f(net, bunch, ...)`, returns a dict over `bunch`; the ones XGI computes inline from the
+//! network's dicts call a kernel here, which computes the same values natively. A kernel returns
+//! the Python types XGI's code produces: `int` for counts, `float` for ratios, the attribute's own
+//! value for attributes.
+//!
+//! An id of `bunch` that is not in the network raises `KeyError(id)`, as XGI's
+//! `net._node[n]` does.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
-use numpy::IntoPyArray;
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::basic::CompareOp;
+use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyDict, PyList, PyString};
 use serde_json::Value;
 
-use crate::errors::id_not_found;
+use crate::dihypergraph::PyDiHypergraph;
 use crate::hypergraph::PyHypergraph;
-use crate::pyid::{json_to_py, py_any_to_json};
+use crate::pyid::{json_to_py, PyIdMap};
 
-#[derive(Clone)]
-enum NodeStatKind {
-    /// `order`/`weight` mirror `xgi/stats/nodestats.py::degree` exactly: `order=None` counts all
-    /// memberships; `Some(k)` restricts to edges of size `k+1`; `weight=Some(attr)` sums that
-    /// edge-attr (default `1` when absent) instead of counting `1` per edge.
-    Degree {
-        order: Option<usize>,
-        weight: Option<String>,
-    },
-    /// `key: None` = the whole per-node attr dict (`H.nodes.attrs.asdict()`); `Some(k)` = that
-    /// key, with `missing` for a node that lacks it (XGI parity: `stats/nodestats.py::attrs`).
-    Attr { key: Option<String>, missing: Value },
-    /// `H.nodes.pos`: the attribute `"pos"`. XGI's `pos(net, bunch)` takes no argument, so calling
-    /// the stat with one makes a stat that raises `TypeError` when it is evaluated, not when it
-    /// is called (`IDStat.__call__` only stores the arguments). `error` is that message.
-    Pos { error: Option<String> },
-    /// A stat whose values were computed once, up front, by an existing `algorithms::*`
-    /// function (e.g. `clustering_coefficient`, `clique_eigenvector_centrality`) — used for
-    /// stats that take no further parametrization.
-    Precomputed(HashMap<String, f64>),
-    /// `two_node_clustering_coefficient(kind)` — recomputed on each `values()` call (the core
-    /// call is cheap) so `H.nodes.two_node_clustering_coefficient(kind="min")` re-parametrizes
-    /// correctly via `__call__`, unlike `Precomputed`.
-    TwoNodeClustering(String),
-    /// `local_edit_simpliciality`/`local_face_edit_simpliciality`/`local_simplicial_fraction`
-    /// (`min_size`, `exclude_min_size`) — recomputed on each `values()` call via
-    /// `algorithms::local_simpliciality_stat_map` so `H.nodes.local_edit_simpliciality(min_size=1)`
-    /// re-parametrizes correctly via `__call__`, like `TwoNodeClustering`.
-    LocalSimpliciality {
-        min_size: usize,
-        exclude_min_size: bool,
-        func: fn(&hypergraph_rs::Hypergraph<Value, Value, Value>, usize, bool) -> f64,
-    },
+/// The network a kernel reads.
+enum Net<'py> {
+    Undirected(PyRef<'py, PyHypergraph>),
+    Directed(PyRef<'py, PyDiHypergraph>),
 }
 
-/// A bound argument that is there and is not `None`.
-fn present<'a, 'py>(slot: &'a Option<Bound<'py, PyAny>>) -> Option<&'a Bound<'py, PyAny>> {
-    slot.as_ref().filter(|v| !v.is_none())
-}
-
-/// The parameters of a stat function after `(net, bunch)`, bound from `*args, **kwargs` the way
-/// Python binds them: a repeated or unknown name, or one positional too many, is a `TypeError`.
-fn bind_stat_arguments<'py, const K: usize>(
-    args: &Bound<'py, pyo3::types::PyTuple>,
-    kwargs: Option<&Bound<'py, PyDict>>,
-    names: [&str; K],
-) -> PyResult<[Option<Bound<'py, PyAny>>; K]> {
-    const NONE: Option<Bound<'_, PyAny>> = None;
-    let mut slots: [Option<Bound<'py, PyAny>>; K] = [NONE; K];
-    if args.len() > names.len() {
-        return Err(PyTypeError::new_err(format!(
-            "__call__() takes from 1 to {} positional arguments but {} were given",
-            names.len() + 1,
-            args.len() + 1
-        )));
-    }
-    for (i, a) in args.iter().enumerate() {
-        slots[i] = Some(a);
-    }
-    if let Some(kwargs) = kwargs {
-        for (k, v) in kwargs.iter() {
-            let name: String = k.extract()?;
-            let Some(i) = names.iter().position(|n| *n == name) else {
-                return Err(PyTypeError::new_err(format!(
-                    "__call__() got an unexpected keyword argument '{name}'"
-                )));
-            };
-            if slots[i].is_some() {
-                return Err(PyTypeError::new_err(format!(
-                    "__call__() got multiple values for argument '{name}'"
-                )));
-            }
-            slots[i] = Some(v);
+impl<'py> Net<'py> {
+    fn of(net: &Bound<'py, PyAny>) -> PyResult<Self> {
+        if let Ok(h) = net.cast::<PyHypergraph>() {
+            return Ok(Self::Undirected(h.try_borrow()?));
         }
-    }
-    Ok(slots)
-}
-
-/// What Python says when `pos(net, bunch)` is called with the arguments of a `pos(...)` stat:
-/// too many positionals first, then an unknown keyword; `None` for no arguments.
-pub(crate) fn pos_call_error(
-    args: &Bound<'_, pyo3::types::PyTuple>,
-    kwargs: Option<&Bound<'_, PyDict>>,
-) -> PyResult<Option<String>> {
-    if !args.is_empty() {
-        return Ok(Some(format!(
-            "pos() takes 2 positional arguments but {} were given",
-            2 + args.len()
-        )));
-    }
-    if let Some(kwargs) = kwargs {
-        if let Some((k, _)) = kwargs.iter().next() {
-            return Ok(Some(format!(
-                "pos() got an unexpected keyword argument '{}'",
-                k.str()?
-            )));
+        if let Ok(d) = net.cast::<PyDiHypergraph>() {
+            return Ok(Self::Directed(d.try_borrow()?));
         }
+        Err(PyTypeError::new_err(format!(
+            "expected a Hypergraph or a DiHypergraph, not {}",
+            net.get_type().name()?
+        )))
     }
-    Ok(None)
-}
 
-#[pyclass(name = "NodeStat", module = "hypergraph_rs")]
-pub struct PyNodeStat {
-    hg: Py<PyHypergraph>,
-    ids: Vec<String>,
-    kind: NodeStatKind,
-}
-
-impl PyNodeStat {
-    pub fn degree(
-        py: Python<'_>,
-        hg: Py<PyHypergraph>,
-        ids: Vec<String>,
-        order: Option<usize>,
-        weight: Option<String>,
-    ) -> Self {
-        let _ = py;
-        Self {
-            hg,
-            ids,
-            kind: NodeStatKind::Degree { order, weight },
+    fn undirected(net: &Bound<'py, PyAny>) -> PyResult<PyRef<'py, PyHypergraph>> {
+        match Self::of(net)? {
+            Self::Undirected(h) => Ok(h),
+            Self::Directed(_) => Err(PyTypeError::new_err(
+                "this statistic is defined for a Hypergraph, not a DiHypergraph",
+            )),
         }
     }
 
-    /// The whole-attribute-dict stat, `H.nodes.attrs`.
-    pub fn attrs(py: Python<'_>, hg: Py<PyHypergraph>, ids: Vec<String>) -> Self {
-        let _ = py;
-        Self {
-            hg,
-            ids,
-            kind: NodeStatKind::Attr {
-                key: None,
-                missing: Value::Null,
-            },
+    fn ids(&self, kind: Kind) -> &PyIdMap {
+        match (self, kind) {
+            (Self::Undirected(h), Kind::Node) => &h.node_ids,
+            (Self::Undirected(h), Kind::Edge) => &h.edge_ids,
+            (Self::Directed(d), Kind::Node) => &d.node_ids,
+            (Self::Directed(d), Kind::Edge) => &d.edge_ids,
         }
     }
 
-    pub fn pos(py: Python<'_>, hg: Py<PyHypergraph>, ids: Vec<String>) -> Self {
-        let _ = py;
-        Self {
-            hg,
-            ids,
-            kind: NodeStatKind::Pos { error: None },
+    fn has(&self, kind: Kind, core: &str) -> bool {
+        match (self, kind) {
+            (Self::Undirected(h), Kind::Node) => h.inner.has_node(core),
+            (Self::Undirected(h), Kind::Edge) => h.inner.has_edge(core),
+            (Self::Directed(d), Kind::Node) => d.inner.has_node(core),
+            (Self::Directed(d), Kind::Edge) => d.inner.has_edge(core),
         }
     }
 
-    /// The values, or the `TypeError` a `pos` stat called with arguments raises when evaluated.
-    fn checked_values(&self, py: Python<'_>) -> PyResult<Vec<(String, Value)>> {
-        if let NodeStatKind::Pos { error: Some(msg) } = &self.kind {
-            return Err(PyTypeError::new_err(msg.clone()));
-        }
-        Ok(self.values(py))
-    }
-
-    pub fn precomputed(
-        py: Python<'_>,
-        hg: Py<PyHypergraph>,
-        ids: Vec<String>,
-        values: HashMap<String, f64>,
-    ) -> Self {
-        let _ = py;
-        Self {
-            hg,
-            ids,
-            kind: NodeStatKind::Precomputed(values),
-        }
-    }
-
-    pub fn two_node_clustering(py: Python<'_>, hg: Py<PyHypergraph>, ids: Vec<String>) -> Self {
-        let _ = py;
-        Self {
-            hg,
-            ids,
-            kind: NodeStatKind::TwoNodeClustering("union".to_string()),
-        }
-    }
-
-    pub fn local_simpliciality(
-        py: Python<'_>,
-        hg: Py<PyHypergraph>,
-        ids: Vec<String>,
-        func: fn(&hypergraph_rs::Hypergraph<Value, Value, Value>, usize, bool) -> f64,
-    ) -> Self {
-        let _ = py;
-        Self {
-            hg,
-            ids,
-            kind: NodeStatKind::LocalSimpliciality {
-                min_size: 2,
-                exclude_min_size: true,
-                func,
-            },
-        }
-    }
-
-    fn values(&self, py: Python<'_>) -> Vec<(String, Value)> {
-        let hg = self.hg.borrow(py);
-        match &self.kind {
-            NodeStatKind::Degree { order, weight } => self
-                .ids
-                .iter()
-                .map(|c| {
-                    let memberships = hg.inner.memberships(c).unwrap_or_default();
-                    let val = match (order, weight) {
-                        (None, None) => memberships.len() as f64,
-                        (None, Some(w)) => memberships
-                            .iter()
-                            .map(|e| {
-                                hg.inner
-                                    .edge_attrs(e)
-                                    .and_then(|a| a.get(w))
-                                    .and_then(|v| v.as_f64())
-                                    .unwrap_or(1.0)
-                            })
-                            .sum(),
-                        (Some(k), None) => memberships
-                            .iter()
-                            .filter(|e| hg.inner.edge_size(e).map(|s| s == k + 1).unwrap_or(false))
-                            .count() as f64,
-                        (Some(k), Some(w)) => memberships
-                            .iter()
-                            .filter(|e| hg.inner.edge_size(e).map(|s| s == k + 1).unwrap_or(false))
-                            .map(|e| {
-                                hg.inner
-                                    .edge_attrs(e)
-                                    .and_then(|a| a.get(w))
-                                    .and_then(|v| v.as_f64())
-                                    .unwrap_or(1.0)
-                            })
-                            .sum(),
-                    };
-                    let jv = if val.fract() == 0.0 {
-                        Value::from(val as i64)
-                    } else {
-                        Value::from(val)
-                    };
-                    (c.clone(), jv)
-                })
-                .collect(),
-            NodeStatKind::Attr { .. } | NodeStatKind::Pos { .. } => {
-                let (key, missing) = match &self.kind {
-                    NodeStatKind::Attr { key, missing } => (key.as_deref(), missing.clone()),
-                    _ => (Some("pos"), Value::Null),
-                };
-                self.ids
-                    .iter()
-                    .map(|c| {
-                        let v = match key {
-                            // The whole attr dict for this node (`H.nodes.attrs.asdict()`).
-                            None => hg
-                                .inner
-                                .node_attrs(c)
-                                .cloned()
-                                .unwrap_or(Value::Object(Default::default())),
-                            Some(key) => hg
-                                .inner
-                                .node_attrs(c)
-                                .and_then(|a| a.get(key))
-                                .cloned()
-                                .unwrap_or_else(|| missing.clone()),
-                        };
-                        (c.clone(), v)
-                    })
-                    .collect()
-            }
-            NodeStatKind::Precomputed(values) => self
-                .ids
-                .iter()
-                .map(|c| {
-                    let val = values.get(c).copied().unwrap_or(0.0);
-                    let jv = if val.is_finite() && val.fract() == 0.0 {
-                        Value::from(val as i64)
-                    } else {
-                        Value::from(val)
-                    };
-                    (c.clone(), jv)
-                })
-                .collect(),
-            NodeStatKind::TwoNodeClustering(kind) => {
-                let values = hypergraph_rs::algorithms::clustering::two_node_clustering_coefficient(
-                    &hg.inner, kind,
-                );
-                self.ids
-                    .iter()
-                    .map(|c| {
-                        let val = values.get(c).copied().unwrap_or(0.0);
-                        let jv = if val.is_finite() && val.fract() == 0.0 {
-                            Value::from(val as i64)
-                        } else {
-                            Value::from(val)
-                        };
-                        (c.clone(), jv)
-                    })
-                    .collect()
-            }
-            NodeStatKind::LocalSimpliciality {
-                min_size,
-                exclude_min_size,
-                func,
-            } => {
-                let values = crate::algorithms::local_simpliciality_stat_map(
-                    &hg,
-                    *min_size,
-                    *exclude_min_size,
-                    *func,
-                );
-                self.ids
-                    .iter()
-                    .map(|c| {
-                        let val = values.get(c).copied().unwrap_or(f64::NAN);
-                        (c.clone(), Value::from(val))
-                    })
-                    .collect()
-            }
-        }
-    }
-}
-
-#[pymethods]
-impl PyNodeStat {
-    /// Re-parametrize a `Stat`. XGI parity: `Stat.__call__` re-dispatches with new args
-    /// (`stats/__init__.py`). `order` is the first positional slot for BOTH callers:
-    /// `H.nodes.degree(order=2)` (keyword) and `H.nodes.attrs("color")` /
-    /// `H.nodes.attrs(-1)` (positional; the `Attr` branch reinterprets it as the attr key and
-    /// raises `ValueError` for a non-str/None value, matching `stats/nodestats.py:95-96`'s
-    /// `raise ValueError('"attr" must be str or None')`). `Precomputed` stats take no
-    /// parameters — calling one is a same-value no-op, mirroring XGI's parameterless nodestats.
-    #[pyo3(signature = (*args, **kwargs))]
-    fn __call__(
+    /// The ids of `bunch` of kind `kind`, with their core keys. See [`resolve`].
+    fn resolve<'b>(
         &self,
-        py: Python<'_>,
-        args: &Bound<'_, pyo3::types::PyTuple>,
-        kwargs: Option<&Bound<'_, PyDict>>,
-    ) -> PyResult<PyNodeStat> {
-        if let NodeStatKind::Pos { .. } = &self.kind {
-            return Ok(PyNodeStat {
-                hg: self.hg.clone_ref(py),
-                ids: self.ids.clone(),
-                kind: NodeStatKind::Pos {
-                    error: pos_call_error(args, kwargs)?,
-                },
-            });
+        kind: Kind,
+        bunch: &Bound<'b, PyAny>,
+    ) -> PyResult<Vec<(Bound<'b, PyAny>, String)>> {
+        resolve(self.ids(kind), |c| self.has(kind, c), bunch)
+    }
+
+    fn attrs(&self, kind: Kind, core: &str) -> Option<&Value> {
+        match (self, kind) {
+            (Self::Undirected(h), Kind::Node) => h.inner.node_attrs(core),
+            (Self::Undirected(h), Kind::Edge) => h.inner.edge_attrs(core),
+            (Self::Directed(d), Kind::Node) => d.inner.node_attrs(core),
+            (Self::Directed(d), Kind::Edge) => d.inner.edge_attrs(core),
         }
-        // XGI parity: `IDStat.__call__` makes a new stat from exactly the arguments given
-        // (`stats/__init__.py:74-75`); a parameter left out takes the stat function's default,
-        // not the value this stat was made with.
-        let kind = match &self.kind {
-            NodeStatKind::Degree { .. } => {
-                let [order, weight] = bind_stat_arguments(args, kwargs, ["order", "weight"])?;
-                NodeStatKind::Degree {
-                    order: present(&order).map(|v| v.extract()).transpose()?,
-                    weight: present(&weight).map(|v| v.extract()).transpose()?,
-                }
-            }
-            NodeStatKind::Attr { .. } => {
-                let [attr, missing] = bind_stat_arguments(args, kwargs, ["attr", "missing"])?;
-                let key = present(&attr)
-                    .map(|v| {
-                        v.extract::<String>()
-                            .map_err(|_| PyValueError::new_err("\"attr\" must be str or None"))
-                    })
-                    .transpose()?;
-                let missing = match present(&missing) {
-                    Some(v) => py_any_to_json(v)?,
-                    None => Value::Null,
-                };
-                NodeStatKind::Attr { key, missing }
-            }
-            NodeStatKind::Precomputed(_) | NodeStatKind::Pos { .. } => self.kind.clone(),
-            NodeStatKind::TwoNodeClustering(_) => {
-                let [kind] = bind_stat_arguments(args, kwargs, ["kind"])?;
-                let k: String = present(&kind)
-                    .map(|v| v.extract())
-                    .transpose()?
-                    .unwrap_or_else(|| "union".to_string());
-                if !matches!(k.as_str(), "union" | "min" | "max") {
-                    return Err(crate::errors::xgi_error(format!(
-                        "invalid kind of clustering: {k}"
-                    )));
-                }
-                NodeStatKind::TwoNodeClustering(k)
-            }
-            NodeStatKind::LocalSimpliciality { func, .. } => {
-                let [min_size, exclude_min_size] =
-                    bind_stat_arguments(args, kwargs, ["min_size", "exclude_min_size"])?;
-                NodeStatKind::LocalSimpliciality {
-                    min_size: present(&min_size)
-                        .map(|v| v.extract())
-                        .transpose()?
-                        .unwrap_or(2),
-                    exclude_min_size: present(&exclude_min_size)
-                        .map(|v| v.extract())
-                        .transpose()?
-                        .unwrap_or(true),
-                    func: *func,
-                }
-            }
-        };
-        Ok(PyNodeStat {
-            hg: self.hg.clone_ref(py),
-            ids: self.ids.clone(),
-            kind,
-        })
     }
 
-    /// `H.nodes.<stat>.asnumpy()` — dense `numpy.ndarray` of values, in id order.
-    fn asnumpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let vals: Vec<f64> = self
-            .checked_values(py)?
-            .into_iter()
-            .map(|(_, v)| v.as_f64().unwrap_or(f64::NAN))
-            .collect();
-        Ok(vals.into_pyarray(py).into_any())
-    }
-
-    fn asdict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        let hg = self.hg.borrow(py);
-        let d = PyDict::new(py);
-        for (core, v) in self.checked_values(py)? {
-            if let Some(obj) = hg.node_ids.get_obj(py, &core) {
-                d.set_item(obj, json_to_py(py, &v)?)?;
-            }
+    /// The edges a node belongs to: all of them, or (directed only) those it is a head of
+    /// (`"in"`) or a tail of (`"out"`). XGI's `net._node[n]` and `net._node[n]["in"|"out"]`.
+    fn memberships(&self, core: &str, part: Part) -> PyResult<Vec<String>> {
+        match (self, part) {
+            (Self::Undirected(h), Part::All) => Ok(h.inner.memberships(core).unwrap_or_default()),
+            (Self::Undirected(_), _) => Err(PyValueError::new_err(
+                "an undirected node has no in- or out-memberships",
+            )),
+            (Self::Directed(d), Part::All) => Ok(d.inner.memberships(core).unwrap_or_default()),
+            (Self::Directed(d), Part::In) => Ok(d.inner.dimemberships(core).unwrap_or_default().0),
+            (Self::Directed(d), Part::Out) => Ok(d.inner.dimemberships(core).unwrap_or_default().1),
         }
-        Ok(d.unbind())
     }
 
-    fn aslist(&self, py: Python<'_>) -> PyResult<Py<PyList>> {
-        let list = PyList::empty(py);
-        for (_, v) in self.checked_values(py)? {
-            list.append(json_to_py(py, &v)?)?;
+    /// The members of an edge: all of them, or (directed only) its tail (`"in"`) or head
+    /// (`"out"`). XGI's `net._edge[e]` and `net._edge[e]["in"|"out"]`.
+    fn members(&self, core: &str, part: Part) -> PyResult<Vec<String>> {
+        match (self, part) {
+            (Self::Undirected(h), Part::All) => Ok(h.inner.members(core).unwrap_or_default()),
+            (Self::Undirected(_), _) => Err(PyValueError::new_err(
+                "an undirected edge has no tail or head",
+            )),
+            (Self::Directed(d), Part::All) => Ok(d.inner.members(core).unwrap_or_default()),
+            (Self::Directed(d), Part::In) => Ok(d.inner.tail(core).unwrap_or_default()),
+            (Self::Directed(d), Part::Out) => Ok(d.inner.head(core).unwrap_or_default()),
         }
-        Ok(list.unbind())
     }
 
-    fn __getitem__(&self, py: Python<'_>, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let hg = self.hg.borrow(py);
-        let repr = key.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = hg
-            .node_ids
-            .get_key(key)?
-            .ok_or_else(|| id_not_found(&repr))?;
-        drop(hg);
-        let v = self
-            .checked_values(py)?
-            .into_iter()
-            .find(|(c, _)| c == &core)
-            .map(|(_, v)| v)
-            .unwrap_or(Value::Null);
-        Ok(json_to_py(py, &v)?.unbind())
+    /// The number of edges a node belongs to, whichever their direction.
+    fn degree(&self, core: &str) -> usize {
+        match self {
+            Self::Undirected(h) => h.inner.node_degree(core, None).unwrap_or(0),
+            Self::Directed(d) => d.inner.degree(core),
+        }
+    }
+
+    /// The number of nodes in an edge, whichever their role.
+    fn size(&self, core: &str) -> usize {
+        match self {
+            Self::Undirected(h) => h.inner.edge_size(core).unwrap_or(0),
+            Self::Directed(d) => d.inner.size(core),
+        }
     }
 }
 
-#[derive(Clone)]
-enum EdgeStatKind {
-    /// `degree`, if given, counts only member nodes whose own node degree equals it (XGI
-    /// parity: `stats/edgestats.py::order`/`size`) — mirrors `PyHypergraph::order`/`size`.
-    Order(Option<usize>),
-    Size(Option<usize>),
-    /// `key: None` is the whole attribute dict of each edge; `Some(key)` is that attribute, or
-    /// `missing` for an edge without it (XGI parity: `stats/edgestats.py::attrs`).
-    Attr {
-        key: Option<String>,
-        missing: Value,
-    },
+#[derive(Clone, Copy)]
+enum Kind {
+    Node,
+    Edge,
 }
 
-#[pyclass(name = "EdgeStat", module = "hypergraph_rs")]
-pub struct PyEdgeStat {
-    hg: Py<PyHypergraph>,
-    ids: Vec<String>,
-    kind: EdgeStatKind,
+impl Kind {
+    fn parse(kind: &str) -> PyResult<Self> {
+        match kind {
+            "node" => Ok(Self::Node),
+            "edge" => Ok(Self::Edge),
+            _ => Err(PyValueError::new_err(format!("unknown id kind {kind:?}"))),
+        }
+    }
 }
 
-impl PyEdgeStat {
-    pub fn order(py: Python<'_>, hg: Py<PyHypergraph>, ids: Vec<String>) -> Self {
-        let _ = py;
-        Self {
-            hg,
-            ids,
-            kind: EdgeStatKind::Order(None),
+#[derive(Clone, Copy)]
+enum Part {
+    All,
+    In,
+    Out,
+}
+
+impl Part {
+    fn parse(part: &str) -> PyResult<Self> {
+        match part {
+            "all" => Ok(Self::All),
+            "in" => Ok(Self::In),
+            "out" => Ok(Self::Out),
+            _ => Err(PyValueError::new_err(format!("unknown part {part:?}"))),
         }
     }
+}
 
-    pub fn size(py: Python<'_>, hg: Py<PyHypergraph>, ids: Vec<String>) -> Self {
-        let _ = py;
-        Self {
-            hg,
-            ids,
-            kind: EdgeStatKind::Size(None),
+/// The ids of `bunch` with their core keys, in `bunch`'s order. An id the network does not have
+/// (`has` is false for its key) raises `KeyError(id)`.
+fn resolve<'py>(
+    ids: &PyIdMap,
+    has: impl Fn(&str) -> bool,
+    bunch: &Bound<'py, PyAny>,
+) -> PyResult<Vec<(Bound<'py, PyAny>, String)>> {
+    let mut out = Vec::new();
+    for item in bunch.try_iter()? {
+        let item = item?;
+        match ids.get_key(&item)? {
+            Some(core) if has(&core) => out.push((item, core)),
+            _ => return Err(PyKeyError::new_err(item.unbind())),
         }
     }
+    Ok(out)
+}
 
-    /// The whole-attribute-dict stat, `H.edges.attrs`.
-    pub fn attrs(py: Python<'_>, hg: Py<PyHypergraph>, ids: Vec<String>) -> Self {
-        let _ = py;
-        Self {
-            hg,
-            ids,
-            kind: EdgeStatKind::Attr {
-                key: None,
-                missing: Value::Null,
+/// The right-hand side of XGI's `len(...) == target` tests (`order + 1`, or an edge stat's
+/// `degree`), compared the way Python compares an `int` with it.
+enum Target<'py> {
+    Int(i64),
+    Float(f64),
+    Object(Bound<'py, PyAny>),
+}
+
+impl<'py> Target<'py> {
+    fn new(obj: Bound<'py, PyAny>) -> Self {
+        // A Python float is not an index, so `extract::<i64>` takes only ints, bools and
+        // `__index__` types; a float compares exactly with every count below 2**53.
+        if let Ok(i) = obj.extract::<i64>() {
+            return Self::Int(i);
+        }
+        if obj.is_instance_of::<pyo3::types::PyFloat>() {
+            if let Ok(f) = obj.extract::<f64>() {
+                return Self::Float(f);
+            }
+        }
+        Self::Object(obj)
+    }
+
+    fn matches(&self, n: usize) -> PyResult<bool> {
+        match self {
+            Self::Int(i) => Ok(i64::try_from(n).is_ok_and(|n| n == *i)),
+            Self::Float(f) => Ok(n as f64 == *f),
+            Self::Object(o) => {
+                let py = o.py();
+                (n as u64)
+                    .into_pyobject(py)?
+                    .rich_compare(o, CompareOp::Eq)?
+                    .is_truthy()
+            }
+        }
+    }
+}
+
+/// `net._edge_attr[e].get(weight, 1)` for every edge, summed the way XGI's `sum(...)` does,
+/// except that a total with a `float` in it is correctly rounded (`math.fsum`) rather than
+/// accumulated in the order of a `set`: the same total whatever the order, and the closest
+/// `float` to the exact one. A total of `int`s (and `bool`s) is an exact `int`. A weight that is
+/// not a number raises the `TypeError` Python's `+` raises.
+fn weighted_total<'py>(
+    py: Python<'py>,
+    net: &Net<'_>,
+    edges: &[String],
+    weight: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let key: Option<String> = match weight.cast::<PyString>() {
+        Ok(s) => Some(s.to_str()?.to_owned()),
+        // Attribute names are str, so any other hashable key finds nothing and every edge
+        // weighs 1; an unhashable one raises from `dict.get`, as in XGI.
+        Err(_) => {
+            if !edges.is_empty() {
+                weight.hash()?;
+            }
+            None
+        }
+    };
+    let mut int_total: i128 = 0;
+    let mut has_float = false;
+    let mut values: Vec<Value> = Vec::with_capacity(edges.len());
+    for e in edges {
+        let v = key
+            .as_deref()
+            .and_then(|k| net.attrs(Kind::Edge, e).and_then(|a| a.get(k)))
+            .cloned()
+            .unwrap_or(Value::from(1));
+        match &v {
+            Value::Bool(b) => int_total += i128::from(*b),
+            Value::Number(n) if n.is_i64() => int_total += i128::from(n.as_i64().unwrap_or(0)),
+            Value::Number(n) if n.is_u64() => int_total += i128::from(n.as_u64().unwrap_or(0)),
+            Value::Number(_) => has_float = true,
+            _ => {
+                // Not a number: Python's own `sum` raises the TypeError XGI raises.
+                let list = PyList::empty(py);
+                for v in values.iter().chain(std::iter::once(&v)) {
+                    list.append(json_to_py(py, v)?)?;
+                }
+                return py.import("builtins")?.getattr("sum")?.call1((list,));
+            }
+        }
+        values.push(v);
+    }
+    if !has_float {
+        return Ok(int_total.into_pyobject(py)?.into_any());
+    }
+    let list = PyList::empty(py);
+    for v in &values {
+        list.append(json_to_py(py, v)?)?;
+    }
+    py.import("math")?.getattr("fsum")?.call1((list,))
+}
+
+/// `attrs(net, bunch, attr, missing)` for nodes or edges, after the stat function has checked
+/// that `attr` is a `str` or `None`. `None` gives each id's whole attribute dict; a key gives
+/// that attribute, or `missing` itself (the same object) for an id without it.
+#[pyfunction]
+#[pyo3(signature = (net, bunch, kind, attr, missing))]
+fn _stat_attrs<'py>(
+    py: Python<'py>,
+    net: &Bound<'py, PyAny>,
+    bunch: &Bound<'py, PyAny>,
+    kind: &str,
+    attr: Option<String>,
+    missing: Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let net = Net::of(net)?;
+    let kind = Kind::parse(kind)?;
+    let out = PyDict::new(py);
+    for (obj, core) in net.resolve(kind, bunch)? {
+        let attrs = net.attrs(kind, &core);
+        let value = match &attr {
+            // A node or edge added without attributes holds `null`: its attribute dict is empty.
+            None => match attrs {
+                Some(a) if !a.is_null() => json_to_py(py, a)?,
+                _ => PyDict::new(py).into_any(),
             },
-        }
-    }
-
-    fn values(&self, py: Python<'_>) -> Vec<(String, Value)> {
-        let hg = self.hg.borrow(py);
-        let member_count = |c: &str, degree: Option<usize>| -> usize {
-            match degree {
-                None => hg.inner.edge_size(c).unwrap_or(0),
-                Some(target) => hg
-                    .inner
-                    .members(c)
-                    .unwrap_or_default()
-                    .iter()
-                    .filter(|n| hg.inner.node_degree(n, None).unwrap_or(0) == target)
-                    .count(),
-            }
+            Some(key) => match attrs.and_then(|a| a.get(key)) {
+                Some(v) => json_to_py(py, v)?,
+                None => missing.clone(),
+            },
         };
-        match &self.kind {
-            EdgeStatKind::Size(degree) => self
-                .ids
-                .iter()
-                .map(|c| (c.clone(), Value::from(member_count(c, *degree) as i64)))
-                .collect(),
-            EdgeStatKind::Order(degree) => self
-                .ids
-                .iter()
-                .map(|c| (c.clone(), Value::from(member_count(c, *degree) as i64 - 1)))
-                .collect(),
-            EdgeStatKind::Attr { key, missing } => self
-                .ids
-                .iter()
-                .map(|c| {
-                    let attrs = hg.inner.edge_attrs(c);
-                    let v = match key {
-                        None => attrs.cloned().unwrap_or(Value::Object(Default::default())),
-                        Some(key) => attrs
-                            .and_then(|a| a.get(key))
-                            .cloned()
-                            .unwrap_or_else(|| missing.clone()),
-                    };
-                    (c.clone(), v)
-                })
-                .collect(),
-        }
+        out.set_item(obj, value)?;
     }
+    Ok(out)
 }
 
-#[pymethods]
-impl PyEdgeStat {
-    /// Re-parametrize an `EdgeStat`. XGI parity: `IDStat.__call__` makes a new stat from exactly
-    /// the arguments given (`stats/__init__.py:74-75`), so a parameter left out takes the stat
-    /// function's default: `order`/`size` take `(degree=None)`, `attrs` takes
-    /// `(attr=None, missing=None)` (`stats/edgestats.py`).
-    #[pyo3(signature = (*args, **kwargs))]
-    fn __call__(
-        &self,
-        py: Python<'_>,
-        args: &Bound<'_, pyo3::types::PyTuple>,
-        kwargs: Option<&Bound<'_, PyDict>>,
-    ) -> PyResult<PyEdgeStat> {
-        let kind = match &self.kind {
-            EdgeStatKind::Size(_) | EdgeStatKind::Order(_) => {
-                let [degree] = bind_stat_arguments(args, kwargs, ["degree"])?;
-                let degree: Option<usize> = present(&degree).map(|v| v.extract()).transpose()?;
-                if matches!(self.kind, EdgeStatKind::Size(_)) {
-                    EdgeStatKind::Size(degree)
-                } else {
-                    EdgeStatKind::Order(degree)
+/// A node degree: the number of edges each node of `bunch` belongs to (`part` picks in-, out-
+/// or all memberships), only those of size `size` when it is given (XGI's
+/// `len(edge) == order + 1`), each counting `1` or, with `weight`, its weight.
+#[pyfunction]
+#[pyo3(signature = (net, bunch, part, size, weight))]
+fn _stat_degree<'py>(
+    py: Python<'py>,
+    net: &Bound<'py, PyAny>,
+    bunch: &Bound<'py, PyAny>,
+    part: &str,
+    size: Option<Bound<'py, PyAny>>,
+    weight: Option<Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let net = Net::of(net)?;
+    let part = Part::parse(part)?;
+    let size = size.map(Target::new);
+    let out = PyDict::new(py);
+    for (obj, core) in net.resolve(Kind::Node, bunch)? {
+        let mut edges = net.memberships(&core, part)?;
+        if let Some(size) = &size {
+            let mut kept = Vec::with_capacity(edges.len());
+            for e in edges {
+                if size.matches(net.size(&e))? {
+                    kept.push(e);
                 }
             }
-            EdgeStatKind::Attr { .. } => {
-                let [attr, missing] = bind_stat_arguments(args, kwargs, ["attr", "missing"])?;
-                let key = present(&attr)
-                    .map(|v| {
-                        v.extract::<String>()
-                            .map_err(|_| PyValueError::new_err("\"attr\" must be str or None"))
-                    })
-                    .transpose()?;
-                let missing = match present(&missing) {
-                    Some(v) => py_any_to_json(v)?,
-                    None => Value::Null,
-                };
-                EdgeStatKind::Attr { key, missing }
+            edges = kept;
+        }
+        let value = match &weight {
+            None => edges.len().into_pyobject(py)?.into_any(),
+            Some(w) => weighted_total(py, &net, &edges, w)?,
+        };
+        out.set_item(obj, value)?;
+    }
+    Ok(out)
+}
+
+/// An edge size: the number of members of each edge of `bunch` (`part` picks the tail, the head
+/// or all of them), only those whose node degree equals `degree` when it is given, minus
+/// `offset` (`1` for an order). An `int`.
+#[pyfunction]
+#[pyo3(signature = (net, bunch, part, degree, offset))]
+fn _stat_size<'py>(
+    py: Python<'py>,
+    net: &Bound<'py, PyAny>,
+    bunch: &Bound<'py, PyAny>,
+    part: &str,
+    degree: Option<Bound<'py, PyAny>>,
+    offset: i64,
+) -> PyResult<Bound<'py, PyDict>> {
+    let net = Net::of(net)?;
+    let part = Part::parse(part)?;
+    let degree = degree.map(Target::new);
+    let out = PyDict::new(py);
+    for (obj, core) in net.resolve(Kind::Edge, bunch)? {
+        let members = net.members(&core, part)?;
+        let count = match &degree {
+            None => members.len(),
+            Some(target) => {
+                let mut c = 0;
+                for n in &members {
+                    if target.matches(net.degree(n))? {
+                        c += 1;
+                    }
+                }
+                c
             }
         };
-        Ok(PyEdgeStat {
-            hg: self.hg.clone_ref(py),
-            ids: self.ids.clone(),
-            kind,
-        })
+        let count = i64::try_from(count).unwrap_or(i64::MAX) - offset;
+        out.set_item(obj, count)?;
     }
+    Ok(out)
+}
 
-    fn asdict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        let hg = self.hg.borrow(py);
-        let d = PyDict::new(py);
-        for (core, v) in self.values(py) {
-            if let Some(obj) = hg.edge_ids.get_obj(py, &core) {
-                d.set_item(obj, json_to_py(py, &v)?)?;
+/// The nodes sharing an edge with `core`, without `core` itself (`H.nodes.neighbors(n)`).
+fn neighbors(h: &PyHypergraph, core: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for e in h.inner.memberships(core).unwrap_or_default() {
+        for m in h.inner.members(&e).unwrap_or_default() {
+            if m != core {
+                out.insert(m);
             }
         }
-        Ok(d.unbind())
     }
+    out
+}
 
-    fn aslist(&self, py: Python<'_>) -> PyResult<Py<PyList>> {
-        let list = PyList::empty(py);
-        for (_, v) in self.values(py) {
-            list.append(json_to_py(py, &v)?)?;
+/// `average_neighbor_degree`: the mean degree of each node's neighbors, a `float`; the `int`
+/// `0` for a node without neighbors, as XGI's `... if neighbors else 0` gives.
+#[pyfunction]
+fn _stat_average_neighbor_degree<'py>(
+    py: Python<'py>,
+    net: &Bound<'py, PyAny>,
+    bunch: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let h = Net::undirected(net)?;
+    let out = PyDict::new(py);
+    for (obj, core) in resolve(&h.node_ids, |c| h.inner.has_node(c), bunch)? {
+        let nbrs = neighbors(&h, &core);
+        if nbrs.is_empty() {
+            out.set_item(obj, 0)?;
+        } else {
+            let total: usize = nbrs
+                .iter()
+                .map(|n| h.inner.node_degree(n, None).unwrap_or(0))
+                .sum();
+            // Both operands are exact below 2**53, so the quotient is Python's `int / int`.
+            out.set_item(obj, total as f64 / nbrs.len() as f64)?;
         }
-        Ok(list.unbind())
     }
+    Ok(out)
+}
 
-    /// `H.edges.<stat>.asnumpy()` — dense `numpy.ndarray` of values, in id order.
-    fn asnumpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let vals: Vec<f64> = self
-            .values(py)
-            .into_iter()
-            .map(|(_, v)| v.as_f64().unwrap_or(f64::NAN))
-            .collect();
-        Ok(vals.into_pyarray(py).into_any())
+/// `local_simplicial_fraction`, `local_edit_simpliciality` and `local_face_edit_simpliciality`:
+/// the measure `which` of the subhypergraph induced by each node and its neighbors; NaN for a
+/// node without neighbors, as XGI's `np.nan`.
+#[pyfunction]
+#[pyo3(signature = (net, bunch, which, min_size, exclude_min_size))]
+fn _stat_local_simpliciality<'py>(
+    py: Python<'py>,
+    net: &Bound<'py, PyAny>,
+    bunch: &Bound<'py, PyAny>,
+    which: &str,
+    min_size: usize,
+    exclude_min_size: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    use hypergraph_rs::algorithms::simpliciality as s;
+    let measure: fn(&hypergraph_rs::Hypergraph<Value, Value, Value>, usize, bool) -> f64 =
+        match which {
+            "simplicial_fraction" => s::simplicial_fraction,
+            "edit_simpliciality" => s::edit_simpliciality,
+            "face_edit_simpliciality" => s::face_edit_simpliciality,
+            _ => return Err(PyValueError::new_err(format!("unknown measure {which:?}"))),
+        };
+    let h = Net::undirected(net)?;
+    let out = PyDict::new(py);
+    for (obj, core) in resolve(&h.node_ids, |c| h.inner.has_node(c), bunch)? {
+        let mut nbrs = neighbors(&h, &core);
+        let value = if nbrs.is_empty() {
+            f64::NAN
+        } else {
+            nbrs.insert(core);
+            // `subhypergraph` keeps the network's own node and edge order, whatever the order
+            // of `nodes`.
+            let nodes: Vec<String> = nbrs.into_iter().collect();
+            let sub = hypergraph_rs::subhypergraph(&h.inner, Some(&nodes), None, true);
+            measure(&sub, min_size, exclude_min_size)
+        };
+        out.set_item(obj, value)?;
     }
-
-    /// `H.edges.<stat>.max()` — XGI parity: `stats/__init__.py::Stat.max`.
-    fn max(&self, py: Python<'_>) -> Option<f64> {
-        self.values(py)
-            .into_iter()
-            .filter_map(|(_, v)| v.as_f64())
-            .fold(None, |acc, x| Some(acc.map_or(x, |a: f64| a.max(x))))
-    }
-
-    /// `H.edges.<stat>.min()` — XGI parity: `stats/__init__.py::Stat.min`.
-    fn min(&self, py: Python<'_>) -> Option<f64> {
-        self.values(py)
-            .into_iter()
-            .filter_map(|(_, v)| v.as_f64())
-            .fold(None, |acc, x| Some(acc.map_or(x, |a: f64| a.min(x))))
-    }
-
-    fn __getitem__(&self, py: Python<'_>, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let hg = self.hg.borrow(py);
-        let repr = key.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = hg
-            .edge_ids
-            .get_key(key)?
-            .ok_or_else(|| id_not_found(&repr))?;
-        drop(hg);
-        let v = self
-            .values(py)
-            .into_iter()
-            .find(|(c, _)| c == &core)
-            .map(|(_, v)| v)
-            .unwrap_or(Value::Null);
-        Ok(json_to_py(py, &v)?.unbind())
-    }
+    Ok(out)
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyNodeStat>()?;
-    m.add_class::<PyEdgeStat>()?;
+    m.add_function(wrap_pyfunction!(_stat_attrs, m)?)?;
+    m.add_function(wrap_pyfunction!(_stat_degree, m)?)?;
+    m.add_function(wrap_pyfunction!(_stat_size, m)?)?;
+    m.add_function(wrap_pyfunction!(_stat_average_neighbor_degree, m)?)?;
+    m.add_function(wrap_pyfunction!(_stat_local_simpliciality, m)?)?;
     Ok(())
 }

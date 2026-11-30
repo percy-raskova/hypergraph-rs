@@ -23,7 +23,7 @@ CLASSES: frozenset[str] = frozenset(
     }
 )
 
-OWNER_PATTERN = re.compile(r"^later:(online-loaders|stat-functions|doc-examples)$")
+OWNER_PATTERN = re.compile(r"^later:(online-loaders|doc-examples)$")
 """Who clears an exclusion entry: a later plan of its own. The raise to XGI 1.1 (the plan of 2026-11-21 in plans/)
-cleared every entry its tasks owned, so its task owners are no longer accepted. An entry with no owner is a standing
-gap, and its reason says why."""
+cleared every entry its tasks owned, so its task owners are no longer accepted, and the 2026-11-30 stats pass
+cleared `later:stat-functions` the same way. An entry with no owner is a standing gap, and its reason says why."""

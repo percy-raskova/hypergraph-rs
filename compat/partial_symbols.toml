@@ -38,22 +38,6 @@ trigger = "exact=False (the default) — any kind/num_samples/seed; the bare cal
 reason = "Random-sampling assortativity path awaits the Phase-4 rand_pcg pin (module doc, algorithms.rs). Only exact=True is ported. xgi's exact=False path returns a Python float when the sampled degree pairs have variance (measured: -0.647 on a varied-degree fixture) but returns the literal int 0, not a float, when corrcoef is NaN from zero variance — the uniform-triangle fixture this entry's own test uses hits exactly that path, with a 'RuntimeWarning: invalid value encountered in divide'. Verified against real xgi 0.10.2."
 
 [[partial_symbol]]
-symbol = "DiHypergraph"
-class = "binding-gap"
-exception = "NotImplementedError"
-site = "crates/hypergraph-rs-python/src/dihypergraph.rs:2190 (DiStat::__call__, via the in_degree getter at :1470-1484)"
-trigger = "Invoking the Stat as a function at all — D.nodes.in_degree(...) or even D.nodes.in_degree() with zero arguments. The bare property access D.nodes.in_degree (no call) does not raise."
-reason = "The in_degree getter constructs DiStat with both degree_source and edge_source None, so __call__'s fallback branch always raises. xgi re-dispatches and returns a filtered/re-parametrized Stat instead. Not covered by any ported test (untested per the T1 recon) and not in exclusions.toml."
-
-[[partial_symbol]]
-symbol = "DiHypergraph"
-class = "binding-gap"
-exception = "NotImplementedError"
-site = "crates/hypergraph-rs-python/src/dihypergraph.rs:2190 (DiStat::__call__, via the out_degree getter at :1488-1502)"
-trigger = "Invoking the Stat as a function at all, including zero-arg D.nodes.out_degree()."
-reason = "Identical root cause and fix to in_degree: the out_degree getter also constructs DiStat with both sources None. xgi returns a valid re-parametrized Stat; ours raises unconditionally on call."
-
-[[partial_symbol]]
 symbol = "draw"
 class = "env"
 exception = "ImportError"

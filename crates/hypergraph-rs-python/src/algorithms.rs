@@ -50,68 +50,25 @@ pub(crate) fn node_f64_dict<'py>(
     Ok(d.unbind())
 }
 
-/// Shared building block for the three `local_*_simpliciality`/`local_simplicial_fraction`
-/// nodestats (`stats/nodestats.py::local_edit_simpliciality` / `local_face_edit_simpliciality` /
-/// `local_simplicial_fraction`): for each node `n`, induce the subhypergraph over `n` plus its
-/// neighbors, then apply `scalar_fn` (one of the already-bound whole-hypergraph algorithms) to
-/// it — `f64::NAN` for isolated nodes (XGI parity: `np.nan`). No new core logic — pure
-/// binding-level composition of `subhypergraph` (Task 7) + the existing scalar algorithm.
-pub(crate) fn local_simpliciality_stat_map(
-    h: &PyHypergraph,
-    min_size: usize,
-    exclude_min_size: bool,
-    scalar_fn: fn(&hypergraph_rs::Hypergraph<Value, Value, Value>, usize, bool) -> f64,
-) -> indexmap::IndexMap<String, f64> {
-    let mut result = indexmap::IndexMap::new();
-    for nid in h.inner.node_ids() {
-        let mut neighbors: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for eid in h.inner.memberships(&nid).unwrap_or_default() {
-            for m in h.inner.members(&eid).unwrap_or_default() {
-                if m != nid {
-                    neighbors.insert(m);
-                }
+/// [`node_f64_dict`], except that a node for which `int_zero` holds maps to the `int` 0, as
+/// XGI's code gives it there (its value is 0 in any case).
+fn node_dict_int_zero_when(
+    py: Python<'_>,
+    map: indexmap::IndexMap<String, f64>,
+    ids: &PyIdMap,
+    int_zero: impl Fn(&str) -> bool,
+) -> PyResult<Py<PyDict>> {
+    let d = PyDict::new(py);
+    for (core, val) in map {
+        if let Some(o) = ids.get_obj(py, &core) {
+            if int_zero(&core) {
+                d.set_item(o, 0)?;
+            } else {
+                d.set_item(o, val)?;
             }
         }
-        if neighbors.is_empty() {
-            result.insert(nid, f64::NAN);
-            continue;
-        }
-        neighbors.insert(nid.clone());
-        let node_list: Vec<String> = neighbors.into_iter().collect();
-        let sub = hypergraph_rs::subhypergraph(&h.inner, Some(&node_list), None, true);
-        result.insert(nid, scalar_fn(&sub, min_size, exclude_min_size));
     }
-    result
-}
-
-/// `H.average_neighbor_degree()` / `H.nodes.average_neighbor_degree` — XGI parity:
-/// `stats/nodestats.py::average_neighbor_degree`. Not a core algorithm — synthesized here purely
-/// from already-exposed core primitives (`memberships`/`members`), matching the Task 11 pattern
-/// ("the binding synthesizes the observable surface over `Stat<T>`"). For each node, the mean
-/// plain (unweighted, all-orders) degree of its neighbors (nodes sharing >=1 edge), 0 if isolated.
-pub(crate) fn average_neighbor_degree_map(h: &PyHypergraph) -> indexmap::IndexMap<String, f64> {
-    let mut result = indexmap::IndexMap::new();
-    for nid in h.inner.node_ids() {
-        let mut neighbors: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for eid in h.inner.memberships(&nid).unwrap_or_default() {
-            for m in h.inner.members(&eid).unwrap_or_default() {
-                if m != nid {
-                    neighbors.insert(m);
-                }
-            }
-        }
-        let value = if neighbors.is_empty() {
-            0.0
-        } else {
-            let total: usize = neighbors
-                .iter()
-                .map(|nbr| h.inner.memberships(nbr).map(|v| v.len()).unwrap_or(0))
-                .sum();
-            total as f64 / neighbors.len() as f64
-        };
-        result.insert(nid, value);
-    }
-    result
+    Ok(d.unbind())
 }
 
 /// Translate a `Vec<String>` of core node ids to a `PySet` of original Python ids.
@@ -200,6 +157,11 @@ fn katz_centrality(
     H: PyRef<'_, PyHypergraph>,
     cutoff: usize,
 ) -> PyResult<Py<PyDict>> {
+    if H.inner.num_nodes() == 0 {
+        return Err(xgi_error(
+            "The Katz-centrality of an empty hypergraph is not defined.",
+        ));
+    }
     let m = hypergraph_rs::algorithms::centrality::katz_centrality(&H.inner, cutoff);
     node_f64_dict(py, m, &H.node_ids)
 }
@@ -209,7 +171,10 @@ fn katz_centrality(
 #[allow(non_snake_case)]
 fn clustering_coefficient(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyDict>> {
     let m = hypergraph_rs::algorithms::clustering::clustering_coefficient(&H.inner);
-    node_f64_dict(py, m, &H.node_ids)
+    // XGI gives the `int` 0 for every node of a network without edges (it has no adjacency
+    // matrix to index), and a `float` otherwise.
+    let no_edges = H.inner.num_edges() == 0;
+    node_dict_int_zero_when(py, m, &H.node_ids, |_| no_edges)
 }
 
 /// `xgi.local_clustering_coefficient(H)`.
@@ -220,7 +185,10 @@ fn local_clustering_coefficient(
     H: PyRef<'_, PyHypergraph>,
 ) -> PyResult<Py<PyDict>> {
     let m = hypergraph_rs::algorithms::clustering::local_clustering_coefficient(&H.inner);
-    node_f64_dict(py, m, &H.node_ids)
+    // XGI gives the `int` 0 for a node in at most one edge, and a `float` otherwise.
+    node_dict_int_zero_when(py, m, &H.node_ids, |n| {
+        H.inner.node_degree(n, None).unwrap_or(0) <= 1
+    })
 }
 
 /// `xgi.two_node_clustering_coefficient(H, kind="union")`.

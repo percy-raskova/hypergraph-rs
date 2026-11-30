@@ -562,3 +562,24 @@ fn an_explicit_edge_id_of_u64_max_does_not_overflow_the_counter() {
     dh.add_node_to_edge(&max, "a", DiRole::Tail).unwrap();
     assert_eq!(dh.next_edge_id(), u64::MAX);
 }
+
+#[test]
+fn test_attrs_mut_edits_in_place() {
+    let mut dh: DiHypergraph = DiHypergraph::new();
+    for (tail, head) in [("1", "2"), ("2", "3"), ("3", "1")] {
+        dh.add_edge(vec![tail.into()], vec![head.into()], None, v())
+            .unwrap();
+    }
+    *dh.edge_attrs_mut("1").unwrap() = serde_json::json!({"w": 2});
+    *dh.node_attrs_mut("2").unwrap() = serde_json::json!({"c": "red"});
+    assert_eq!(dh.edge_ids(), vec!["0", "1", "2"]);
+    assert_eq!(dh.node_ids(), vec!["1", "2", "3"]);
+    assert_eq!(dh.edge_attrs("1"), Some(&serde_json::json!({"w": 2})));
+    assert_eq!(dh.node_attrs("2"), Some(&serde_json::json!({"c": "red"})));
+    assert_eq!(
+        dh.dimembers("1"),
+        Some((vec!["2".into()], vec!["3".into()]))
+    );
+    assert!(dh.edge_attrs_mut("9").is_none());
+    assert!(dh.node_attrs_mut("9").is_none());
+}

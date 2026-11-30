@@ -46,8 +46,8 @@ TARGET: every non-excluded test passes. The ledger is append-only and any exclus
 
 ## Owners, and what a re-import files
 
-An entry may carry an `owner` (`tools/taxonomy.py` `OWNER_PATTERN`): `later:online-loaders`, `later:stat-functions`
-and `later:doc-examples` each name a later plan of its own. The test's strict expected failure carries the owner in
+An entry may carry an `owner` (`tools/taxonomy.py` `OWNER_PATTERN`): `later:online-loaders` and
+`later:doc-examples` each name a later plan of its own. The test's strict expected failure carries the owner in
 its reason as `[owner:<owner>]`. An entry with no owner is a standing gap, and its reason says why. The raise to
 XGI 1.1 (the plan of 2026-11-21 in `plans/`) gave the entries each of its tasks cleared an owner naming that task;
 it closed with none left, and those owners are now refused.
@@ -69,13 +69,14 @@ default. Entries: the file exclusions `readwrite/test_ahorn_data.py` and `readwr
 `utils/test_utilities.py` `test_successful_requests`, `test_connection_error`, `test_http_error`,
 `test_invalid_mode`.
 
-### User-defined statistics (`later:stat-functions`)
+### User-defined statistics (`later:stat-functions`, closed)
 
 `nodestat_func`, `edgestat_func`, `dinodestat_func`, `diedgestat_func`, `dispatch_stat`, `dispatch_many_stats`
-and the network objects' `__getattr__` proxy for them. Entries: the file exclusion
-`stats/test_core_stats_functions.py` (57 tests, 7 of them matplotlib plotting that stay out),
+and the network objects' `__getattr__` proxy for them. The 2026-11-30 stats pass ported XGI's stats package and
+cleared every entry this owner held: the file exclusion `stats/test_core_stats_functions.py` (one of its tests,
+`test_sc_filterby_wrong_stat`, stays excluded until SimplicialComplex views have stats),
 `core/test_views.py` `test_custom_stat_still_works`, and `test_getattr_only_proxies_stats` in
-`core/test_hypergraph.py` and `core/test_dihypergraph.py`.
+`core/test_hypergraph.py` and `core/test_dihypergraph.py`. The owner is no longer accepted.
 
 ### XGI's documentation examples as tests (`later:doc-examples`)
 

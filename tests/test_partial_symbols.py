@@ -107,32 +107,6 @@ def test_degree_assortativity_exact_false_still_raises() -> None:
         hrs.degree_assortativity(H, exact=False)
 
 
-def test_di_stat_in_degree_call_still_raises() -> None:
-    """A direct pin for entry B: when this stops raising, the entry must be
-    deleted. `match` narrows away unrelated NotImplementedErrors rather than
-    distinguishing this site from out_degree's — the two sites share the
-    identical message 'this Stat does not accept parameters'."""
-    import hypergraph_rs as hrs
-
-    D = hrs.DiHypergraph()
-    D.add_edges_from([({0, 1}, {2}), ({1, 2}, {4}), ({2, 3, 4}, {4, 5})])
-    with pytest.raises(_expected("in_degree"), match="does not accept parameters"):
-        D.nodes.in_degree()
-
-
-def test_di_stat_out_degree_call_still_raises() -> None:
-    """A direct pin for entry C: when this stops raising, the entry must be
-    deleted. `match` narrows away unrelated NotImplementedErrors rather than
-    distinguishing this site from in_degree's — the two sites share the
-    identical message 'this Stat does not accept parameters'."""
-    import hypergraph_rs as hrs
-
-    D = hrs.DiHypergraph()
-    D.add_edges_from([({0, 1}, {2}), ({1, 2}, {4}), ({2, 3, 4}, {4, 5})])
-    with pytest.raises(_expected("out_degree"), match="does not accept parameters"):
-        D.nodes.out_degree()
-
-
 def test_every_entry_carries_a_taxonomy_class() -> None:
     """The nine-class set is closed and shared with exclusions.toml; a register
     outside it cannot be joined against the others."""

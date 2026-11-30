@@ -3,7 +3,6 @@
 from tools.count_tests import file_exclusion_test_counts
 
 EXPECTED_INVISIBLE: dict[str, int] = {
-    "stats/test_core_stats_functions.py": 57,
     "drawing/test_draw.py": 18,
     "convert/test_higher_order_network.py": 11,
     "convert/test_line_graph.py": 4,
@@ -34,7 +33,7 @@ def test_whole_file_exclusions_hide_a_known_number_of_tests() -> None:
 def test_invisible_total_is_pinned() -> None:
     """The denominator contribution: the invisible tests of every whole-file exclusion, counted with
     the library's own AST counter over XGI 1.1."""
-    assert sum(EXPECTED_INVISIBLE.values()) == 144
+    assert sum(EXPECTED_INVISIBLE.values()) == 87
 
 
 def test_no_file_exclusion_is_silently_empty():

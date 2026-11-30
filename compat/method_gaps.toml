@@ -10,13 +10,7 @@
 #   name    = "get"               # the missing public name
 #   class   = "binding-gap"        # one of tools/taxonomy.py CLASSES
 #   reason  = "..."
-#   owner   = "later:stat-functions" # optional; the later plan that closes it
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "attrs"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
+#   owner   = "later:doc-examples" # optional; the later plan that closes it
 
 [[gap]]
 subject = "DiHypergraph.edges"
@@ -33,12 +27,6 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 [[gap]]
 subject = "DiHypergraph.edges"
 name = "get"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "ids"
 class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
@@ -63,12 +51,6 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 [[gap]]
 subject = "DiHypergraph.edges"
 name = "lookup"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "multi"
 class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
@@ -86,12 +68,6 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 
 [[gap]]
 subject = "DiHypergraph.nodes"
-name = "attrs"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
 name = "duplicate_groups"
 class = "divergence"
 reason = "XGI 1.1's inherited duplicate_groups on the directed views groups by the keys of each {in, out} dict, so every id lands in one group (an upstream defect); the library leaves the method out (compat/divergences.toml D40)."
@@ -105,12 +81,6 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 [[gap]]
 subject = "DiHypergraph.nodes"
 name = "get"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
-name = "ids"
 class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
@@ -135,12 +105,6 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 [[gap]]
 subject = "DiHypergraph.nodes"
 name = "lookup"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
-name = "multi"
 class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
@@ -188,12 +152,6 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 
 [[gap]]
 subject = "Hypergraph.edges"
-name = "multi"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.edges"
 name = "node_edge_centrality"
 class = "deferred-symbol"
 reason = "XGI's view reaches this statistic through its stat registry; the library does not bind it on the view."
@@ -203,146 +161,6 @@ subject = "Hypergraph.edges"
 name = "values"
 class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "argmax"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "argmin"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "args"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "argsort"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "ashist"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "aspandas"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "func"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "items"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "kwargs"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "mean"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "median"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "mode"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "moment"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "name"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "net"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "std"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "sum"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "unique"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "var"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.edges.order"
-name = "view"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist, asnumpy, max and min."
-owner = "later:stat-functions"
 
 [[gap]]
 subject = "Hypergraph.nodes"
@@ -370,19 +188,7 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 
 [[gap]]
 subject = "Hypergraph.nodes"
-name = "katz_centrality"
-class = "deferred-symbol"
-reason = "XGI's view reaches this statistic through its stat registry; the library does not bind it on the view."
-
-[[gap]]
-subject = "Hypergraph.nodes"
 name = "keys"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.nodes"
-name = "multi"
 class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
@@ -403,160 +209,6 @@ subject = "Hypergraph.nodes"
 name = "z_eigenvector_centrality"
 class = "deferred-symbol"
 reason = "XGI's view reaches this statistic through its stat registry; the library does not bind it on the view."
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "argmax"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "argmin"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "args"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "argsort"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "ashist"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "aspandas"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "func"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "items"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "kwargs"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "max"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "mean"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "median"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "min"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "mode"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "moment"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "name"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "net"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "std"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "sum"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "unique"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "var"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
-
-[[gap]]
-subject = "Hypergraph.nodes.degree"
-name = "view"
-class = "deferred-symbol"
-reason = "XGI's NodeStat/EdgeStat carries these reductions and the user-defined-statistics machinery (func, args, kwargs, name, view, net); the library's stat object offers asdict, aslist and asnumpy only."
-owner = "later:stat-functions"
 
 [[gap]]
 subject = "SimplicialComplex"

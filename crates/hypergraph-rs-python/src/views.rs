@@ -1,4 +1,4 @@
-//! `PyNodeView` / `PyEdgeView` proxy objects (Task 5) + minimal degree/size/order `Stat` getters.
+//! `PyNodeView` / `PyEdgeView` proxy objects (Task 5).
 //!
 //! XGI parity: `H.nodes` / `H.edges` are lazy, insertion-ordered, iterable/filterable views —
 //! never materialized lists (Task 4's stub getters). Wraps Phase 2's `NodeView`/`EdgeView` +
@@ -6,9 +6,9 @@
 //! parent `PyHypergraph` under the GIL per call (`#[pyclass]` cannot hold a Rust borrow, so views
 //! hold a `Py<PyHypergraph>` back-reference — standard PyO3 pattern).
 //!
-//! `.degree`/`.size`/`.order` getters delegate to `crate::stats::PyNodeStat`/`PyEdgeStat` (Task 11's
-//! general multi-stat `Stat` proxy — same pattern Task 4's `nodes`/`edges` stub getters were
-//! replaced by this task).
+//! The stats (`H.nodes.degree`, `H.edges.order`, `H.nodes.multi(...)`, a stat registered with
+//! `nodestat_func`) and `filterby` go through `hypergraph_rs.stats`, the Python port of XGI's
+//! stats package, whose stat functions call the kernels in `crate::stats`.
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -77,6 +77,199 @@ pub(crate) fn eval_mode(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Stats on views: the Python port of XGI's stats package (`hypergraph_rs.stats`) does the work
+// ---------------------------------------------------------------------------------------------
+
+/// `hypergraph_rs.stats.dispatch_stat(kind, net, view, name)`: the stat `name` of `view`, a
+/// `NodeStat`, `EdgeStat`, `DiNodeStat` or `DiEdgeStat` (`kind` is `"node"`, `"edge"`,
+/// `"dinode"` or `"diedge"`). An unknown name raises `AttributeError`.
+pub(crate) fn dispatch_stat<'py>(
+    view: &Bound<'py, PyAny>,
+    kind: &str,
+    net: &Py<PyAny>,
+    name: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = view.py();
+    py.import("hypergraph_rs.stats")?
+        .call_method1("dispatch_stat", (kind, net.clone_ref(py), view, name))
+}
+
+/// A view's `__getattr__`: any name that is not an attribute is looked up as a stat, which is
+/// how a stat registered with `nodestat_func` and its siblings is reached (XGI's
+/// `IDView.__getattr__`). Dunder names are not stats: `hasattr(view, "__array__")` and the
+/// other protocol probes get a plain `AttributeError`.
+pub(crate) fn stat_getattr<'py>(
+    view: &Bound<'py, PyAny>,
+    kind: &str,
+    net: &Py<PyAny>,
+    name: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    if name.starts_with("__") && name.ends_with("__") {
+        return Err(pyo3::exceptions::PyAttributeError::new_err(format!(
+            "'{}' object has no attribute '{name}'",
+            view.get_type().name()?
+        )));
+    }
+    dispatch_stat(view, kind, net, name)
+}
+
+/// A network's `__getattr__` (`Hypergraph`, `DiHypergraph`): `net.<stat>` is the stat of
+/// `net.nodes` or, failing that, of `net.edges`, as a function `f(node=None, *args, **kwargs)`;
+/// any other name is an `AttributeError` naming the network (`network`) and its stat classes.
+/// `symbol` is how the docstring of the function names the network (`H`, `DH`).
+pub(crate) fn network_getattr<'py>(
+    net: &Bound<'py, PyAny>,
+    name: &str,
+    network: &str,
+    node_stat: &str,
+    edge_stat: &str,
+    symbol: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    if name.starts_with("__") && name.ends_with("__") {
+        return Err(pyo3::exceptions::PyAttributeError::new_err(format!(
+            "'{network}' object has no attribute '{name}'"
+        )));
+    }
+    let py = net.py();
+    py.import("hypergraph_rs.stats")?.call_method1(
+        "_network_stat",
+        (net, name, network, node_stat, edge_stat, symbol),
+    )
+}
+
+/// `hypergraph_rs.stats.dispatch_many_stats(kind, net, view, stats)`: `view.multi(stats)`.
+pub(crate) fn dispatch_many_stats<'py>(
+    view: &Bound<'py, PyAny>,
+    kind: &str,
+    net: &Py<PyAny>,
+    stats: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = view.py();
+    py.import("hypergraph_rs.stats")?.call_method1(
+        "dispatch_many_stats",
+        (kind, net.clone_ref(py), view, stats),
+    )
+}
+
+/// The comparison of `IDView.filterby` and `filterby_attr`, checked once before any value is
+/// compared, as XGI's `if mode == "eq": ... else: raise ValueError(...)` chain is.
+enum StatMode<'py> {
+    Op(pyo3::basic::CompareOp),
+    Between,
+    Callable(Bound<'py, PyAny>),
+}
+
+impl<'py> StatMode<'py> {
+    fn parse(mode: Option<Bound<'py, PyAny>>) -> PyResult<Self> {
+        use pyo3::basic::CompareOp;
+        let Some(mode) = mode else {
+            return Ok(Self::Op(CompareOp::Eq));
+        };
+        if let Ok(s) = mode.cast::<PyString>() {
+            match s.to_str()? {
+                "eq" => return Ok(Self::Op(CompareOp::Eq)),
+                "neq" => return Ok(Self::Op(CompareOp::Ne)),
+                "lt" => return Ok(Self::Op(CompareOp::Lt)),
+                "gt" => return Ok(Self::Op(CompareOp::Gt)),
+                "leq" => return Ok(Self::Op(CompareOp::Le)),
+                "geq" => return Ok(Self::Op(CompareOp::Ge)),
+                "between" => return Ok(Self::Between),
+                _ => {}
+            }
+        } else if mode.is_callable() {
+            return Ok(Self::Callable(mode));
+        }
+        Err(PyValueError::new_err(format!(
+            "Unrecognized mode {}. mode must be one of 'eq', 'neq', 'lt', 'gt', 'leq', 'geq', \
+             or 'between'.",
+            mode.str()?
+        )))
+    }
+
+    /// `value <op> val`, `val[0] <= value <= val[1]`, or `mode(value, val)`.
+    fn keeps(&self, value: &Bound<'py, PyAny>, val: &Bound<'py, PyAny>) -> PyResult<bool> {
+        use pyo3::basic::CompareOp;
+        match self {
+            Self::Op(op) => value.rich_compare(val, *op)?.is_truthy(),
+            Self::Between => {
+                let lo = val.get_item(0)?;
+                if !lo.rich_compare(value, CompareOp::Le)?.is_truthy()? {
+                    return Ok(false);
+                }
+                let hi = val.get_item(1)?;
+                value.rich_compare(&hi, CompareOp::Le)?.is_truthy()
+            }
+            Self::Callable(f) => f.call1((value, val))?.is_truthy(),
+        }
+    }
+}
+
+/// XGI's `IDView.filterby(stat, val, mode)` over `ids`, the (core id, Python id) pairs of
+/// `view` in its order: `stat` is a stat object or the name of one (`AttributeError` if there
+/// is no such stat), evaluated once with `asdict()`; the ids kept are those whose value passes
+/// `mode`. With `skip_none`, an id whose value is `None` is never kept (`filterby_attr`).
+pub(crate) fn filter_by_stat<'py>(
+    view: &Bound<'py, PyAny>,
+    ids: Vec<(String, Bound<'py, PyAny>)>,
+    stat: &Bound<'py, PyAny>,
+    val: &Bound<'py, PyAny>,
+    mode: Option<Bound<'py, PyAny>>,
+    skip_none: bool,
+) -> PyResult<Vec<String>> {
+    let py = view.py();
+    let idstat = py.import("hypergraph_rs.stats")?.getattr("IDStat")?;
+    let stat = if stat.is_instance(&idstat)? {
+        stat.clone()
+    } else {
+        match py
+            .import("builtins")?
+            .getattr("getattr")?
+            .call1((view, stat))
+        {
+            Ok(s) => s,
+            Err(e) if e.is_instance_of::<pyo3::exceptions::PyAttributeError>(py) => {
+                let err = pyo3::exceptions::PyAttributeError::new_err(format!(
+                    "Statistic with name \"{}\" not found",
+                    stat.str()?
+                ));
+                err.set_cause(py, Some(e));
+                return Err(err);
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    let values = stat.call_method0("asdict")?;
+    let mode = StatMode::parse(mode)?;
+    let mut kept = Vec::new();
+    for (core, obj) in ids {
+        let value = values.get_item(&obj)?;
+        if skip_none && value.is_none() {
+            continue;
+        }
+        if mode.keeps(&value, val)? {
+            kept.push(core);
+        }
+    }
+    Ok(kept)
+}
+
+/// XGI's `IDView.filterby_attr(attr, val, mode, missing)`: `filterby` over the stat
+/// `view.attrs(attr, missing)`, leaving out every id whose value is `None`.
+pub(crate) fn filter_by_attr<'py>(
+    view: &Bound<'py, PyAny>,
+    ids: Vec<(String, Bound<'py, PyAny>)>,
+    attr: &Bound<'py, PyAny>,
+    val: &Bound<'py, PyAny>,
+    mode: Option<Bound<'py, PyAny>>,
+    missing: Option<Bound<'py, PyAny>>,
+) -> PyResult<Vec<String>> {
+    let py = view.py();
+    let missing = missing.unwrap_or_else(|| py.None().into_bound(py));
+    let stat = view.getattr("attrs")?.call1((attr, missing))?;
+    filter_by_stat(view, ids, &stat, val, mode, true)
+}
+
+// ---------------------------------------------------------------------------------------------
 // NodeView
 // ---------------------------------------------------------------------------------------------
 
@@ -115,6 +308,23 @@ impl PyNodeView {
             ids: Some(ids),
         }
     }
+
+    /// The node stat `name` of this view.
+    fn stat<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().hg.clone_ref(slf.py()).into_any();
+        dispatch_stat(slf.as_any(), "node", &net, name)
+    }
+
+    /// The (core id, Python id) pairs of this view, in its order.
+    fn id_pairs<'py>(slf: &Bound<'py, Self>) -> Vec<(String, Bound<'py, PyAny>)> {
+        let py = slf.py();
+        let this = slf.borrow();
+        let hg = this.hg.borrow(py);
+        this.effective_ids(&hg)
+            .into_iter()
+            .filter_map(|c| hg.node_ids.get_obj(py, &c).map(|o| (c, o)))
+            .collect()
+    }
 }
 
 #[pymethods]
@@ -138,7 +348,10 @@ impl PyNodeView {
     fn __contains__(&self, py: Python<'_>, n: &Bound<'_, PyAny>) -> bool {
         let hg = self.hg.borrow(py);
         match hg.node_ids.get_key(n) {
-            Ok(Some(core)) => self.effective_ids(&hg).iter().any(|i| i == &core),
+            Ok(Some(core)) => match &self.ids {
+                None => hg.inner.has_node(&core),
+                Some(ids) => ids.contains(&core),
+            },
             _ => false,
         }
     }
@@ -388,152 +601,84 @@ impl PyNodeView {
         Ok(self.sub(py, ids))
     }
 
-    #[getter]
-    fn degree(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        drop(hg);
-        crate::stats::PyNodeStat::degree(py, self.hg.clone_ref(py), ids, None, None)
+    /// `H.nodes.multi(names)`: several stats side by side, a `MultiNodeStat` (XGI's
+    /// `IDView.multi`). Each entry is a stat name or a `NodeStat`.
+    fn multi<'py>(
+        slf: &Bound<'py, Self>,
+        names: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().hg.clone_ref(slf.py()).into_any();
+        dispatch_many_stats(slf.as_any(), "node", &net, names)
     }
 
-    /// `H.nodes.attrs` — the general node attribute `Stat` proxy (`""` key = whole attr dict).
-    /// Dispatched exactly like `degree`: attribute access alone yields the full-attrs `Stat`;
-    /// `H.nodes.attrs("color")` / `H.nodes.attrs(attr="color")` re-parametrizes it via
-    /// `Stat.__call__` (XGI parity: `attrs` is a `nodestat_func` like any other).
-    #[getter]
-    fn attrs(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        drop(hg);
-        crate::stats::PyNodeStat::attrs(py, self.hg.clone_ref(py), ids)
+    /// A stat registered with `nodestat_func`, looked up by name (XGI's `IDView.__getattr__`).
+    fn __getattr__<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().hg.clone_ref(slf.py()).into_any();
+        stat_getattr(slf.as_any(), "node", &net, name)
     }
 
-    /// `H.nodes.pos` — the node attribute `"pos"` as a `Stat` (`None` for a node without one).
-    /// XGI parity: `stats/nodestats.py::pos`.
+    /// `H.nodes.attrs`: each node's attribute dict; `H.nodes.attrs("color", missing=0)` one
+    /// attribute. The node stats below are `hypergraph_rs.stats.nodestats`, as XGI's
+    /// `NodeView` exposes `xgi.stats.nodestats`.
     #[getter]
-    fn pos(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        drop(hg);
-        crate::stats::PyNodeStat::pos(py, self.hg.clone_ref(py), ids)
+    fn attrs<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "attrs")
     }
 
-    /// `H.nodes.average_neighbor_degree` (bare/called) — XGI parity:
-    /// `stats/nodestats.py::average_neighbor_degree`.
     #[getter]
-    fn average_neighbor_degree(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        let values: std::collections::HashMap<String, f64> =
-            crate::algorithms::average_neighbor_degree_map(&hg)
-                .into_iter()
-                .collect();
-        drop(hg);
-        crate::stats::PyNodeStat::precomputed(py, self.hg.clone_ref(py), ids, values)
+    fn degree<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "degree")
     }
 
-    /// `H.nodes.local_edit_simpliciality` (bare/called, `min_size`/`exclude_min_size`
-    /// re-parametrizable) — XGI parity: `stats/nodestats.py::local_edit_simpliciality`.
     #[getter]
-    fn local_edit_simpliciality(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        drop(hg);
-        crate::stats::PyNodeStat::local_simpliciality(
-            py,
-            self.hg.clone_ref(py),
-            ids,
-            hypergraph_rs::algorithms::simpliciality::edit_simpliciality,
-        )
+    fn average_neighbor_degree<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "average_neighbor_degree")
     }
 
-    /// `H.nodes.local_face_edit_simpliciality` (bare/called) — XGI parity:
-    /// `stats/nodestats.py::local_face_edit_simpliciality`.
     #[getter]
-    fn local_face_edit_simpliciality(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        drop(hg);
-        crate::stats::PyNodeStat::local_simpliciality(
-            py,
-            self.hg.clone_ref(py),
-            ids,
-            hypergraph_rs::algorithms::simpliciality::face_edit_simpliciality,
-        )
+    fn clustering_coefficient<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "clustering_coefficient")
     }
 
-    /// `H.nodes.local_simplicial_fraction` (bare/called) — XGI parity:
-    /// `stats/nodestats.py::local_simplicial_fraction`.
     #[getter]
-    fn local_simplicial_fraction(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        drop(hg);
-        crate::stats::PyNodeStat::local_simpliciality(
-            py,
-            self.hg.clone_ref(py),
-            ids,
-            hypergraph_rs::algorithms::simpliciality::simplicial_fraction,
-        )
+    fn local_clustering_coefficient<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "local_clustering_coefficient")
     }
 
-    /// `H.nodes.clustering_coefficient` (bare) / `H.nodes.clustering_coefficient()` (called) —
-    /// XGI parity: `algorithms/clustering.py:clustering_coefficient`, wired via the
-    /// `nodestat_func` registry (attribute access alone yields the realized `Stat`; a further
-    /// call just re-dispatches to an equivalent `Stat`, see `PyNodeStat::__call__`'s
-    /// `Precomputed` branch).
     #[getter]
-    fn clustering_coefficient(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        let values: std::collections::HashMap<String, f64> =
-            hypergraph_rs::algorithms::clustering::clustering_coefficient(&hg.inner)
-                .into_iter()
-                .collect();
-        drop(hg);
-        crate::stats::PyNodeStat::precomputed(py, self.hg.clone_ref(py), ids, values)
+    fn two_node_clustering_coefficient<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "two_node_clustering_coefficient")
     }
 
-    /// `H.nodes.local_clustering_coefficient` (bare/called) — XGI parity:
-    /// `clustering.py:local_clustering_coefficient`.
     #[getter]
-    fn local_clustering_coefficient(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        let values: std::collections::HashMap<String, f64> =
-            hypergraph_rs::algorithms::clustering::local_clustering_coefficient(&hg.inner)
-                .into_iter()
-                .collect();
-        drop(hg);
-        crate::stats::PyNodeStat::precomputed(py, self.hg.clone_ref(py), ids, values)
+    fn clique_eigenvector_centrality<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "clique_eigenvector_centrality")
     }
 
-    /// `H.nodes.two_node_clustering_coefficient` (bare, `kind="union"`) /
-    /// `H.nodes.two_node_clustering_coefficient(kind=...)` (called) — XGI parity:
-    /// `clustering.py:two_node_clustering_coefficient`. Re-parametrizable via
-    /// `PyNodeStat::__call__`'s `TwoNodeClustering` branch.
     #[getter]
-    fn two_node_clustering_coefficient(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        drop(hg);
-        crate::stats::PyNodeStat::two_node_clustering(py, self.hg.clone_ref(py), ids)
+    fn katz_centrality<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "katz_centrality")
     }
 
-    /// `H.nodes.clique_eigenvector_centrality` — XGI parity: `centrality.py:clique_eigenvector_centrality`
-    /// (accessed as a bare property, e.g. `H.nodes.clique_eigenvector_centrality.asnumpy()`).
     #[getter]
-    fn clique_eigenvector_centrality(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        let values: std::collections::HashMap<String, f64> =
-            hypergraph_rs::algorithms::centrality::clique_eigenvector_centrality(
-                &hg.inner, 1e-6, 1000,
-            )
-            .into_iter()
-            .collect();
-        drop(hg);
-        crate::stats::PyNodeStat::precomputed(py, self.hg.clone_ref(py), ids, values)
+    fn local_simplicial_fraction<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "local_simplicial_fraction")
+    }
+
+    #[getter]
+    fn local_edit_simpliciality<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "local_edit_simpliciality")
+    }
+
+    #[getter]
+    fn local_face_edit_simpliciality<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "local_face_edit_simpliciality")
+    }
+
+    /// `H.nodes.pos`: the node attribute `"pos"`, `None` for a node without one.
+    #[getter]
+    fn pos<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "pos")
     }
 
     /// Sub-view of degree-0 nodes. XGI parity: `H.nodes.isolates()`.
@@ -589,86 +734,38 @@ impl PyNodeView {
         self.sub(py, ids)
     }
 
-    /// `H.nodes.filterby(stat, val, mode="eq")` (views.py:181-288). `"degree"` is fast-pathed
-    /// via the core; any other stat name falls back to a plain node-attr lookup. `mode` accepts
-    /// a string or `mode(value, val) -> bool` callable.
+    /// `H.nodes.filterby(stat, val, mode="eq")`: the nodes whose value of `stat` (a `NodeStat` or
+    /// the name of one) passes `mode` (`"eq"`, `"neq"`, `"lt"`, `"gt"`, `"leq"`, `"geq"`,
+    /// `"between"`, or a callable `mode(value, val)`). XGI's `IDView.filterby`.
     #[pyo3(signature = (stat, val, mode=None), text_signature = "($self, stat, val, mode='eq')")]
-    fn filterby(
-        &self,
-        py: Python<'_>,
-        stat: &str,
-        val: Bound<'_, PyAny>,
-        mode: Option<Bound<'_, PyAny>>,
+    fn filterby<'py>(
+        slf: &Bound<'py, Self>,
+        stat: &Bound<'py, PyAny>,
+        val: &Bound<'py, PyAny>,
+        mode: Option<Bound<'py, PyAny>>,
     ) -> PyResult<PyNodeView> {
-        let mode_obj = mode.unwrap_or_else(|| PyString::new(py, "eq").into_any());
-        if stat == "degree" {
-            if let Ok(s) = mode_obj.cast::<PyString>() {
-                if let Ok(m) = parse_mode(&s.to_string_lossy()) {
-                    let target: usize = val.extract()?;
-                    let hg = self.hg.borrow(py);
-                    let full = hg.inner.nodes();
-                    let filtered_ids: Vec<String> = full.filterby_degree(target, m).ids().to_vec();
-                    let ids: Vec<String> = filtered_ids
-                        .into_iter()
-                        .filter(|i| self.effective_ids(&hg).contains(i))
-                        .collect();
-                    drop(hg);
-                    return Ok(self.sub(py, ids));
-                }
-            }
-        }
-        let hg = self.hg.borrow(py);
-        let mut ids = Vec::new();
-        for nid in self.effective_ids(&hg) {
-            let pv: Bound<'_, PyAny> = if stat == "degree" {
-                (hg.inner.node_degree(&nid, None).unwrap_or(0) as i64)
-                    .into_pyobject(py)?
-                    .into_any()
-            } else {
-                match hg.inner.node_attrs(&nid).and_then(|a| a.get(stat)).cloned() {
-                    Some(v) => json_to_py(py, &v)?,
-                    None => continue,
-                }
-            };
-            if eval_mode(&mode_obj, &pv, &val)? {
-                ids.push(nid);
-            }
-        }
-        drop(hg);
-        Ok(self.sub(py, ids))
+        let ids = Self::id_pairs(slf);
+        let kept = filter_by_stat(slf.as_any(), ids, stat, val, mode, false)?;
+        Ok(slf.borrow().sub(slf.py(), kept))
     }
 
-    /// `H.nodes.filterby_attr(attr, val, mode="eq", missing=None)` (views.py:289-364).
+    /// `H.nodes.filterby_attr(attr, val, mode="eq", missing=None)`: `filterby` over
+    /// `attrs(attr, missing)`, leaving out the nodes whose value is `None`. XGI's
+    /// `IDView.filterby_attr`.
     #[pyo3(
         signature = (attr, val, mode=None, missing=None),
         text_signature = "($self, attr, val, mode='eq', missing=None)"
     )]
-    fn filterby_attr(
-        &self,
-        py: Python<'_>,
-        attr: &str,
-        val: Bound<'_, PyAny>,
-        mode: Option<Bound<'_, PyAny>>,
-        missing: Option<Bound<'_, PyAny>>,
+    fn filterby_attr<'py>(
+        slf: &Bound<'py, Self>,
+        attr: &Bound<'py, PyAny>,
+        val: &Bound<'py, PyAny>,
+        mode: Option<Bound<'py, PyAny>>,
+        missing: Option<Bound<'py, PyAny>>,
     ) -> PyResult<PyNodeView> {
-        let mode_obj = mode.unwrap_or_else(|| PyString::new(py, "eq").into_any());
-        let hg = self.hg.borrow(py);
-        let mut ids = Vec::new();
-        for nid in self.effective_ids(&hg) {
-            let v = hg.inner.node_attrs(&nid).and_then(|a| a.get(attr)).cloned();
-            let pv = match v {
-                Some(v) => json_to_py(py, &v)?,
-                None => match &missing {
-                    Some(m) => m.clone(),
-                    None => continue,
-                },
-            };
-            if eval_mode(&mode_obj, &pv, &val)? {
-                ids.push(nid);
-            }
-        }
-        drop(hg);
-        Ok(self.sub(py, ids))
+        let ids = Self::id_pairs(slf);
+        let kept = filter_by_attr(slf.as_any(), ids, attr, val, mode, missing)?;
+        Ok(slf.borrow().sub(slf.py(), kept))
     }
 }
 
@@ -704,6 +801,23 @@ impl PyEdgeView {
             hg: self.hg.clone_ref(py),
             ids: Some(ids),
         }
+    }
+
+    /// The edge stat `name` of this view.
+    fn stat<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().hg.clone_ref(slf.py()).into_any();
+        dispatch_stat(slf.as_any(), "edge", &net, name)
+    }
+
+    /// The (core id, Python id) pairs of this view, in its order.
+    fn id_pairs<'py>(slf: &Bound<'py, Self>) -> Vec<(String, Bound<'py, PyAny>)> {
+        let py = slf.py();
+        let this = slf.borrow();
+        let hg = this.hg.borrow(py);
+        this.effective_ids(&hg)
+            .into_iter()
+            .filter_map(|c| hg.edge_ids.get_obj(py, &c).map(|o| (c, o)))
+            .collect()
     }
 
     /// Intersect a core-view filter result (computed over ALL edges) with this view's current
@@ -758,7 +872,10 @@ impl PyEdgeView {
     fn __contains__(&self, py: Python<'_>, e: &Bound<'_, PyAny>) -> bool {
         let hg = self.hg.borrow(py);
         match hg.edge_ids.get_key(e) {
-            Ok(Some(core)) => self.effective_ids(&hg).iter().any(|i| i == &core),
+            Ok(Some(core)) => match &self.ids {
+                None => hg.inner.has_edge(&core),
+                Some(ids) => ids.contains(&core),
+            },
             _ => false,
         }
     }
@@ -1013,31 +1130,37 @@ impl PyEdgeView {
         }
     }
 
+    /// `H.edges.multi(names)`: several stats side by side, a `MultiEdgeStat` (XGI's
+    /// `IDView.multi`). Each entry is a stat name or an `EdgeStat`.
+    fn multi<'py>(
+        slf: &Bound<'py, Self>,
+        names: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().hg.clone_ref(slf.py()).into_any();
+        dispatch_many_stats(slf.as_any(), "edge", &net, names)
+    }
+
+    /// A stat registered with `edgestat_func`, looked up by name (XGI's `IDView.__getattr__`).
+    fn __getattr__<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().hg.clone_ref(slf.py()).into_any();
+        stat_getattr(slf.as_any(), "edge", &net, name)
+    }
+
+    /// `H.edges.attrs`: each edge's attribute dict; `H.edges.attrs("color", missing=0)` one
+    /// attribute. The edge stats are `hypergraph_rs.stats.edgestats`.
     #[getter]
-    fn size(&self, py: Python<'_>) -> crate::stats::PyEdgeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        drop(hg);
-        crate::stats::PyEdgeStat::size(py, self.hg.clone_ref(py), ids)
+    fn attrs<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "attrs")
     }
 
     #[getter]
-    fn order(&self, py: Python<'_>) -> crate::stats::PyEdgeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        drop(hg);
-        crate::stats::PyEdgeStat::order(py, self.hg.clone_ref(py), ids)
+    fn order<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "order")
     }
 
-    /// `H.edges.attrs` — the general edge attribute `Stat`: each edge's whole attribute dict.
-    /// `H.edges.attrs("color", missing=0)` re-parametrizes it through `EdgeStat.__call__`
-    /// (XGI parity: `attrs` is an `edgestat_func` like `order` and `size`).
     #[getter]
-    fn attrs(&self, py: Python<'_>) -> crate::stats::PyEdgeStat {
-        let hg = self.hg.borrow(py);
-        let ids = self.effective_ids(&hg);
-        drop(hg);
-        crate::stats::PyEdgeStat::attrs(py, self.hg.clone_ref(py), ids)
+    fn size<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "size")
     }
 
     /// Sub-view of size-1 edges. XGI parity: `H.edges.singletons()`.
@@ -1078,86 +1201,36 @@ impl PyEdgeView {
         Ok(self.sub(py, ids))
     }
 
-    /// `H.edges.filterby(stat, val, mode="eq")` — `"size"`/`"order"` use the fast core path when
-    /// `mode` is a plain string; any other stat name (or a callable `mode`) falls back to a
-    /// generic edge-attr/size/order lookup.
+    /// `H.edges.filterby(stat, val, mode="eq")`: the edges whose value of `stat` (an `EdgeStat`
+    /// or the name of one) passes `mode`. XGI's `IDView.filterby`; see `NodeView.filterby`.
     #[pyo3(signature = (stat, val, mode=None), text_signature = "($self, stat, val, mode='eq')")]
-    fn filterby(
-        &self,
-        py: Python<'_>,
-        stat: &str,
-        val: Bound<'_, PyAny>,
-        mode: Option<Bound<'_, PyAny>>,
+    fn filterby<'py>(
+        slf: &Bound<'py, Self>,
+        stat: &Bound<'py, PyAny>,
+        val: &Bound<'py, PyAny>,
+        mode: Option<Bound<'py, PyAny>>,
     ) -> PyResult<PyEdgeView> {
-        let mode_obj = mode.unwrap_or_else(|| PyString::new(py, "eq").into_any());
-        if let Ok(s) = mode_obj.cast::<PyString>() {
-            let mode_str = s.to_string_lossy().to_string();
-            if stat == "size" {
-                return self.filterby_size(py, val.extract()?, mode_str);
-            }
-            if stat == "order" {
-                return self.filterby_order(py, val.extract()?, mode_str);
-            }
-        }
-        let hg = self.hg.borrow(py);
-        let mut ids = Vec::new();
-        for eid in self.effective_ids(&hg) {
-            let pv: Bound<'_, PyAny> = match stat {
-                "size" => (hg.inner.edge_size(&eid).unwrap_or(0) as i64)
-                    .into_pyobject(py)?
-                    .into_any(),
-                "order" => ((hg.inner.edge_size(&eid).unwrap_or(0) as i64) - 1)
-                    .into_pyobject(py)?
-                    .into_any(),
-                other => match hg
-                    .inner
-                    .edge_attrs(&eid)
-                    .and_then(|a| a.get(other))
-                    .cloned()
-                {
-                    Some(v) => json_to_py(py, &v)?,
-                    None => continue,
-                },
-            };
-            if eval_mode(&mode_obj, &pv, &val)? {
-                ids.push(eid);
-            }
-        }
-        drop(hg);
-        Ok(self.sub(py, ids))
+        let ids = Self::id_pairs(slf);
+        let kept = filter_by_stat(slf.as_any(), ids, stat, val, mode, false)?;
+        Ok(slf.borrow().sub(slf.py(), kept))
     }
 
-    /// `H.edges.filterby_attr(attr, val, mode="eq", missing=None)`.
+    /// `H.edges.filterby_attr(attr, val, mode="eq", missing=None)`. XGI's
+    /// `IDView.filterby_attr`; see `NodeView.filterby_attr`.
     #[pyo3(
         signature = (attr, val, mode=None, missing=None),
         text_signature = "($self, attr, val, mode='eq', missing=None)"
     )]
-    fn filterby_attr(
-        &self,
-        py: Python<'_>,
-        attr: &str,
-        val: Bound<'_, PyAny>,
-        mode: Option<Bound<'_, PyAny>>,
-        missing: Option<Bound<'_, PyAny>>,
+    fn filterby_attr<'py>(
+        slf: &Bound<'py, Self>,
+        attr: &Bound<'py, PyAny>,
+        val: &Bound<'py, PyAny>,
+        mode: Option<Bound<'py, PyAny>>,
+        missing: Option<Bound<'py, PyAny>>,
     ) -> PyResult<PyEdgeView> {
-        let mode_obj = mode.unwrap_or_else(|| PyString::new(py, "eq").into_any());
-        let hg = self.hg.borrow(py);
-        let mut ids = Vec::new();
-        for eid in self.effective_ids(&hg) {
-            let v = hg.inner.edge_attrs(&eid).and_then(|a| a.get(attr)).cloned();
-            let pv = match v {
-                Some(v) => json_to_py(py, &v)?,
-                None => match &missing {
-                    Some(m) => m.clone(),
-                    None => continue,
-                },
-            };
-            if eval_mode(&mode_obj, &pv, &val)? {
-                ids.push(eid);
-            }
-        }
-        drop(hg);
-        Ok(self.sub(py, ids))
+        let ids = Self::id_pairs(slf);
+        let kept = filter_by_attr(slf.as_any(), ids, attr, val, mode, missing)?;
+        Ok(slf.borrow().sub(slf.py(), kept))
     }
 
     /// `H.edges.duplicate_groups()`: groups of edges with the same members. Like XGI, groups the

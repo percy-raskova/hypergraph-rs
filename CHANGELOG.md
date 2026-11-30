@@ -9,8 +9,9 @@ mirrors; the README's "Versions and XGI" section has the table.
 
 Mirrors XGI 1.1.
 
-Call signatures now match XGI 1.1, checked by a new signature audit. Several changes break code written against
-0.3.0, in Python (parameter names) and in Rust (the edgelist, bipartite and incidence readers); they come first.
+Call signatures now match XGI 1.1, checked by a new signature audit, and the stats are XGI 1.1's own stats
+package, ported over Rust kernels. Several changes break code written against 0.3.0, in Python (parameter names,
+the network stat methods) and in Rust (the edgelist, bipartite and incidence readers); they come first.
 
 ### Changed
 
@@ -22,7 +23,19 @@ Call signatures now match XGI 1.1, checked by a new signature audit. Several cha
 - **`random_layout(H, center=None, seed=None)`**: `center` comes before `seed`, as in XGI, so a positional seed
   (`random_layout(H, 42)`) is now read as a center.
 - **Re-calling a stat replaces its arguments**, as XGI's `IDStat.__call__` does: `H.nodes.degree(order=1)(weight=
-  "w")` has `order=None`. Bad arguments raise at the call, not at evaluation (D49).
+  "w")` has `order=None`.
+- **Stats are XGI's stats package.** `H.nodes.degree` and every other stat is a `hypergraph_rs.stats.NodeStat`,
+  `EdgeStat`, `DiNodeStat` or `DiEdgeStat`, ported from XGI 1.1 with its docstrings; the numerics run in Rust. A
+  stat is lazy: it reads the network each time it is evaluated, and a bad argument raises at evaluation, with
+  XGI's exception. The native `NodeStat`, `EdgeStat`, `DiStat` and `DiNodeAttrStat` classes of
+  `hypergraph_rs._hypergraph_rs_core` are gone.
+- **A network's stats are XGI's proxy.** `Hypergraph` and `DiHypergraph` no longer have `degree`, `size`, `order`,
+  `pos`, `in_degree`, `out_degree` and the other stat methods; `H.<stat>` is any stat of `H.nodes` or `H.edges`,
+  as a function `f(node=None, *args, **kwargs)`, as in XGI. The first positional argument is now a node or edge:
+  `H.degree(1)` is node 1's degree (it was the degree counting edges of order 1), `H.size(0)` edge 0's size.
+  Pass parameters by keyword: `H.degree(order=1)`.
+- **`filterby` with a name that is not a stat** raises `AttributeError('Statistic with name "x" not found')`. It
+  filtered on the node attribute `x`.
 - **`H.edges.attrs` is a stat**, not a method: `H.edges.attrs.asdict()` gives each edge's attribute dict, and
   `H.edges.attrs("color", missing=0)` one attribute.
 - **Edgelist readers follow XGI's line rules.** A line holding only a newline is an empty edge; with a
@@ -31,9 +44,12 @@ Call signatures now match XGI 1.1, checked by a new signature audit. Several cha
 - In Rust, the edgelist, bipartite and incidence readers take `delimiter: Option<&str>` and
   `comments: Option<&str>` (they took `Option<char>` and `&str`), writers take `delimiter: &str`, and paths are
   `impl AsRef<Path>`. `read_incidence_matrix` takes `comments`.
-- The divergence register has 42 entries: D45 to D49 are new (writer member order, empty lines with a
-  delimiter, incidence-matrix isolated nodes and cell format, eager stat arguments). The evidence is in
-  `docs/superpowers/specs/evidence/2026-11-30-signature-parity.md`.
+- The divergence register has 43 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+  incidence-matrix isolated nodes and cell format) and D50 to D53 (a weighted degree is correctly rounded, Katz
+  centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
+  attribute name). D28 is reworded. D26 and D29 are retired, and D49 (stat arguments bound eagerly) came and went
+  within 0.4.0. The evidence is in `docs/superpowers/specs/evidence/2026-11-30-signature-parity.md` and
+  `2026-11-30-stats-parity.md`.
 
 ### Added
 
@@ -49,6 +65,18 @@ Call signatures now match XGI 1.1, checked by a new signature audit. Several cha
   formats, `parse_incidence_matrix`, and `readwrite::lines_of`.
 - A signature audit (`tools/audit_signatures.py`, `compat/signature_gaps.toml`): every parameter name, position
   and default of the bound functions, constructors and methods against XGI's, strict both ways.
+- **Stat reductions and conversions**: `max`, `min`, `sum`, `mean`, `median`, `mode`, `std`, `var`, `moment`,
+  `argmin`, `argmax`, `argsort`, `unique`, `aspandas` and `ashist` (with `plot`), and `xgi.hist`.
+- **Multi-stats**: `H.nodes.multi([...])` and the same on the other views, with `asdict` and `aslist` (`inner`,
+  `transpose`), `asnumpy`, `aspandas` and `ashist`.
+- **User-defined stats**: `nodestat_func`, `edgestat_func`, `dinodestat_func`, `diedgestat_func`,
+  `dispatch_stat` and `dispatch_many_stats`. A registered function is reachable from the view, the network and
+  `filterby`.
+- `H.nodes.katz_centrality`; on the directed views, `attrs`, `ids`, `multi`, `filterby` on any stat and
+  `filterby_attr`.
+- In Rust, `DiHypergraph::node_attrs_mut` and `edge_attrs_mut`, as `Hypergraph` has.
+- `tests/ported/test_stats_differential.py` compares every built-in stat with XGI 1.1 on random hypergraphs and
+  directed hypergraphs: values and their types, reductions, names, multi-stats, `filterby`.
 
 ### Fixed
 
@@ -61,6 +89,18 @@ Silent differences from XGI 1.1 that the signature audit found. Each gave a wron
   `numpy.loadtxt` does. It read such a cell as 0.
 - **`Hypergraph(...)` and `DiHypergraph(...)` read every `add_edges_from` format**: `Hypergraph([([1, 2], {"c":
   1})])` raised `TypeError`.
+
+Silent differences that the stats port and its differential test found:
+
+- **A stat kept the ids it was made with**: a node added after `d = H.nodes.degree` was missing from `d.asdict()`.
+- **`asnumpy()` was always `float64`**, NaN came back as `None` and an integral float as an `int`. Values keep
+  their Python types, and `asnumpy()` is `np.array(aslist())`, as in XGI.
+- **`clustering_coefficient` and `local_clustering_coefficient`** give the `int` 0 where XGI does (a network
+  without edges; a node in at most one edge). They gave `0.0`.
+- **`katz_centrality` of an empty network** raises XGI's `XGIError`. It returned `{}`.
+- **Setting an attribute on a `DiHypergraph` edge moved the edge** to the end of `DH.edges`.
+- **Removing a node kept the ids of the edges it removed** (`strong=True`, or an edge left empty with
+  `remove_empty=True`), so `has_edge` stayed `True` for them.
 
 ## [0.3.0] - 2026-11-30
 
