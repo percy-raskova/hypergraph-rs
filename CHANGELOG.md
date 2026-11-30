@@ -16,6 +16,9 @@ All notable changes to this project are written here. The format follows
   a member that leaves and comes back starts from it again. XGI has no value on a membership,
   so the XGI-compatible formats, the Python package and the WASM bindings do not carry it.
 - Runnable examples: `quickstart` and `membership_data`.
+- A Bevy crate, `hypergraph-rs-bevy` (not published), with `FieldPlugin`: a ground of regions
+  that bends or rises and sinks in blocks, hatched outlines of hyperedges, particles, and marks
+  that move along paths in beats; and the `field` example. `mise run rust:bevy` checks it.
 - A `geometry` feature, on by default, with the module `geometry`, whose shared aliases are `Point`,
   `Rect` and `ClosedPath`: the outline of a weighted set of points or of a hyperedge
   (`weighted_outline`, `edge_outline`, with `OutlineParams`, `WeightedOutline`, `EdgeOutline`, and
@@ -58,6 +61,7 @@ All notable changes to this project are written here. The format follows
 
 ### Rust version
 
+- The Bevy crate's floor is 1.97.1 (Bevy 0.20.1's); the rest of the workspace keeps its own.
 - The minimum Rust version is now 1.90, up from 1.85. It is the lowest version the newest
   dependencies allow, and it holds for the workspace and for every feature.
 - In 0.1.0 the floor of 1.85 did not hold for `cells3d` and `raster-png`: `h3o` 0.10 needed
