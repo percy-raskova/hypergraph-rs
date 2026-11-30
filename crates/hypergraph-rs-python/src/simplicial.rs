@@ -1137,6 +1137,46 @@ impl PySCEdgeView {
         }
     }
 
+    /// `S.edges.filterby(stat, val, mode="eq")`: `stat` is `"size"`, `"order"` or, as on
+    /// `EdgeView.filterby`, the name of a simplex attribute (simplices without it are left out). `mode` is
+    /// one of `EdgeView.filterby`'s modes or a callable `mode(value, val) -> bool`.
+    #[pyo3(signature = (stat, val, mode=None))]
+    fn filterby(
+        &self,
+        py: Python<'_>,
+        stat: &str,
+        val: Bound<'_, PyAny>,
+        mode: Option<Bound<'_, PyAny>>,
+    ) -> PyResult<PySCEdgeView> {
+        let mode_obj = mode.unwrap_or_else(|| pyo3::types::PyString::new(py, "eq").into_any());
+        let sc = self.sc.borrow(py);
+        let mut ids = Vec::new();
+        for eid in self.effective_ids(&sc) {
+            let size = sc.inner.members(&eid).map(|m| m.len()).unwrap_or(0) as i64;
+            let value: Bound<'_, PyAny> = match stat {
+                "size" => size.into_pyobject(py)?.into_any(),
+                "order" => (size - 1).into_pyobject(py)?.into_any(),
+                other => match sc
+                    .inner
+                    .edge_attrs(&eid)
+                    .and_then(|a| a.get(other))
+                    .cloned()
+                {
+                    Some(v) => json_to_py(py, &v)?,
+                    None => continue,
+                },
+            };
+            if crate::views::eval_mode(&mode_obj, &value, &val)? {
+                ids.push(eid);
+            }
+        }
+        drop(sc);
+        Ok(PySCEdgeView {
+            sc: self.sc.clone_ref(py),
+            ids: Some(ids),
+        })
+    }
+
     /// `S.edges.duplicate_groups()`: groups of simplices with the same members (always empty for
     /// a valid complex). Like XGI's `IDView.duplicate_groups` (xgi/core/views.py), which iterates the
     /// whole network's ids (`self._id_dict`), it groups the whole complex whatever this view filters.

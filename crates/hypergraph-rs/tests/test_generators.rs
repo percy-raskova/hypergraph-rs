@@ -497,3 +497,234 @@ fn test_random_simplicial_complex_is_deterministic() {
 fn test_random_simplicial_complex_rejects_bad_probability() {
     assert!(random_simplicial_complex(10, &[1.5], Some(1)).is_err());
 }
+
+// --- growth: pseudofractal, Apollonian, network geometry with flavor ---------------------------------------
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use hypergraph_rs::generators::{
+    apollonian_complex, network_geometry_flavor, pseudofractal_simplicial_complex,
+};
+use hypergraph_rs::SimplicialComplex;
+
+/// Every simplex as a sorted set of node numbers.
+fn simplex_sets(s: &SimplicialComplex) -> Vec<BTreeSet<usize>> {
+    s.edge_ids()
+        .iter()
+        .map(|e| {
+            s.members(e)
+                .unwrap()
+                .iter()
+                .map(|m| m.parse::<usize>().unwrap())
+                .collect()
+        })
+        .collect()
+}
+
+fn count_of_size(s: &SimplicialComplex, size: usize) -> usize {
+    simplex_sets(s).iter().filter(|m| m.len() == size).count()
+}
+
+/// Every subface of size >= 2 of every simplex is itself a simplex.
+fn assert_closed(s: &SimplicialComplex) {
+    let sets: BTreeSet<BTreeSet<usize>> = simplex_sets(s).into_iter().collect();
+    assert_eq!(sets.len(), s.num_edges(), "a member set is repeated");
+    for set in &sets {
+        let members: Vec<usize> = set.iter().copied().collect();
+        for drop in 0..members.len() {
+            let face: BTreeSet<usize> = members
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != drop)
+                .map(|(_, v)| *v)
+                .collect();
+            if face.len() >= 2 {
+                assert!(sets.contains(&face), "face {face:?} of {set:?} is missing");
+            }
+        }
+    }
+}
+
+#[test]
+fn pseudofractal_counts() {
+    for (n_iter, nodes, triangles) in [(0, 3, 1), (1, 6, 4), (2, 15, 13)] {
+        let s = pseudofractal_simplicial_complex(2, n_iter).unwrap();
+        assert_eq!(s.num_nodes(), nodes, "n_iter {n_iter}");
+        assert_eq!(count_of_size(&s, 3), triangles, "n_iter {n_iter}");
+        assert_closed(&s);
+    }
+    let s = pseudofractal_simplicial_complex(3, 2).unwrap();
+    // ((d+1)^(t+1) - 1) / d tetrahedra, d more nodes than that.
+    assert_eq!(count_of_size(&s, 4), 21);
+    assert_eq!(s.num_nodes(), 24);
+    assert_closed(&s);
+    assert_eq!(s.next_edge_id(), s.num_edges() as u64);
+}
+
+#[test]
+fn apollonian_counts() {
+    for (n_iter, nodes, triangles) in [(0, 3, 1), (1, 6, 4), (2, 12, 10)] {
+        let s = apollonian_complex(2, n_iter).unwrap();
+        assert_eq!(s.num_nodes(), nodes, "n_iter {n_iter}");
+        assert_eq!(count_of_size(&s, 3), triangles, "n_iter {n_iter}");
+        assert_closed(&s);
+    }
+    // 1 + (d+1)(d^t - 1)/(d - 1) tetrahedra.
+    let s = apollonian_complex(3, 3).unwrap();
+    assert_eq!(count_of_size(&s, 4), 1 + 4 * (27 - 1) / 2);
+    assert_closed(&s);
+}
+
+#[test]
+fn growth_rejects_an_order_below_two() {
+    for order in [0, 1] {
+        assert!(pseudofractal_simplicial_complex(order, 1).is_err());
+        assert!(apollonian_complex(order, 1).is_err());
+    }
+}
+
+#[test]
+fn ngf_grows_one_node_and_one_simplex_per_step() {
+    for order in [1usize, 2, 3] {
+        for s in [-1i8, 0, 1] {
+            let n_iter = 20;
+            let c = network_geometry_flavor(order, s, 1.0, n_iter, None, Some(1)).unwrap();
+            assert_eq!(c.num_nodes(), order + 1 + n_iter, "order {order}, s {s}");
+            assert_eq!(
+                count_of_size(&c, order + 1),
+                n_iter + 1,
+                "order {order}, s {s}"
+            );
+            assert_closed(&c);
+        }
+    }
+}
+
+#[test]
+fn ngf_s_minus_one_shares_faces_at_most_twice() {
+    for seed in 0..10u64 {
+        let c = network_geometry_flavor(2, -1, 1.0, 50, None, Some(seed)).unwrap();
+        let mut counts: BTreeMap<BTreeSet<usize>, usize> = BTreeMap::new();
+        for triangle in simplex_sets(&c).into_iter().filter(|m| m.len() == 3) {
+            for v in &triangle {
+                let mut face = triangle.clone();
+                face.remove(v);
+                *counts.entry(face).or_insert(0) += 1;
+            }
+        }
+        assert!(counts.values().all(|&n| n <= 2), "seed {seed}");
+    }
+}
+
+#[test]
+fn ngf_rejects_bad_order_and_s() {
+    assert!(network_geometry_flavor(0, 0, 1.0, 5, None, None).is_err());
+    assert!(network_geometry_flavor(2, 2, 1.0, 5, None, None).is_err());
+    assert!(network_geometry_flavor(2, -2, 1.0, 5, None, None).is_err());
+    assert!(network_geometry_flavor(2, 0, 1.0, 5, Some(&[1.0; 7]), None).is_err());
+    assert!(network_geometry_flavor(2, 0, 1.0, 5, Some(&[1.0; 8]), None).is_ok());
+}
+
+#[test]
+fn ngf_same_seed_same_result_and_seeds_differ() {
+    let a = network_geometry_flavor(2, 1, 1.0, 30, None, Some(42)).unwrap();
+    let b = network_geometry_flavor(2, 1, 1.0, 30, None, Some(42)).unwrap();
+    let c = network_geometry_flavor(2, 1, 1.0, 30, None, Some(43)).unwrap();
+    assert_eq!(simplex_sets(&a), simplex_sets(&b));
+    assert_ne!(simplex_sets(&a), simplex_sets(&c));
+}
+
+#[test]
+fn ngf_large_beta_does_not_underflow() {
+    let c = network_geometry_flavor(2, 0, 1000.0, 10, None, Some(1)).unwrap();
+    assert_eq!(c.num_nodes(), 13);
+}
+
+// --- simplicial Chung-Lu and random nested hypergraphs --------------------------------------------------------
+
+use hypergraph_rs::generators::{
+    random_nested_hypergraph, simplicial_chung_lu_hypergraph, NestedEpsilon,
+};
+
+fn chung_lu_sequences() -> (IndexMap<String, usize>, IndexMap<String, usize>) {
+    let k1: IndexMap<String, usize> = (0..30).map(|i| (i.to_string(), 1 + (7 * i) % 10)).collect();
+    let mut sizes: Vec<usize> = k1.values().copied().collect();
+    sizes.sort_unstable();
+    let k2 = sizes
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| (i.to_string(), s))
+        .collect();
+    (k1, k2)
+}
+
+#[test]
+fn simplicial_chung_lu_nodes_sizes_and_seeds() {
+    let (k1, k2) = chung_lu_sequences();
+    for p in [0.0, 0.5, 1.0] {
+        let h = simplicial_chung_lu_hypergraph(&k1, &k2, p, Some(1)).unwrap();
+        assert_eq!(h.node_ids(), k1.keys().cloned().collect::<Vec<_>>());
+        assert_eq!(h.num_edges(), k2.len());
+        let max = *k2.values().max().unwrap();
+        for e in h.edge_ids() {
+            let size = h.edge_size(&e).unwrap();
+            assert!((1..=max).contains(&size), "edge {e} has size {size}");
+        }
+        let again = simplicial_chung_lu_hypergraph(&k1, &k2, p, Some(1)).unwrap();
+        assert!(h == again);
+        let other = simplicial_chung_lu_hypergraph(&k1, &k2, p, Some(2)).unwrap();
+        assert!(h != other, "seeds 1 and 2 agree at p = {p}");
+    }
+}
+
+#[test]
+fn simplicial_chung_lu_rejects_bad_p_and_handles_zero_degrees() {
+    let (k1, k2) = chung_lu_sequences();
+    assert!(simplicial_chung_lu_hypergraph(&k1, &k2, -0.1, None).is_err());
+    assert!(simplicial_chung_lu_hypergraph(&k1, &k2, 1.5, None).is_err());
+    let zeros: IndexMap<String, usize> = (0..5).map(|i| (i.to_string(), 0)).collect();
+    let h = simplicial_chung_lu_hypergraph(&zeros, &zeros, 0.5, None).unwrap();
+    assert_eq!(h.num_nodes(), 5);
+    assert_eq!(h.num_edges(), 0);
+}
+
+#[test]
+fn random_nested_sizes_nodes_and_seeds() {
+    let eps = NestedEpsilon::PerSize(vec![0.8, 0.5]);
+    let h = random_nested_hypergraph(20, 5, 4, &eps, Some(1)).unwrap();
+    assert_eq!(h.num_nodes(), 20);
+    for e in h.edge_ids() {
+        let size = h.edge_size(&e).unwrap();
+        assert!((2..=4).contains(&size), "edge {e} has size {size}");
+    }
+    let facets = h
+        .edge_ids()
+        .iter()
+        .filter(|e| h.edge_size(e) == Some(4))
+        .count();
+    assert_eq!(facets, 5);
+    assert!(h == random_nested_hypergraph(20, 5, 4, &eps, Some(1)).unwrap());
+    assert!(h != random_nested_hypergraph(20, 5, 4, &eps, Some(2)).unwrap());
+}
+
+#[test]
+fn random_nested_dense_and_errors() {
+    // Dense: 9 of the C(5, 3) = 10 facets.
+    let h = random_nested_hypergraph(5, 9, 3, &NestedEpsilon::Scalar(1.0), Some(1)).unwrap();
+    assert_eq!(
+        h.edge_ids()
+            .iter()
+            .filter(|e| h.edge_size(e) == Some(3))
+            .count(),
+        9
+    );
+    assert!(random_nested_hypergraph(4, 5, 3, &NestedEpsilon::Scalar(0.8), None).is_err());
+    assert!(random_nested_hypergraph(20, 5, 4, &NestedEpsilon::PerSize(vec![0.5]), None).is_err());
+}
+
+#[test]
+fn random_nested_epsilon_one_keeps_every_subset() {
+    // With nothing rewired, the edges are exactly the subsets of size 2..=d of the facets.
+    let h = random_nested_hypergraph(10, 1, 4, &NestedEpsilon::Scalar(1.0), Some(3)).unwrap();
+    assert_eq!(h.num_edges(), 6 + 4 + 1);
+}

@@ -842,62 +842,6 @@
       },
       {
         "class": "deferred-symbol",
-        "owner": "xgi-1-1-raise:T18",
-        "path": "generators/test_growth.py",
-        "reason": "deferred: pseudofractal_simplicial_complex and apollonian_complex are new in XGI 1.1.",
-        "test": "test_pseudofractal"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "xgi-1-1-raise:T18",
-        "path": "generators/test_growth.py",
-        "reason": "deferred: pseudofractal_simplicial_complex and apollonian_complex are new in XGI 1.1.",
-        "test": "test_apollonian"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "xgi-1-1-raise:T18",
-        "path": "generators/test_growth.py",
-        "reason": "deferred: pseudofractal_simplicial_complex and apollonian_complex are new in XGI 1.1.",
-        "test": "test_order_too_small"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "xgi-1-1-raise:T19",
-        "path": "generators/test_growth.py",
-        "reason": "deferred: network_geometry_flavor is new in XGI 1.1.",
-        "test": "test_network_geometry_flavor"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "xgi-1-1-raise:T19",
-        "path": "generators/test_growth.py",
-        "reason": "deferred: network_geometry_flavor is new in XGI 1.1.",
-        "test": "test_network_geometry_flavor_seed"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "xgi-1-1-raise:T19",
-        "path": "generators/test_growth.py",
-        "reason": "deferred: network_geometry_flavor is new in XGI 1.1.",
-        "test": "test_network_geometry_flavor_errors"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "xgi-1-1-raise:T20",
-        "path": "generators/test_random.py",
-        "reason": "deferred: simplicial_chung_lu_hypergraph is new in XGI 1.1.",
-        "test": "test_simplicial_chung_lu_hypergraph"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "xgi-1-1-raise:T20",
-        "path": "generators/test_random.py",
-        "reason": "deferred: random_nested_hypergraph is new in XGI 1.1.",
-        "test": "test_random_nested_hypergraph"
-      },
-      {
-        "class": "deferred-symbol",
         "owner": "later:online-loaders",
         "path": "utils/test_utilities.py",
         "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
@@ -1078,7 +1022,6 @@
       "drawing.draw_utils",
       "drawing.layout",
       "generators.classic",
-      "generators.growth",
       "generators.random",
       "generators.randomizing",
       "generators.simple",
@@ -1112,6 +1055,7 @@
       "drawing",
       "exception",
       "generators",
+      "generators.growth",
       "generators.lattice",
       "linalg",
       "readwrite",
@@ -1187,7 +1131,7 @@
     "SimplicialComplex": "bound",
     "adjacency_matrix": "bound",
     "adjacency_tensor": "deferred",
-    "apollonian_complex": "deferred",
+    "apollonian_complex": "bound",
     "barycenter_kamada_kawai_layout": "deferred",
     "barycenter_spring_layout": "deferred",
     "binomial_sequence": "deferred",
@@ -1274,7 +1218,7 @@
     "max_edge_order": "bound",
     "mean_face_edit_distance": "bound",
     "multiorder_laplacian": "bound",
-    "network_geometry_flavor": "deferred",
+    "network_geometry_flavor": "bound",
     "node_connected_component": "bound",
     "node_edge_centrality": "deferred",
     "node_swap": "deferred",
@@ -1288,12 +1232,12 @@
     "parse_edgelist": "bound",
     "pca_transform": "deferred",
     "powerset": "bound",
-    "pseudofractal_simplicial_complex": "deferred",
+    "pseudofractal_simplicial_complex": "bound",
     "random_flag_complex": "deferred",
     "random_flag_complex_d2": "deferred",
     "random_hypergraph": "bound",
     "random_layout": "bound",
-    "random_nested_hypergraph": "deferred",
+    "random_nested_hypergraph": "bound",
     "random_simplicial_complex": "bound",
     "read_bipartite_edgelist": "bound",
     "read_edgelist": "bound",
@@ -1305,7 +1249,7 @@
     "ring_lattice": "bound",
     "shortest_path_length": "bound",
     "shuffle_hyperedges": "deferred",
-    "simplicial_chung_lu_hypergraph": "deferred",
+    "simplicial_chung_lu_hypergraph": "bound",
     "simplicial_edit_distance": "bound",
     "simplicial_fraction": "bound",
     "single_source_shortest_path_length": "bound",

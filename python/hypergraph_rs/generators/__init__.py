@@ -1,8 +1,9 @@
 """Generators (mirrors xgi/generators/__init__.py)."""
 from .._deferred import make_deferred
-from . import lattice
+from . import growth, lattice
+from .growth import apollonian_complex, network_geometry_flavor, pseudofractal_simplicial_complex
 
-_BOUND = ['empty_hypergraph', 'trivial_hypergraph', 'complete_hypergraph', 'star_clique', 'sunflower', 'complement', 'ring_lattice', 'watts_strogatz_hypergraph', 'random_hypergraph', 'fast_random_hypergraph', 'chung_lu_hypergraph', 'random_simplicial_complex', 'uniform_configuration_model', 'uniform_erdos_renyi_model']
+_BOUND = ['empty_hypergraph', 'trivial_hypergraph', 'complete_hypergraph', 'star_clique', 'sunflower', 'complement', 'ring_lattice', 'watts_strogatz_hypergraph', 'random_hypergraph', 'fast_random_hypergraph', 'chung_lu_hypergraph', 'random_simplicial_complex', 'uniform_configuration_model', 'uniform_erdos_renyi_model', 'simplicial_chung_lu_hypergraph', 'random_nested_hypergraph']
 for _n in _BOUND:
     try:
         globals()[_n] = getattr(__import__("hypergraph_rs._hypergraph_rs_core", fromlist=[_n]), _n)
@@ -23,11 +24,6 @@ uniform_planted_partition_model = make_deferred("uniform_planted_partition_model
 degree_corrected_stochastic_block_model_hypergraph = make_deferred(
     "degree_corrected_stochastic_block_model_hypergraph"
 )
-simplicial_chung_lu_hypergraph = make_deferred("simplicial_chung_lu_hypergraph")
-random_nested_hypergraph = make_deferred("random_nested_hypergraph")
-pseudofractal_simplicial_complex = make_deferred("pseudofractal_simplicial_complex")
-apollonian_complex = make_deferred("apollonian_complex")
-network_geometry_flavor = make_deferred("network_geometry_flavor")
 
 __all__ = [
     "empty_hypergraph",

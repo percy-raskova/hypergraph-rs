@@ -1,7 +1,6 @@
-# Deferred symbols (76/165 not built by any phase)
+# Deferred symbols (71/165 not built by any phase)
 
 - `adjacency_tensor` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `apollonian_complex` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `barycenter_kamada_kawai_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `barycenter_spring_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `binomial_sequence` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -43,21 +42,17 @@
 - `load_bigg_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_hypergraphx_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_xgi_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `network_geometry_flavor` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `node_edge_centrality` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `node_swap` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `nodestat_func` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `pairwise_incidence` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `pca_transform` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `pseudofractal_simplicial_complex` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `random_flag_complex` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `random_flag_complex_d2` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `random_nested_hypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `read_hif_collection` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `request_from_url` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `request_from_url_cached` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `shuffle_hyperedges` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `simplicial_chung_lu_hypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `spiral_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `to_bipartite_pandas_dataframe` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `to_dihypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -88,12 +83,13 @@ These are bound, but some argument shapes or environments raise. See `compat/par
 - `draw_hyperedges`
 - `draw_nodes`
 
-# Bound symbols (83/165)
+# Bound symbols (88/165)
 
 Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed through the `_deferred` stub factory. Absence from the partial list above is not evidence a symbol never raises — it may simply be unmeasured.
 
 - `SimplicialComplex`
 - `adjacency_matrix`
+- `apollonian_complex`
 - `bipartite_spring_layout`
 - `chung_lu_hypergraph`
 - `circular_layout`
@@ -135,6 +131,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `max_edge_order`
 - `mean_face_edit_distance`
 - `multiorder_laplacian`
+- `network_geometry_flavor`
 - `node_connected_component`
 - `normalized_hypergraph_laplacian`
 - `num_edges_order`
@@ -143,8 +140,10 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `parse_bipartite_edgelist`
 - `parse_edgelist`
 - `powerset`
+- `pseudofractal_simplicial_complex`
 - `random_hypergraph`
 - `random_layout`
+- `random_nested_hypergraph`
 - `random_simplicial_complex`
 - `read_bipartite_edgelist`
 - `read_edgelist`
@@ -152,6 +151,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `read_incidence_matrix`
 - `ring_lattice`
 - `shortest_path_length`
+- `simplicial_chung_lu_hypergraph`
 - `simplicial_edit_distance`
 - `simplicial_fraction`
 - `single_source_shortest_path_length`

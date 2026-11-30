@@ -1,13 +1,18 @@
 //! Random (non-uniform) hypergraph generators (XGI `generators/random.py`).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use indexmap::IndexMap;
 use serde_json::Value;
 
 use super::classic::GeneratorError;
 use super::lattice::{ring_lattice, ring_lattice_edges};
-use super::rng::{comb, geometric, index_to_edge_comb, random_below, seeded_rng, uniform_f64};
+use super::rng::{
+    choice_without_replacement, comb, geometric, index_to_edge_comb, random_below, seeded_rng,
+    uniform_f64,
+};
+use rand_pcg::Pcg64Mcg;
+
 use crate::Hypergraph;
 
 /// Resolve `(ps, order)` per XGI `_check_input_args`: default `order = 1..=len(ps)`;
@@ -259,6 +264,220 @@ pub fn watts_strogatz_hypergraph(
         new_edge.push(z.to_string());
         let _ = h.remove_edge(&id);
         let _ = h.add_edge(new_edge, Some(id), Value::Null);
+    }
+    Ok(h)
+}
+
+/// Draw one index with probability proportional to its weight, from the running sums of the weights.
+fn weighted_index(rng: &mut Pcg64Mcg, cumulative: &[f64]) -> usize {
+    let total = *cumulative.last().expect("at least one weight");
+    let target = uniform_f64(rng) * total;
+    cumulative
+        .partition_point(|&c| c <= target)
+        .min(cumulative.len() - 1)
+}
+
+/// `k` node indices drawn with replacement, proportionally to `cumulative`'s weights; repeats collapse.
+fn chung_lu_draw(rng: &mut Pcg64Mcg, cumulative: &[f64], k: usize) -> BTreeSet<usize> {
+    (0..k).map(|_| weighted_index(rng, cumulative)).collect()
+}
+
+/// Simplicial Chung-Lu hypergraph (Kim et al. 2023). XGI 1.1 `simplicial_chung_lu_hypergraph(k1, k2, p, seed)`.
+///
+/// `k1`: node -> degree; `k2`: edge -> size. The sizes are taken in a random order. For each, with
+/// probability `p` the new edge is made from an earlier edge of another size, picked uniformly: a random
+/// subset of it when it is larger, or it plus Chung-Lu nodes when it is smaller (a plain Chung-Lu edge when
+/// there is no such earlier edge); otherwise the new edge is a plain Chung-Lu edge, its members drawn with
+/// replacement with probability proportional to their degree. Members drawn with replacement collapse, so an
+/// edge may be smaller than its drawn size, as in XGI.
+///
+/// Nodes of `k1` are added first, in `k1`'s order. Edges are added in the order they are made; a repeated
+/// member set is a second edge (XGI's `add_edges_from` of a list keeps multi-edges). All degrees zero gives
+/// the nodes of `k1` and no edge. The same seed gives the same hypergraph; the draws are not XGI's.
+///
+/// # Errors
+///
+/// `GeneratorError::InvalidParameter` when `p` is outside [0, 1].
+pub fn simplicial_chung_lu_hypergraph(
+    k1: &IndexMap<String, usize>,
+    k2: &IndexMap<String, usize>,
+    p: f64,
+    seed: Option<u64>,
+) -> Result<Hypergraph, GeneratorError> {
+    if !(0.0..=1.0).contains(&p) {
+        return Err(GeneratorError::InvalidParameter(
+            "p must be between 0 and 1.".into(),
+        ));
+    }
+    let mut rng = seeded_rng(seed);
+    let labels: Vec<&String> = k1.keys().collect();
+    let mut h = Hypergraph::new();
+    for label in &labels {
+        h.add_node(label, Value::Null);
+    }
+    let cumulative: Vec<f64> = k1
+        .values()
+        .scan(0.0, |running, &d| {
+            *running += d as f64;
+            Some(*running)
+        })
+        .collect();
+    if cumulative.last().copied().unwrap_or(0.0) <= 0.0 {
+        return Ok(h);
+    }
+
+    let sizes: Vec<usize> = k2.values().copied().collect();
+    let order = choice_without_replacement(&mut rng, sizes.len(), sizes.len());
+    let mut edges: Vec<BTreeSet<usize>> = Vec::with_capacity(sizes.len());
+    for k in order.into_iter().map(|i| sizes[i]) {
+        let new_edge = if uniform_f64(&mut rng) < p {
+            let others: Vec<&BTreeSet<usize>> = edges.iter().filter(|e| e.len() != k).collect();
+            if others.is_empty() {
+                chung_lu_draw(&mut rng, &cumulative, k)
+            } else {
+                let prime = others[random_below(&mut rng, others.len() as u64) as usize];
+                let members: Vec<usize> = prime.iter().copied().collect();
+                if members.len() > k {
+                    choice_without_replacement(&mut rng, members.len(), k)
+                        .into_iter()
+                        .map(|i| members[i])
+                        .collect()
+                } else {
+                    let mut grown = prime.clone();
+                    grown.extend(chung_lu_draw(&mut rng, &cumulative, k - members.len()));
+                    grown
+                }
+            }
+        } else {
+            chung_lu_draw(&mut rng, &cumulative, k)
+        };
+        edges.push(new_edge);
+    }
+    for edge in edges {
+        let members = edge.into_iter().map(|i| labels[i].clone()).collect();
+        let _ = h.add_edge(members, None, Value::Null);
+    }
+    Ok(h)
+}
+
+/// The rewiring probabilities of [`random_nested_hypergraph`]: one for every edge size below `d`, or one
+/// per size, `PerSize[t - 2]` for size `t`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NestedEpsilon {
+    /// The same value for every size.
+    Scalar(f64),
+    /// One value per size from 2 to `d - 1`.
+    PerSize(Vec<f64>),
+}
+
+/// Random nested hypergraph (Kim et al. 2023). XGI 1.1 `random_nested_hypergraph(n, m, d, epsilon, seed)`.
+///
+/// Draws `m` distinct facets of `d` of the `n` nodes, adds every subset of size 2 to `d` of each facet, then
+/// keeps each subset of size `t < d` with probability `epsilon` for `t`, and otherwise rewires it: one of its
+/// nodes is kept and the others are replaced by `t - 1` nodes drawn without replacement. The final edges are a
+/// set, as in XGI: a repeated member set collapses. Edges are added in ascending order of their sorted members,
+/// so ids never depend on a hash order. The same seed gives the same hypergraph; the draws are not XGI's.
+///
+/// # Errors
+///
+/// `GeneratorError::InvalidParameter` when `m > C(n, d)` or `epsilon` has fewer than `d - 2` values.
+pub fn random_nested_hypergraph(
+    n: usize,
+    m: usize,
+    d: usize,
+    epsilon: &NestedEpsilon,
+    seed: Option<u64>,
+) -> Result<Hypergraph, GeneratorError> {
+    let num_facets = comb(n as u64, d as u64);
+    if m as u64 > num_facets {
+        return Err(GeneratorError::InvalidParameter(
+            "m cannot exceed the number of possible facets.".into(),
+        ));
+    }
+    let eps: Vec<f64> = match epsilon {
+        NestedEpsilon::Scalar(e) => vec![*e; d.saturating_sub(2)],
+        NestedEpsilon::PerSize(v) if v.len() < d.saturating_sub(2) => {
+            return Err(GeneratorError::InvalidParameter(format!(
+                "epsilon must hold one value per edge size from 2 to d - 1 ({}), not {}",
+                d.saturating_sub(2),
+                v.len()
+            )))
+        }
+        NestedEpsilon::PerSize(v) => v.clone(),
+    };
+    let mut rng = seeded_rng(seed);
+
+    // Step 1: m distinct facets of size d, drawn uniformly (the complement when the facets are dense).
+    let draw_facet = |rng: &mut Pcg64Mcg| -> Vec<usize> {
+        let mut f = choice_without_replacement(rng, n, d);
+        f.sort_unstable();
+        f
+    };
+    let dense = m as u64 > num_facets / 2;
+    let target = if dense { num_facets as usize - m } else { m };
+    let mut drawn: BTreeSet<Vec<usize>> = BTreeSet::new();
+    // Each draw is new with probability at least 1/2, so the cap is never reached in practice; past it, the
+    // rest are picked from the explicit candidates, which gives the same distribution.
+    let max_draws = 64 * (target + 1);
+    for _ in 0..max_draws {
+        if drawn.len() >= target {
+            break;
+        }
+        drawn.insert(draw_facet(&mut rng));
+    }
+    if drawn.len() < target {
+        let pool: Vec<Vec<usize>> = all_combinations(n, d)
+            .into_iter()
+            .filter(|f| !drawn.contains(f))
+            .collect();
+        let need = target - drawn.len();
+        for i in choice_without_replacement(&mut rng, pool.len(), need) {
+            drawn.insert(pool[i].clone());
+        }
+    }
+    let facets: BTreeSet<Vec<usize>> = if dense {
+        all_combinations(n, d)
+            .into_iter()
+            .filter(|f| !drawn.contains(f))
+            .collect()
+    } else {
+        drawn
+    };
+
+    // Step 2: every subset of size 2..=d of each facet.
+    let mut all_edges: BTreeSet<Vec<usize>> = BTreeSet::new();
+    for facet in &facets {
+        for size in 2..=facet.len() {
+            for positions in all_combinations(facet.len(), size) {
+                all_edges.insert(positions.into_iter().map(|i| facet[i]).collect());
+            }
+        }
+    }
+
+    // Step 3: rewire the edges smaller than d.
+    let mut final_edges: BTreeSet<Vec<usize>> = BTreeSet::new();
+    for edge in all_edges {
+        let t = edge.len();
+        if t < d && uniform_f64(&mut rng) > eps[t - 2] {
+            let pivot = edge[random_below(&mut rng, t as u64) as usize];
+            let others: Vec<usize> = (0..n).filter(|&v| v != pivot).collect();
+            let mut rewired: Vec<usize> = choice_without_replacement(&mut rng, others.len(), t - 1)
+                .into_iter()
+                .map(|i| others[i])
+                .collect();
+            rewired.push(pivot);
+            rewired.sort_unstable();
+            final_edges.insert(rewired);
+        } else {
+            final_edges.insert(edge);
+        }
+    }
+
+    let mut h = Hypergraph::new();
+    h.add_nodes_from((0..n).map(|i| (i.to_string(), Value::Null)));
+    for edge in final_edges {
+        let members = edge.iter().map(ToString::to_string).collect();
+        let _ = h.add_edge(members, None, Value::Null);
     }
     Ok(h)
 }

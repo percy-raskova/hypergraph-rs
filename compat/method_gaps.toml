@@ -686,13 +686,6 @@ reason = "The simplicial-complex views are narrower than XGI's: the stat methods
 
 [[gap]]
 subject = "SimplicialComplex.edges"
-name = "filterby"
-class = "binding-gap"
-reason = "XGI's SimplicialComplex edge view filters by stat; the binding of SCEdgeView has no filterby."
-owner = "xgi-1-1-raise:T18"
-
-[[gap]]
-subject = "SimplicialComplex.edges"
 name = "filterby_attr"
 class = "core-gap"
 reason = "The simplicial-complex views are narrower than XGI's: the stat methods and the dict-like surface of IDView are not on them."

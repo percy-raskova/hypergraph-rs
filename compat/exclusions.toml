@@ -538,62 +538,6 @@ class = "deferred-symbol"
 reason = "deferred: edge_positions_from_barycenters (drawing/layout, no Phase-5 analogue, Task 13 note)."
 
 [[test_exclusion]]
-path = "generators/test_growth.py"
-test = "test_pseudofractal"
-class = "deferred-symbol"
-owner = "xgi-1-1-raise:T18"
-reason = "deferred: pseudofractal_simplicial_complex and apollonian_complex are new in XGI 1.1."
-
-[[test_exclusion]]
-path = "generators/test_growth.py"
-test = "test_apollonian"
-class = "deferred-symbol"
-owner = "xgi-1-1-raise:T18"
-reason = "deferred: pseudofractal_simplicial_complex and apollonian_complex are new in XGI 1.1."
-
-[[test_exclusion]]
-path = "generators/test_growth.py"
-test = "test_order_too_small"
-class = "deferred-symbol"
-owner = "xgi-1-1-raise:T18"
-reason = "deferred: pseudofractal_simplicial_complex and apollonian_complex are new in XGI 1.1."
-
-[[test_exclusion]]
-path = "generators/test_growth.py"
-test = "test_network_geometry_flavor"
-class = "deferred-symbol"
-owner = "xgi-1-1-raise:T19"
-reason = "deferred: network_geometry_flavor is new in XGI 1.1."
-
-[[test_exclusion]]
-path = "generators/test_growth.py"
-test = "test_network_geometry_flavor_seed"
-class = "deferred-symbol"
-owner = "xgi-1-1-raise:T19"
-reason = "deferred: network_geometry_flavor is new in XGI 1.1."
-
-[[test_exclusion]]
-path = "generators/test_growth.py"
-test = "test_network_geometry_flavor_errors"
-class = "deferred-symbol"
-owner = "xgi-1-1-raise:T19"
-reason = "deferred: network_geometry_flavor is new in XGI 1.1."
-
-[[test_exclusion]]
-path = "generators/test_random.py"
-test = "test_simplicial_chung_lu_hypergraph"
-class = "deferred-symbol"
-owner = "xgi-1-1-raise:T20"
-reason = "deferred: simplicial_chung_lu_hypergraph is new in XGI 1.1."
-
-[[test_exclusion]]
-path = "generators/test_random.py"
-test = "test_random_nested_hypergraph"
-class = "deferred-symbol"
-owner = "xgi-1-1-raise:T20"
-reason = "deferred: random_nested_hypergraph is new in XGI 1.1."
-
-[[test_exclusion]]
 path = "utils/test_utilities.py"
 test = "test_successful_requests"
 class = "deferred-symbol"

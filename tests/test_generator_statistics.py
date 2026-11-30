@@ -96,3 +96,135 @@ def test_watts_strogatz_matches_xgi(params):
     assert_same_distribution([rewired(H, params) for H in ours], [rewired(H, params) for H in theirs], "rewired")
     assert_same_counts(pooled_degrees(ours), pooled_degrees(theirs), "degree")
     assert_same_counts(ring_distances(ours, params), ring_distances(theirs, params), "replacement distance")
+
+
+# --- pseudofractal_simplicial_complex and apollonian_complex (deterministic: equal to XGI id for id) ---------
+
+
+@pytest.mark.parametrize("name", ["pseudofractal_simplicial_complex", "apollonian_complex"])
+@pytest.mark.parametrize("order", [2, 3])
+@pytest.mark.parametrize("n_iter", [0, 1, 2, 3])
+def test_growth_matches_xgi_exactly(name, order, n_iter):
+    ours, theirs = getattr(hr, name)(order, n_iter), getattr(xgi, name)(order, n_iter)
+    assert set(ours.nodes) == set(theirs.nodes)
+    assert ours.edges.members(dtype=dict) == theirs.edges.members(dtype=dict)
+    assert ours._edge_uid == theirs._edge_uid
+
+
+# --- network_geometry_flavor ---------------------------------------------------------------------------------
+
+
+def _top_simplices(S, order) -> list:
+    return [m for m in S.edges.members(dtype=list) if len(m) == order + 1]
+
+
+def pooled_top_degrees(complexes, order) -> Counter:
+    """Pool, over every complex, the number of order-simplices each node is in."""
+    counts: Counter = Counter()
+    for S in complexes:
+        per_node: Counter = Counter()
+        for simplex in _top_simplices(S, order):
+            per_node.update(simplex)
+        counts.update(per_node.values())
+    return counts
+
+
+def max_face_count(S, order) -> int:
+    """The largest number of order-simplices that share one (order-1)-face."""
+    counts: Counter = Counter()
+    for simplex in _top_simplices(S, order):
+        for node in simplex:
+            counts[simplex - {node}] += 1
+    return max(counts.values())
+
+
+@pytest.mark.parametrize("params", [(2, -1, 1.0, 30), (2, 0, 1.0, 30), (2, 1, 1.0, 30), (1, 0, 0.5, 30)])
+def test_ngf_matches_xgi(params):
+    ours = [hr.network_geometry_flavor(*params, seed=s) for s in OUR_SEEDS]
+    theirs = [xgi.network_geometry_flavor(*params, seed=s) for s in XGI_SEEDS]
+    assert_same_counts(pooled_top_degrees(ours, params[0]), pooled_top_degrees(theirs, params[0]), "degree")
+    assert_same_distribution(
+        [max_face_count(S, params[0]) for S in ours], [max_face_count(S, params[0]) for S in theirs], "max face count"
+    )
+
+
+def test_ngf_energy_callable_is_called_once_per_node():
+    calls = []
+    hr.network_geometry_flavor(2, 0, 1, 10, energy_distribution=lambda: calls.append(1) or 1.0, seed=1)
+    assert len(calls) == 13
+
+
+def test_ngf_different_seeds_differ():
+    a = hr.network_geometry_flavor(2, 1, 1, 30, seed=42)
+    b = hr.network_geometry_flavor(2, 1, 1, 30, seed=43)
+    assert set(map(frozenset, a.edges.members(dtype=list))) != set(map(frozenset, b.edges.members(dtype=list)))
+
+
+def test_ngf_generator_seed_is_consumed():
+    import numpy as np
+
+    rng = np.random.default_rng(5)
+    a = hr.network_geometry_flavor(2, 1, 1, 30, seed=rng)
+    b = hr.network_geometry_flavor(2, 1, 1, 30, seed=rng)
+    assert set(map(frozenset, a.edges.members(dtype=list))) != set(map(frozenset, b.edges.members(dtype=list)))
+
+
+# --- simplicial_chung_lu_hypergraph and random_nested_hypergraph ---------------------------------------------
+
+
+def _edge_sets(H) -> list:
+    return [frozenset(m) for m in H.edges.members(dtype=list)]
+
+
+def nested_fraction(H) -> float:
+    """The fraction of edges contained in another, larger edge."""
+    edges = _edge_sets(H)
+    if not edges:
+        return 0.0
+    return sum(1 for e in edges if any(e < f for f in edges)) / len(edges)
+
+
+def pooled_sizes(hypergraphs) -> Counter:
+    counts: Counter = Counter()
+    for H in hypergraphs:
+        counts.update(len(e) for e in _edge_sets(H))
+    return counts
+
+
+CL_K1 = {i: 1 + (7 * i) % 10 for i in range(30)}
+CL_K2 = {i: sorted(CL_K1.values())[i] for i in range(30)}
+
+
+@pytest.mark.parametrize("p", [0.0, 0.5, 1.0])
+def test_simplicial_chung_lu_matches_xgi(p):
+    ours = [hr.simplicial_chung_lu_hypergraph(CL_K1, CL_K2, p, seed=s) for s in OUR_SEEDS]
+    theirs = [xgi.simplicial_chung_lu_hypergraph(CL_K1, CL_K2, p, seed=s) for s in XGI_SEEDS]
+    assert_same_distribution([H.num_edges for H in ours], [H.num_edges for H in theirs], "edges")
+    assert_same_distribution([nested_fraction(H) for H in ours], [nested_fraction(H) for H in theirs], "nested")
+    assert_same_counts(pooled_sizes(ours), pooled_sizes(theirs), "size")
+    assert_same_counts(pooled_degrees(ours), pooled_degrees(theirs), "degree")
+
+
+@pytest.mark.parametrize("params", [(20, 5, 4, [0.8, 0.5]), (20, 5, 4, 0.2), (12, 6, 3, 1.0)])
+def test_random_nested_matches_xgi(params):
+    ours = [hr.random_nested_hypergraph(*params, seed=s) for s in OUR_SEEDS]
+    theirs = [xgi.random_nested_hypergraph(*params, seed=s) for s in XGI_SEEDS]
+    assert_same_distribution([H.num_edges for H in ours], [H.num_edges for H in theirs], "edges")
+    assert_same_distribution([nested_fraction(H) for H in ours], [nested_fraction(H) for H in theirs], "nested")
+    assert_same_counts(pooled_sizes(ours), pooled_sizes(theirs), "size")
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda seed: hr.simplicial_chung_lu_hypergraph(CL_K1, CL_K2, 0.5, seed=seed),
+        lambda seed: hr.random_nested_hypergraph(20, 5, 4, [0.8, 0.5], seed=seed),
+    ],
+)
+def test_chung_lu_and_nested_seeds(make):
+    import numpy as np
+
+    assert make(1).edges.members(dtype=dict) == make(1).edges.members(dtype=dict)
+    assert make(1).edges.members(dtype=dict) != make(2).edges.members(dtype=dict)
+    rng = np.random.default_rng(3)
+    assert make(rng).edges.members(dtype=dict) != make(rng).edges.members(dtype=dict)

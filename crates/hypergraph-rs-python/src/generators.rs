@@ -19,7 +19,7 @@
 use indexmap::IndexMap;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyList};
 
 use hypergraph_rs::generators as gen;
 use hypergraph_rs::generators::uniform::PType;
@@ -376,6 +376,102 @@ fn random_simplicial_complex(
     PySimplicialComplex::from_core_with_int_ids(py, core)
 }
 
+/// `_hypergraph_rs_core._extract_seed(seed)`: the one seed rule, for the generators written in Python.
+#[pyfunction]
+#[pyo3(signature = (seed=None))]
+fn _extract_seed(seed: Option<&Bound<'_, PyAny>>) -> PyResult<Option<u64>> {
+    crate::seed::extract_seed(seed)
+}
+
+/// `_hypergraph_rs_core._network_geometry_flavor(order, s, beta, n_iter, energies, seed)`: the core of
+/// `hypergraph_rs.network_geometry_flavor` (in `generators/growth.py`, which computes the energies). `seed` is
+/// an int or `None`, already read by `_extract_seed`.
+#[pyfunction]
+#[pyo3(signature = (order, s, beta, n_iter, energies=None, seed=None))]
+fn _network_geometry_flavor(
+    py: Python<'_>,
+    order: usize,
+    s: i64,
+    beta: f64,
+    n_iter: usize,
+    energies: Option<Vec<f64>>,
+    seed: Option<u64>,
+) -> PyResult<PySimplicialComplex> {
+    let s = i8::try_from(s).map_err(|_| PyValueError::new_err("s must be -1, 0, or 1."))?;
+    let core = gen::network_geometry_flavor(order, s, beta, n_iter, energies.as_deref(), seed)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    PySimplicialComplex::from_core_with_int_ids(py, core)
+}
+
+/// `xgi.simplicial_chung_lu_hypergraph(k1, k2, p, seed=None)`: `k1` maps node ids (any hashable) to
+/// degrees, `k2` edge labels to sizes. Warns as XGI does when the two sums differ.
+#[pyfunction]
+#[pyo3(signature = (k1, k2, p, seed=None))]
+fn simplicial_chung_lu_hypergraph(
+    py: Python<'_>,
+    k1: &Bound<'_, PyDict>,
+    k2: &Bound<'_, PyDict>,
+    p: f64,
+    seed: Option<&Bound<'_, PyAny>>,
+) -> PyResult<PyHypergraph> {
+    if !(0.0..=1.0).contains(&p) {
+        return Err(PyValueError::new_err("p must be between 0 and 1."));
+    }
+    let seed = crate::seed::extract_seed(seed)?;
+    let mut node_ids = PyIdMap::new();
+    let mut k1_map: IndexMap<String, usize> = IndexMap::new();
+    for (key, val) in k1.iter() {
+        k1_map.insert(node_ids.intern(&key)?, val.extract::<usize>()?);
+    }
+    let mut k2_map: IndexMap<String, usize> = IndexMap::new();
+    for (i, val) in k2.values().iter().enumerate() {
+        k2_map.insert(i.to_string(), val.extract::<usize>()?);
+    }
+    if k1_map.values().sum::<usize>() != k2_map.values().sum::<usize>() {
+        let warnings = py.import("warnings")?;
+        warnings.call_method1(
+            "warn",
+            ("The sum of the degree sequence does not match the sum of the size sequence",),
+        )?;
+    }
+    let core = gen::simplicial_chung_lu_hypergraph(&k1_map, &k2_map, p, seed)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let mut edge_ids = PyIdMap::new();
+    for eid in core.edge_ids() {
+        edge_ids.intern(&int_or_str_pyobj(py, &eid)?)?;
+    }
+    Ok(PyHypergraph {
+        inner: core,
+        node_ids,
+        edge_ids,
+        net_attr: serde_json::Map::new(),
+    })
+}
+
+/// `xgi.random_nested_hypergraph(n, m, d, epsilon, seed=None)`: `epsilon` a number (every size) or a list
+/// (one value per size from 2 to `d - 1`).
+#[pyfunction]
+#[pyo3(signature = (n, m, d, epsilon, seed=None))]
+fn random_nested_hypergraph(
+    py: Python<'_>,
+    n: usize,
+    m: usize,
+    d: usize,
+    epsilon: &Bound<'_, PyAny>,
+    seed: Option<&Bound<'_, PyAny>>,
+) -> PyResult<PyHypergraph> {
+    let seed = crate::seed::extract_seed(seed)?;
+    let epsilon =
+        if epsilon.is_instance_of::<PyList>() || epsilon.is_instance_of::<pyo3::types::PyTuple>() {
+            gen::NestedEpsilon::PerSize(epsilon.extract::<Vec<f64>>()?)
+        } else {
+            gen::NestedEpsilon::Scalar(epsilon.extract::<f64>()?)
+        };
+    let core = gen::random_nested_hypergraph(n, m, d, &epsilon, seed)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    PyHypergraph::from_core_with_int_ids(py, core)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(empty_hypergraph, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(trivial_hypergraph, m)?)?;
@@ -392,5 +488,9 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(uniform_erdos_renyi_model, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(uniform_configuration_model, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(random_simplicial_complex, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(_extract_seed, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(_network_geometry_flavor, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(simplicial_chung_lu_hypergraph, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(random_nested_hypergraph, m)?)?;
     Ok(())
 }

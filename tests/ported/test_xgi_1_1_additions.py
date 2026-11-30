@@ -692,3 +692,18 @@ def test_network_objects_expose_no_view_methods(H, names):
             getattr(H, name)
     if not isinstance(H, xgi.SimplicialComplex):  # the complex binds no stat methods at all (standing gap)
         assert H.degree() is not None
+
+
+def test_sc_edges_filterby_order_and_size():
+    S = xgi.SimplicialComplex([[1, 2, 3]])
+    assert {frozenset(m) for m in S.edges.filterby("order", 2).members(dtype=list)} == {frozenset({1, 2, 3})}
+    assert len(S.edges.filterby("size", 2)) == 3
+    assert len(S.edges.filterby("order", 1, mode="gt")) == 1
+    assert xgi.num_edges_order(S, d=1) == 3
+
+
+def test_simplicial_chung_lu_warns_and_refuses_bad_p():
+    with pytest.warns(UserWarning, match="does not match"):
+        xgi.simplicial_chung_lu_hypergraph({0: 1, 1: 2}, {0: 2, 1: 2}, p=0.5)
+    with pytest.raises(ValueError):
+        xgi.simplicial_chung_lu_hypergraph({0: 1}, {0: 1}, p=1.5)
