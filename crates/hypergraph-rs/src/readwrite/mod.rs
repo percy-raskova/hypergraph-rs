@@ -22,8 +22,22 @@ pub enum ReadWriteError {
     Format(String),
 }
 
+/// The lines of `text` with their terminators kept, as iterating over a file in Python gives
+/// them. The line parsers tell a line holding only `"\n"` (kept) from an empty string (skipped).
+pub fn lines_of(text: &str) -> impl Iterator<Item = &str> {
+    text.split_inclusive('\n')
+}
+
 pub use bigg::bigg_dict_to_dihypergraph;
-pub use bipartite::{parse_bipartite_edgelist, read_bipartite_edgelist, write_bipartite_edgelist};
-pub use edgelist::{parse_edgelist, read_edgelist, write_edgelist};
+pub use bipartite::{
+    parse_bipartite_edgelist, read_bipartite_edgelist, read_bipartite_edgelist_from,
+    write_bipartite_edgelist, write_bipartite_edgelist_to,
+};
+pub use edgelist::{
+    parse_edgelist, read_edgelist, read_edgelist_from, write_edgelist, write_edgelist_to,
+};
 pub use hif::{from_hif_dict, read_hif, to_hif_dict, write_hif};
-pub use incidence::{read_incidence_matrix, write_incidence_matrix};
+pub use incidence::{
+    parse_incidence_matrix, read_incidence_matrix, read_incidence_matrix_from,
+    write_incidence_matrix, write_incidence_matrix_to,
+};

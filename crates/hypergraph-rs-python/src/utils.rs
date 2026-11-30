@@ -130,8 +130,9 @@ fn subfaces(py: Python<'_>, edges: Bound<'_, PyAny>, order: Option<i64>) -> PyRe
 /// `"hypergraph"` regardless of input; see `utils/mod.rs` doc), so this also gets
 /// `DiHypergraph`/`SimplicialComplex` right without needing per-type dispatch here.
 #[pyfunction]
-fn get_network_type(obj: Bound<'_, PyAny>) -> PyResult<String> {
-    Ok(obj.get_type().name()?.to_string().to_lowercase())
+#[allow(non_snake_case)]
+fn get_network_type(H: Bound<'_, PyAny>) -> PyResult<String> {
+    Ok(H.get_type().name()?.to_string().to_lowercase())
 }
 
 /// `xgi.convert_labels_to_integers(net, label_attribute="label", in_place=False)`.

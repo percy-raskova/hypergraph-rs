@@ -48,30 +48,48 @@ fn positions_to_dict(
     Ok(d.unbind())
 }
 
-/// `xgi.random_layout(H, seed=None)` — uniformly random positions in the unit square.
+/// `xgi.random_layout(H, center=None, seed=None)` — uniformly random positions in the unit square
+/// shifted by `center`. XGI parity: `rng.random((n, 2)) + center`, where networkx's
+/// `_process_params` rejects a `center` that is not of length 2.
 #[pyfunction]
-#[pyo3(signature = (h, seed=None))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, center=None, seed=None))]
 fn random_layout(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
+    center: Option<Vec<f64>>,
     seed: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyDict>> {
+    let (cx, cy) = match center.as_deref() {
+        None => (0.0, 0.0),
+        Some(&[x, y]) => (x, y),
+        Some(_) => {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "length of center coordinates must match dimension of layout",
+            ))
+        }
+    };
     let seed = crate::seed::extract_seed(seed)?;
-    let result = spring_layout(&h.inner, 0, seed);
-    positions_to_dict(py, &h, &result)
+    let mut result = spring_layout(&H.inner, 0, seed);
+    for (_, (x, y)) in &mut result.node_positions {
+        *x += cx;
+        *y += cy;
+    }
+    positions_to_dict(py, &H, &result)
 }
 
 /// `xgi.pairwise_spring_layout(H, seed=None)` — Fruchterman-Reingold on the pairwise 1-skeleton.
 #[pyfunction]
-#[pyo3(signature = (h, seed=None))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, seed=None))]
 fn pairwise_spring_layout(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     seed: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyDict>> {
     let seed = crate::seed::extract_seed(seed)?;
-    let result = spring_layout(&h.inner, PAIRWISE_SPRING_ITERATIONS, seed);
-    positions_to_dict(py, &h, &result)
+    let result = spring_layout(&H.inner, PAIRWISE_SPRING_ITERATIONS, seed);
+    positions_to_dict(py, &H, &result)
 }
 
 /// `xgi.bipartite_spring_layout(H, seed=None)` — two-column agent/hyperedge placement (Phase 5's
@@ -81,25 +99,26 @@ fn pairwise_spring_layout(
 /// deterministic by construction, so two different seeds give the same placement). Returns the XGI
 /// shape: a `(node_positions, edge_positions)` tuple of dicts (`xgi/drawing/layout.py:186-226`).
 #[pyfunction]
-#[pyo3(signature = (h, seed=None))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, seed=None))]
 fn bipartite_spring_layout(
     py: Python<'_>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     seed: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<(Py<PyDict>, Py<PyDict>)> {
     let seed = crate::seed::extract_seed(seed)?;
     let _ = seed;
-    let result = bipartite_layout(&h.inner, BipartiteAlign::Vertical);
+    let result = bipartite_layout(&H.inner, BipartiteAlign::Vertical);
     let nodes = PyDict::new(py);
     for (core_id, (x, y)) in &result.node_positions {
-        if let Some(obj) = h.node_ids.get_obj(py, core_id) {
+        if let Some(obj) = H.node_ids.get_obj(py, core_id) {
             nodes.set_item(obj, (*x, *y))?;
         }
     }
     let edges = PyDict::new(py);
     for (core_id, geom) in &result.edge_geometries {
         if let HyperedgeGeometry::Stripe { x, y_min, y_max } = geom {
-            if let Some(obj) = h.edge_ids.get_obj(py, core_id) {
+            if let Some(obj) = H.edge_ids.get_obj(py, core_id) {
                 edges.set_item(obj, (*x, (*y_min + *y_max) / 2.0))?;
             }
         }
@@ -113,10 +132,11 @@ fn bipartite_spring_layout(
 /// `pos = radius * (cos theta, sin theta) + center`; `n == 0` -> `{}`, `n == 1` -> `{node: center}`
 /// (the *same* center object, matching XGI's `pos = {node: center}` identity).
 #[pyfunction]
-#[pyo3(signature = (h, center=None, radius=None))]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, center=None, radius=None))]
 fn circular_layout<'py>(
     py: Python<'py>,
-    h: PyRef<'_, PyHypergraph>,
+    H: PyRef<'_, PyHypergraph>,
     center: Option<Bound<'py, PyAny>>,
     radius: Option<f64>,
 ) -> PyResult<Py<PyDict>> {
@@ -134,14 +154,14 @@ fn circular_layout<'py>(
         None => (0.0, 0.0),
     };
     let r = radius.unwrap_or(1.0);
-    let node_ids = h.inner.node_ids();
+    let node_ids = H.inner.node_ids();
     let n = node_ids.len();
     let d = PyDict::new(py);
     if n == 0 {
         return Ok(d.unbind());
     }
     if n == 1 {
-        if let Some(obj) = h.node_ids.get_obj(py, &node_ids[0]) {
+        if let Some(obj) = H.node_ids.get_obj(py, &node_ids[0]) {
             match &center {
                 Some(c) => d.set_item(obj, c.clone())?,
                 None => d.set_item(obj, (cx, cy))?,
@@ -153,7 +173,7 @@ fn circular_layout<'py>(
         let theta = (i as f64 / n as f64) * 2.0 * PI;
         let x = r * theta.cos() + cx;
         let y = r * theta.sin() + cy;
-        if let Some(obj) = h.node_ids.get_obj(py, nid) {
+        if let Some(obj) = H.node_ids.get_obj(py, nid) {
             d.set_item(obj, (x, y))?;
         }
     }

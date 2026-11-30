@@ -133,21 +133,6 @@ def test_di_stat_out_degree_call_still_raises() -> None:
         D.nodes.out_degree()
 
 
-def test_edge_attrs_stat_recall_still_raises() -> None:
-    """A direct pin for entry D: when this stops raising, the entry must be
-    deleted. `match` narrows away unrelated NotImplementedErrors rather than
-    distinguishing this site from the DiStat sites' — all three share the
-    identical message 'this Stat does not accept parameters'."""
-    import hypergraph_rs as hrs
-
-    H = hrs.Hypergraph()
-    H.add_edges_from([({1, 2}, {"color": "blue"}), ({3, 4, 5}, {"color": "purple"})])
-    with pytest.raises(
-        _expected("PyEdgeStat::__call__"), match="does not accept parameters"
-    ):
-        H.edges.attrs("color")()
-
-
 def test_every_entry_carries_a_taxonomy_class() -> None:
     """The nine-class set is closed and shared with exclusions.toml; a register
     outside it cannot be joined against the others."""
@@ -177,30 +162,3 @@ def test_entries_are_unique() -> None:
     idempotent and the manifest list just grows."""
     seen = [(e["symbol"], e["site"]) for e in _authored()]
     assert len(seen) == len(set(seen)), f"duplicate (symbol, site): {seen}"
-
-
-def test_the_attrs_trigger_does_not_overstate_the_shape() -> None:
-    """H.edges.attrs('color')('color') raises TypeError, not the entry's
-    recorded exception: PyEdgeStat::__call__ is signature=(degree=None) over
-    Option<usize>, so a str positional dies in extraction before the Attr arm.
-    The entry must not claim that shape."""
-    entries = [e for e in _authored() if "PyEdgeStat::__call__" in e["site"]]
-    assert entries, "the Hypergraph.edges.attrs entry vanished"
-    for entry in entries:
-        assert "or with a new key" not in entry["trigger"], (
-            "a new key raises TypeError from PyO3 extraction, not "
-            f"{entry['exception']} — the recorded shape is mis-described"
-        )
-
-
-def test_a_new_key_really_does_raise_typeerror() -> None:
-    """The behavioural half. Without this, the test above pins the absence of
-    one English phrase — prose, not behaviour. If PyO3 ever gains a str
-    overload, the phrase check would stay green while the register's claim
-    became wrong in the other direction."""
-    import hypergraph_rs as hrs
-
-    H = hrs.Hypergraph()
-    H.add_edges_from([({1, 2}, {"color": "blue"})])
-    with pytest.raises(TypeError):
-        H.edges.attrs("color")("color")

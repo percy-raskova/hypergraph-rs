@@ -24,47 +24,59 @@ use hypergraph_rs::convert::BipartiteNode;
 
 use crate::errors::xgi_error;
 use crate::hypergraph::{int_or_str_pyobj, PyHypergraph};
+use crate::network::empty_network;
 use crate::pyid::PyIdMap;
 
 // ---------------------------------------------------------------------------------------------
 // Hyperedge list / dict.
 // ---------------------------------------------------------------------------------------------
 
-/// `xgi.from_hyperedge_list(d)`. Auto-assigned int edge ids (XGI parity); node ids are
-/// interned exactly as given (arbitrary hashables).
+/// `xgi.from_hyperedge_list(d, create_using=None, max_order=None)`. Auto-assigned int edge ids
+/// (XGI parity); node ids are interned exactly as given (arbitrary hashables). With
+/// `create_using`, the edges go through the network's own `add_edges_from(d)`, or
+/// `add_simplices_from(d, max_order=max_order)` for a `SimplicialComplex`; as in XGI,
+/// `max_order` applies only to a simplicial complex.
 #[pyfunction]
-fn from_hyperedge_list(py: Python<'_>, d: Bound<'_, PyAny>) -> PyResult<PyHypergraph> {
-    let mut node_ids = PyIdMap::new();
-    let mut edges: Vec<Vec<String>> = Vec::new();
-    for edge in d.try_iter()? {
-        let edge = edge?;
-        let mut members = Vec::new();
-        for m in edge.try_iter()? {
-            members.push(node_ids.intern(&m?)?);
-        }
-        edges.push(members);
-    }
-    let core = conv::from_hyperedge_list(edges);
-    let mut edge_ids = PyIdMap::new();
-    for eid in core.edge_ids() {
-        edge_ids.intern(&int_or_str_pyobj(py, &eid)?)?;
-    }
-    Ok(PyHypergraph {
-        inner: core,
-        node_ids,
-        edge_ids,
-        net_attr: serde_json::Map::new(),
-    })
+#[pyo3(signature = (d, create_using=None, max_order=None))]
+fn from_hyperedge_list(
+    py: Python<'_>,
+    d: Bound<'_, PyAny>,
+    create_using: Option<&Bound<'_, PyAny>>,
+    max_order: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    empty_network(py, create_using, None)?.finish(
+        py,
+        || hyperedge_list_native(py, &d),
+        |h| {
+            if h.is_instance_of::<crate::simplicial::PySimplicialComplex>() {
+                let kwargs = PyDict::new(py);
+                kwargs.set_item("max_order", max_order)?;
+                h.call_method("add_simplices_from", (&d,), Some(&kwargs))?;
+            } else {
+                h.call_method1("add_edges_from", (&d,))?;
+            }
+            Ok(())
+        },
+    )
+}
+
+/// The plain-`Hypergraph` case: `Hypergraph().add_edges_from(d)`, so every format XGI's
+/// `add_edges_from` reads is read here too.
+fn hyperedge_list_native(py: Python<'_>, d: &Bound<'_, PyAny>) -> PyResult<PyHypergraph> {
+    let mut h = PyHypergraph::empty();
+    h.add_edges_from(py, d.clone(), None)?;
+    Ok(h)
 }
 
 /// `xgi.to_hyperedge_list(H)` — a `list` of `set`s (XGI 1.x parity: `H.edges.members(dtype=list)`).
 #[pyfunction]
-fn to_hyperedge_list(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyList>> {
+#[allow(non_snake_case)]
+fn to_hyperedge_list(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyList>> {
     let out = PyList::empty(py);
-    for members in conv::to_hyperedge_list(&h.inner) {
+    for members in conv::to_hyperedge_list(&H.inner) {
         let set = PySet::empty(py)?;
         for m in &members {
-            if let Some(obj) = h.node_ids.get_obj(py, m) {
+            if let Some(obj) = H.node_ids.get_obj(py, m) {
                 set.add(obj)?;
             }
         }
@@ -73,9 +85,31 @@ fn to_hyperedge_list(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> PyResult<Py<
     Ok(out.unbind())
 }
 
-/// `xgi.from_hyperedge_dict(d)`. Edge ids taken from the dict keys (arbitrary hashables).
+/// `xgi.from_hyperedge_dict(d, create_using=None)`. Edge ids taken from the dict keys (arbitrary
+/// hashables). With `create_using`, XGI's `add_edges_from((members, uid) for uid, members in
+/// d.items())` on that network.
 #[pyfunction]
-fn from_hyperedge_dict(d: Bound<'_, PyDict>) -> PyResult<PyHypergraph> {
+#[pyo3(signature = (d, create_using=None))]
+fn from_hyperedge_dict(
+    py: Python<'_>,
+    d: Bound<'_, PyDict>,
+    create_using: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Py<PyAny>> {
+    empty_network(py, create_using, None)?.finish(
+        py,
+        || hyperedge_dict_native(&d),
+        |h| {
+            let pairs = PyList::empty(py);
+            for (uid, members) in d.iter() {
+                pairs.append((members, uid))?;
+            }
+            h.call_method1("add_edges_from", (pairs,))?;
+            Ok(())
+        },
+    )
+}
+
+fn hyperedge_dict_native(d: &Bound<'_, PyDict>) -> PyResult<PyHypergraph> {
     let mut node_ids = PyIdMap::new();
     let mut edge_ids = PyIdMap::new();
     let mut pairs: Vec<(String, Vec<String>)> = Vec::new();
@@ -98,15 +132,16 @@ fn from_hyperedge_dict(d: Bound<'_, PyDict>) -> PyResult<PyHypergraph> {
 
 /// `xgi.to_hyperedge_dict(H)` — a `dict` of edge id -> `set` of members.
 #[pyfunction]
-fn to_hyperedge_dict(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyDict>> {
+#[allow(non_snake_case)]
+fn to_hyperedge_dict(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyDict>> {
     let out = PyDict::new(py);
-    for (eid, members) in conv::to_hyperedge_dict(&h.inner) {
-        let Some(eobj) = h.edge_ids.get_obj(py, &eid) else {
+    for (eid, members) in conv::to_hyperedge_dict(&H.inner) {
+        let Some(eobj) = H.edge_ids.get_obj(py, &eid) else {
             continue;
         };
         let set = PySet::empty(py)?;
         for m in &members {
-            if let Some(obj) = h.node_ids.get_obj(py, m) {
+            if let Some(obj) = H.node_ids.get_obj(py, m) {
                 set.add(obj)?;
             }
         }
@@ -178,8 +213,9 @@ fn from_bipartite_edgelist(py: Python<'_>, edges: Bound<'_, PyAny>) -> PyResult<
 /// or `(node, edge, "in"|"out")` triples (`DiHypergraph`) — XGI parity
 /// (`convert/bipartite_edges.py:45-71`).
 #[pyfunction]
-fn to_bipartite_edgelist(py: Python<'_>, h: &Bound<'_, PyAny>) -> PyResult<Py<PyList>> {
-    if let Ok(dh) = h.extract::<PyRef<crate::dihypergraph::PyDiHypergraph>>() {
+#[allow(non_snake_case)]
+fn to_bipartite_edgelist(py: Python<'_>, H: &Bound<'_, PyAny>) -> PyResult<Py<PyList>> {
+    if let Ok(dh) = H.extract::<PyRef<crate::dihypergraph::PyDiHypergraph>>() {
         let out = PyList::empty(py);
         for eid in dh.inner.edge_ids() {
             let Some(eobj) = dh.edge_ids.get_obj(py, &eid) else {
@@ -208,10 +244,10 @@ fn to_bipartite_edgelist(py: Python<'_>, h: &Bound<'_, PyAny>) -> PyResult<Py<Py
         }
         return Ok(out.unbind());
     }
-    let h: PyRef<'_, PyHypergraph> = h.extract()?;
+    let H: PyRef<'_, PyHypergraph> = H.extract()?;
     let out = PyList::empty(py);
-    for (n, e) in conv::to_bipartite_edgelist(&h.inner) {
-        let (Some(nobj), Some(eobj)) = (h.node_ids.get_obj(py, &n), h.edge_ids.get_obj(py, &e))
+    for (n, e) in conv::to_bipartite_edgelist(&H.inner) {
+        let (Some(nobj), Some(eobj)) = (H.node_ids.get_obj(py, &n), H.edge_ids.get_obj(py, &e))
         else {
             continue;
         };
@@ -231,8 +267,9 @@ fn to_bipartite_edgelist(py: Python<'_>, h: &Bound<'_, PyAny>) -> PyResult<Py<Py
 /// `{int_label: original_id}` maps. `H` may be a `Hypergraph` (undirected `nx.Graph`) or a
 /// `DiHypergraph` (`nx.DiGraph`, edges `tail -> edge_label -> head`).
 #[pyfunction]
-#[pyo3(signature = (h, index=false))]
-fn to_bipartite_graph(py: Python<'_>, h: &Bound<'_, PyAny>, index: bool) -> PyResult<Py<PyAny>> {
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, index=false))]
+fn to_bipartite_graph(py: Python<'_>, H: &Bound<'_, PyAny>, index: bool) -> PyResult<Py<PyAny>> {
     let nx = py.import("networkx").map_err(|_| {
         xgi_error("to_bipartite_graph requires networkx to be installed (soft dependency)")
     })?;
@@ -259,7 +296,7 @@ fn to_bipartite_graph(py: Python<'_>, h: &Bound<'_, PyAny>, index: bool) -> PyRe
         Ok(())
     };
 
-    if let Ok(dh) = h.extract::<PyRef<crate::dihypergraph::PyDiHypergraph>>() {
+    if let Ok(dh) = H.extract::<PyRef<crate::dihypergraph::PyDiHypergraph>>() {
         let g = nx.getattr("DiGraph")?.call0()?;
         let node_ids = dh.inner.node_ids();
         let edge_ids = dh.inner.edge_ids();
@@ -306,24 +343,24 @@ fn to_bipartite_graph(py: Python<'_>, h: &Bound<'_, PyAny>, index: bool) -> PyRe
         );
     }
 
-    let h: PyRef<'_, PyHypergraph> = h.extract()?;
+    let H: PyRef<'_, PyHypergraph> = H.extract()?;
     let g = nx.getattr("Graph")?.call0()?;
-    let node_ids = h.inner.node_ids();
-    let edge_ids = h.inner.edge_ids();
+    let node_ids = H.inner.node_ids();
+    let edge_ids = H.inner.edge_ids();
     let n = node_ids.len();
     let node_objs: Vec<Bound<'_, PyAny>> = node_ids
         .iter()
-        .filter_map(|nid| h.node_ids.get_obj(py, nid))
+        .filter_map(|nid| H.node_ids.get_obj(py, nid))
         .collect();
     let edge_objs: Vec<Bound<'_, PyAny>> = edge_ids
         .iter()
-        .filter_map(|eid| h.edge_ids.get_obj(py, eid))
+        .filter_map(|eid| H.edge_ids.get_obj(py, eid))
         .collect();
     let node_pos: std::collections::HashMap<&String, usize> =
         node_ids.iter().enumerate().map(|(i, n)| (n, i)).collect();
     let mut edges = Vec::new();
     for (j, eid) in edge_ids.iter().enumerate() {
-        for v in h.inner.members(eid).unwrap_or_default() {
+        for v in H.inner.members(eid).unwrap_or_default() {
             if let Some(&i) = node_pos.get(&v) {
                 edges.push((i, n + j));
             }
@@ -354,15 +391,16 @@ fn to_bipartite_graph(py: Python<'_>, h: &Bound<'_, PyAny>, index: bool) -> PyRe
 /// node are "in" (tail), edges out of one are "out" (head); `dual` is untested/unsupported for
 /// the directed case in the oracle corpus — `DiHypergraph` has no `.dual()` in XGI itself).
 #[pyfunction]
-#[pyo3(signature = (g, dual=false))]
-fn from_bipartite_graph(py: Python<'_>, g: Bound<'_, PyAny>, dual: bool) -> PyResult<Py<PyAny>> {
+#[allow(non_snake_case)]
+#[pyo3(signature = (G, dual=false))]
+fn from_bipartite_graph(py: Python<'_>, G: Bound<'_, PyAny>, dual: bool) -> PyResult<Py<PyAny>> {
     let nx = py.import("networkx").map_err(|_| {
         xgi_error("from_bipartite_graph requires networkx to be installed (soft dependency)")
     })?;
-    if g.is_instance(&nx.getattr("DiGraph")?)? {
+    if G.is_instance(&nx.getattr("DiGraph")?)? {
         let kwargs = PyDict::new(py);
         kwargs.set_item("data", true)?;
-        let nodes_view = g.call_method("nodes", (), Some(&kwargs))?;
+        let nodes_view = G.call_method("nodes", (), Some(&kwargs))?;
         let mut node_objs: Vec<Bound<'_, PyAny>> = Vec::new();
         let mut edge_objs: Vec<Bound<'_, PyAny>> = Vec::new();
         for item in nodes_view.try_iter()? {
@@ -384,7 +422,7 @@ fn from_bipartite_graph(py: Python<'_>, g: Bound<'_, PyAny>, dual: bool) -> PyRe
         for n in &node_objs {
             dh.add_node(n, None)?;
         }
-        for item in g.call_method0("edges")?.try_iter()? {
+        for item in G.call_method0("edges")?.try_iter()? {
             let item = item?;
             let u = item.get_item(0)?;
             let v = item.get_item(1)?;
@@ -397,7 +435,7 @@ fn from_bipartite_graph(py: Python<'_>, g: Bound<'_, PyAny>, dual: bool) -> PyRe
         }
         return Ok(Py::new(py, dh)?.into_any());
     }
-    Ok(Py::new(py, from_bipartite_graph_undirected(py, g, dual)?)?.into_any())
+    Ok(Py::new(py, from_bipartite_graph_undirected(py, G, dual)?)?.into_any())
 }
 
 fn from_bipartite_graph_undirected(
@@ -494,22 +532,23 @@ fn from_bipartite_graph_undirected(
 
 /// `xgi.to_graph(H)` -> the unweighted 1-skeleton as an `nx.Graph`.
 #[pyfunction]
-fn to_graph(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyAny>> {
+#[allow(non_snake_case)]
+fn to_graph(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyAny>> {
     let nx = py
         .import("networkx")
         .map_err(|_| xgi_error("to_graph requires networkx to be installed (soft dependency)"))?;
     let g = nx.getattr("Graph")?.call0()?;
-    let core_g = conv::to_graph(&h.inner);
+    let core_g = conv::to_graph(&H.inner);
     for idx in core_g.node_indices() {
         let core_id = &core_g[idx];
-        if let Some(obj) = h.node_ids.get_obj(py, core_id) {
+        if let Some(obj) = H.node_ids.get_obj(py, core_id) {
             g.call_method1("add_node", (obj,))?;
         }
     }
     for edge in core_g.edge_references() {
         let a = &core_g[edge.source()];
         let b = &core_g[edge.target()];
-        if let (Some(oa), Some(ob)) = (h.node_ids.get_obj(py, a), h.node_ids.get_obj(py, b)) {
+        if let (Some(oa), Some(ob)) = (H.node_ids.get_obj(py, a), H.node_ids.get_obj(py, b)) {
             g.call_method1("add_edge", (oa, ob))?;
         }
     }
@@ -522,13 +561,14 @@ fn to_graph(py: Python<'_>, h: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyAny>> {
 
 /// `xgi.cut_to_order(H, order)`.
 #[pyfunction]
-fn cut_to_order(py: Python<'_>, h: PyRef<'_, PyHypergraph>, order: i64) -> PyResult<PyHypergraph> {
-    let core = conv::cut_to_order(&h.inner, order).map_err(|e| xgi_error(e.to_string()))?;
+#[allow(non_snake_case)]
+fn cut_to_order(py: Python<'_>, H: PyRef<'_, PyHypergraph>, order: i64) -> PyResult<PyHypergraph> {
+    let core = conv::cut_to_order(&H.inner, order).map_err(|e| xgi_error(e.to_string()))?;
     Ok(PyHypergraph {
         inner: core,
-        node_ids: h.node_ids.clone_via_py(py),
-        edge_ids: h.edge_ids.clone_via_py(py),
-        net_attr: h.net_attr.clone(),
+        node_ids: H.node_ids.clone_via_py(py),
+        edge_ids: H.edge_ids.clone_via_py(py),
+        net_attr: H.net_attr.clone(),
     })
 }
 

@@ -182,7 +182,7 @@ impl PyNodeView {
     /// `IDNotFound` (views.py:512-545: `wrong = bunch - all_ids`).
     fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PyNodeView> {
         let hg = self.hg.borrow(py);
-        let mut wanted: Vec<String> = Vec::new();
+        let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
         for item in bunch.try_iter()? {
             let item = item?;
             let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
@@ -190,7 +190,7 @@ impl PyNodeView {
                 .node_ids
                 .get_key(&item)?
                 .ok_or_else(|| id_not_found(&repr))?;
-            wanted.push(core);
+            wanted.insert(core);
         }
         let ids: Vec<String> = hg
             .inner
@@ -330,19 +330,25 @@ impl PyNodeView {
         }
     }
 
-    /// `H.nodes.neighbors(n)` — nodes sharing at least one edge with `n` (views.py:364-408).
-    fn neighbors(&self, py: Python<'_>, n: &Bound<'_, PyAny>) -> PyResult<Py<PySet>> {
+    /// `H.nodes.neighbors(idx, s=1)` — nodes sharing at least `s` edges with `idx` (and at least
+    /// one, whatever `s` is) (views.py:390-432).
+    #[pyo3(signature = (idx, s=1))]
+    fn neighbors(&self, py: Python<'_>, idx: &Bound<'_, PyAny>, s: i64) -> PyResult<Py<PySet>> {
         let hg = self.hg.borrow(py);
-        let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = hg.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))?;
-        let mut result: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
+        let core = hg
+            .node_ids
+            .get_key(idx)?
+            .ok_or_else(|| id_not_found(&repr))?;
+        let mut shared: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
         for eid in hg.inner.memberships(&core).unwrap_or_default() {
             for m in hg.inner.members(&eid).unwrap_or_default() {
                 if m != core {
-                    result.insert(m);
+                    *shared.entry(m).or_insert(0) += 1;
                 }
             }
         }
+        let result = shared.into_iter().filter(|&(_, k)| k >= s).map(|(m, _)| m);
         let set = PySet::empty(py)?;
         for c in result {
             if let Some(o) = hg.node_ids.get_obj(py, &c) {
@@ -399,7 +405,7 @@ impl PyNodeView {
         let hg = self.hg.borrow(py);
         let ids = self.effective_ids(&hg);
         drop(hg);
-        crate::stats::PyNodeStat::attr(py, self.hg.clone_ref(py), ids, String::new())
+        crate::stats::PyNodeStat::attrs(py, self.hg.clone_ref(py), ids)
     }
 
     /// `H.nodes.pos` — the node attribute `"pos"` as a `Stat` (`None` for a node without one).
@@ -586,7 +592,7 @@ impl PyNodeView {
     /// `H.nodes.filterby(stat, val, mode="eq")` (views.py:181-288). `"degree"` is fast-pathed
     /// via the core; any other stat name falls back to a plain node-attr lookup. `mode` accepts
     /// a string or `mode(value, val) -> bool` callable.
-    #[pyo3(signature = (stat, val, mode=None))]
+    #[pyo3(signature = (stat, val, mode=None), text_signature = "($self, stat, val, mode='eq')")]
     fn filterby(
         &self,
         py: Python<'_>,
@@ -633,7 +639,10 @@ impl PyNodeView {
     }
 
     /// `H.nodes.filterby_attr(attr, val, mode="eq", missing=None)` (views.py:289-364).
-    #[pyo3(signature = (attr, val, mode=None, missing=None))]
+    #[pyo3(
+        signature = (attr, val, mode=None, missing=None),
+        text_signature = "($self, attr, val, mode='eq', missing=None)"
+    )]
     fn filterby_attr(
         &self,
         py: Python<'_>,
@@ -790,7 +799,7 @@ impl PyEdgeView {
     /// `H.edges(bunch)` — see `PyNodeView::__call__`.
     fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PyEdgeView> {
         let hg = self.hg.borrow(py);
-        let mut wanted: Vec<String> = Vec::new();
+        let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
         for item in bunch.try_iter()? {
             let item = item?;
             let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
@@ -798,7 +807,7 @@ impl PyEdgeView {
                 .edge_ids
                 .get_key(&item)?
                 .ok_or_else(|| id_not_found(&repr))?;
-            wanted.push(core);
+            wanted.insert(core);
         }
         let ids: Vec<String> = hg
             .inner
@@ -888,30 +897,27 @@ impl PyEdgeView {
         self.sub(py, ids)
     }
 
-    /// `H.edges.neighbors(e, s=1)` — edges sharing at least `s` members with `e`.
-    #[pyo3(signature = (e, s=1))]
-    fn neighbors(&self, py: Python<'_>, e: &Bound<'_, PyAny>, s: usize) -> PyResult<Py<PySet>> {
+    /// `H.edges.neighbors(idx, s=1)` — edges sharing at least `s` members with `idx` (and at least
+    /// one, whatever `s` is) (views.py:390-432).
+    #[pyo3(signature = (idx, s=1))]
+    fn neighbors(&self, py: Python<'_>, idx: &Bound<'_, PyAny>, s: i64) -> PyResult<Py<PySet>> {
         let hg = self.hg.borrow(py);
-        let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = hg.edge_ids.get_key(e)?.ok_or_else(|| id_not_found(&repr))?;
-        let members: std::collections::HashSet<String> = hg
-            .inner
-            .members(&core)
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        let set = PySet::empty(py)?;
-        for other in hg.inner.edge_ids() {
-            if other == core {
-                continue;
+        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
+        let core = hg
+            .edge_ids
+            .get_key(idx)?
+            .ok_or_else(|| id_not_found(&repr))?;
+        let mut shared: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+        for n in hg.inner.members(&core).unwrap_or_default() {
+            for other in hg.inner.memberships(&n).unwrap_or_default() {
+                if other != core {
+                    *shared.entry(other).or_insert(0) += 1;
+                }
             }
-            let om: std::collections::HashSet<String> = hg
-                .inner
-                .members(&other)
-                .unwrap_or_default()
-                .into_iter()
-                .collect();
-            if members.intersection(&om).count() >= s {
+        }
+        let set = PySet::empty(py)?;
+        for (other, k) in shared {
+            if k >= s {
                 if let Some(o) = hg.edge_ids.get_obj(py, &other) {
                     set.add(o)?;
                 }
@@ -921,10 +927,10 @@ impl PyEdgeView {
     }
 
     /// `H.edges.lookup(members)` — edges whose exact member-set equals `members`.
-    fn lookup(&self, py: Python<'_>, members: &Bound<'_, PyAny>) -> PyResult<PyEdgeView> {
+    fn lookup(&self, py: Python<'_>, neighbors: &Bound<'_, PyAny>) -> PyResult<PyEdgeView> {
         let hg = self.hg.borrow(py);
         let mut sought: Vec<String> = Vec::new();
-        for m in members.try_iter()? {
+        for m in neighbors.try_iter()? {
             let m = m?;
             match hg.node_ids.get_key(&m)? {
                 Some(c) => sought.push(c),
@@ -1023,13 +1029,15 @@ impl PyEdgeView {
         crate::stats::PyEdgeStat::order(py, self.hg.clone_ref(py), ids)
     }
 
-    /// `H.edges.attrs(attr=None)` — the general edge attribute `Stat` proxy.
-    #[pyo3(signature = (attr=None))]
-    fn attrs(&self, py: Python<'_>, attr: Option<String>) -> crate::stats::PyEdgeStat {
+    /// `H.edges.attrs` — the general edge attribute `Stat`: each edge's whole attribute dict.
+    /// `H.edges.attrs("color", missing=0)` re-parametrizes it through `EdgeStat.__call__`
+    /// (XGI parity: `attrs` is an `edgestat_func` like `order` and `size`).
+    #[getter]
+    fn attrs(&self, py: Python<'_>) -> crate::stats::PyEdgeStat {
         let hg = self.hg.borrow(py);
         let ids = self.effective_ids(&hg);
         drop(hg);
-        crate::stats::PyEdgeStat::attr(py, self.hg.clone_ref(py), ids, attr.unwrap_or_default())
+        crate::stats::PyEdgeStat::attrs(py, self.hg.clone_ref(py), ids)
     }
 
     /// Sub-view of size-1 edges. XGI parity: `H.edges.singletons()`.
@@ -1073,7 +1081,7 @@ impl PyEdgeView {
     /// `H.edges.filterby(stat, val, mode="eq")` — `"size"`/`"order"` use the fast core path when
     /// `mode` is a plain string; any other stat name (or a callable `mode`) falls back to a
     /// generic edge-attr/size/order lookup.
-    #[pyo3(signature = (stat, val, mode=None))]
+    #[pyo3(signature = (stat, val, mode=None), text_signature = "($self, stat, val, mode='eq')")]
     fn filterby(
         &self,
         py: Python<'_>,
@@ -1120,7 +1128,10 @@ impl PyEdgeView {
     }
 
     /// `H.edges.filterby_attr(attr, val, mode="eq", missing=None)`.
-    #[pyo3(signature = (attr, val, mode=None, missing=None))]
+    #[pyo3(
+        signature = (attr, val, mode=None, missing=None),
+        text_signature = "($self, attr, val, mode='eq', missing=None)"
+    )]
     fn filterby_attr(
         &self,
         py: Python<'_>,

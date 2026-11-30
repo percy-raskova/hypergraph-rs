@@ -42,6 +42,20 @@ pub struct PyDiHypergraph {
 
 #[pymethods]
 impl PyDiHypergraph {
+    /// `DH.clear(remove_net_attr=True)`: removes every node and edge with their attributes, and the
+    /// network attributes unless `remove_net_attr` is false. XGI parity (`dihypergraph.py:1066`):
+    /// the edge-id counter is not reset.
+    #[pyo3(signature = (remove_net_attr=true))]
+    fn clear(&mut self, remove_net_attr: bool) -> PyResult<()> {
+        self.frozen_check()?;
+        self.inner.clear();
+        self.node_ids = PyIdMap::new();
+        self.edge_ids = PyIdMap::new();
+        if remove_net_attr {
+            self.net_attr.clear();
+        }
+        Ok(())
+    }
     #[new]
     #[pyo3(signature = (incoming_data=None, **attr))]
     pub(crate) fn new(
@@ -381,14 +395,14 @@ impl PyDiHypergraph {
 
     /// `DH.add_node(n, **attr)` — merges the incoming dict into any existing attrs
     /// (core `add_node` REPLACES; the binding composes the merge on top, as Task 4's D6 shim).
-    #[pyo3(signature = (n, **attr))]
+    #[pyo3(signature = (node, **attr))]
     pub(crate) fn add_node(
         &mut self,
-        n: &Bound<'_, PyAny>,
+        node: &Bound<'_, PyAny>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
         self.frozen_check()?;
-        let core_id = self.node_ids.intern(n)?;
+        let core_id = self.node_ids.intern(node)?;
         let mut merged = match self.inner.node_attrs(&core_id) {
             Some(Value::Object(m)) => m.clone(),
             _ => serde_json::Map::new(),
@@ -495,12 +509,12 @@ impl PyDiHypergraph {
     }
 
     /// `DH.remove_edge(e)`.
-    fn remove_edge(&mut self, e: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn remove_edge(&mut self, idx: &Bound<'_, PyAny>) -> PyResult<()> {
         self.frozen_check()?;
-        let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
+        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
         let core = self
             .edge_ids
-            .get_key(e)?
+            .get_key(idx)?
             .ok_or_else(|| id_not_found(&repr))?;
         self.inner
             .remove_edge(&core)
@@ -992,23 +1006,10 @@ impl PyDiHypergraph {
     /// Accepts a list of `(tail, head)` pairs (`diedgelist1`-style) or a dict of
     /// `idx -> (tail, head)` (`dihypergraph1`-style, `conftest.py`).
     fn ingest(&mut self, py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<()> {
-        if let Ok(list) = data.cast::<PyList>() {
-            for edge in list.iter() {
-                self.try_add_one_edge(py, &edge, None, serde_json::Map::new(), EdgeCaller::Single)?;
-            }
-            return Ok(());
-        }
-        if let Ok(dict) = data.cast::<PyDict>() {
-            for (idx, members) in dict.iter() {
-                self.try_add_one_edge(
-                    py,
-                    &members,
-                    Some(&idx),
-                    serde_json::Map::new(),
-                    EdgeCaller::Single,
-                )?;
-            }
-            return Ok(());
+        // XGI parity: `to_dihypergraph` hands a list or a dict to `from_hyperedge_list` /
+        // `from_hyperedge_dict`, which call `add_edges_from`, so every format it reads works.
+        if data.is_instance_of::<PyList>() || data.is_instance_of::<PyDict>() {
+            return self.add_edges_from(py, data.clone(), None);
         }
         if let Ok(other) = data.extract::<PyRef<PyDiHypergraph>>() {
             self.inner = other.inner.copy();
@@ -1396,7 +1397,7 @@ impl PyDiNodeView {
     /// known node id.
     fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PyDiNodeView> {
         let dh = self.dh.borrow(py);
-        let mut wanted: Vec<String> = Vec::new();
+        let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
         for item in bunch.try_iter()? {
             let item = item?;
             let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
@@ -1404,7 +1405,7 @@ impl PyDiNodeView {
                 .node_ids
                 .get_key(&item)?
                 .ok_or_else(|| id_not_found(&repr))?;
-            wanted.push(core);
+            wanted.insert(core);
         }
         let ids: Vec<String> = dh
             .inner
@@ -1634,7 +1635,7 @@ impl PyDiNodeView {
     /// `DH.nodes.filterby(stat, val, mode="eq")` — `"degree"`/`"in_degree"`/`"out_degree"` are
     /// built in; any other stat name falls back to a node-attr lookup. `mode` accepts a string or
     /// a `mode(value, val) -> bool` callable.
-    #[pyo3(signature = (stat, val, mode=None))]
+    #[pyo3(signature = (stat, val, mode=None), text_signature = "($self, stat, val, mode='eq')")]
     fn filterby(
         &self,
         py: Python<'_>,
@@ -1673,7 +1674,10 @@ impl PyDiNodeView {
     }
 
     /// `DH.nodes.filterby_attr(attr, val, mode="eq", missing=None)`.
-    #[pyo3(signature = (attr, val, mode=None, missing=None))]
+    #[pyo3(
+        signature = (attr, val, mode=None, missing=None),
+        text_signature = "($self, attr, val, mode='eq', missing=None)"
+    )]
     fn filterby_attr(
         &self,
         py: Python<'_>,
@@ -1830,7 +1834,7 @@ impl PyDiEdgeView {
     /// `DH.edges(bunch)` — see `PyDiNodeView::__call__`.
     fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PyDiEdgeView> {
         let dh = self.dh.borrow(py);
-        let mut wanted: Vec<String> = Vec::new();
+        let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
         for item in bunch.try_iter()? {
             let item = item?;
             let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
@@ -1838,7 +1842,7 @@ impl PyDiEdgeView {
                 .edge_ids
                 .get_key(&item)?
                 .ok_or_else(|| id_not_found(&repr))?;
-            wanted.push(core);
+            wanted.insert(core);
         }
         let ids: Vec<String> = dh
             .inner
@@ -2212,7 +2216,7 @@ impl PyDiEdgeView {
     /// `DH.edges.filterby(stat, val, mode="eq")` — `"size"`/`"order"`/`"tail_size"`/`"head_size"`
     /// are built in; any other stat name falls back to an edge-attr lookup. `mode` accepts a
     /// string or a `mode(value, val) -> bool` callable.
-    #[pyo3(signature = (stat, val, mode=None))]
+    #[pyo3(signature = (stat, val, mode=None), text_signature = "($self, stat, val, mode='eq')")]
     fn filterby(
         &self,
         py: Python<'_>,
@@ -2258,7 +2262,10 @@ impl PyDiEdgeView {
     }
 
     /// `DH.edges.filterby_attr(attr, val, mode="eq", missing=None)`.
-    #[pyo3(signature = (attr, val, mode=None, missing=None))]
+    #[pyo3(
+        signature = (attr, val, mode=None, missing=None),
+        text_signature = "($self, attr, val, mode='eq', missing=None)"
+    )]
     fn filterby_attr(
         &self,
         py: Python<'_>,

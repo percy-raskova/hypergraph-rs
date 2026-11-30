@@ -15,6 +15,8 @@ PASS_DOC = EVIDENCE_DIR / "2026-11-21-xgi-1-1-register-pass.md"
 """The re-measurement against XGI 1.1 (the 0.3.0 close): the text of every entry it reworded or added."""
 AUDIT_DOC = EVIDENCE_DIR / "2026-11-30-parity-audit-fixes.md"
 """The 2026-11-30 parity audit's fixes: the text of every entry it reworded or added. It wins over PASS_DOC."""
+SIGNATURE_DOC = EVIDENCE_DIR / "2026-11-30-signature-parity.md"
+"""The 2026-11-30 signature-parity pass: the text of every entry it added. It wins over AUDIT_DOC."""
 
 RETIRED = {"D11", "D14", "D17", "D34"}
 """Entries retired because XGI 1.1 now agrees with the library: D11, D14 and D17 by the XGI 1.1 pass, D34
@@ -54,9 +56,10 @@ def _evidence_entries(doc: pathlib.Path = EVIDENCE_DOC) -> list[dict]:
 def test_register_is_populated() -> None:
     """36 entries against XGI 0.10.2 (34 measured in the first evidence
     document, plus D38 and D39 found after it froze); the XGI 1.1 pass retired
-    3 and added 4; the 2026-11-30 parity audit retired 1 and added 1."""
-    assert len(_register()) == 37, (
-        "the measured register is 37 entries; a short register reads as "
+    3 and added 4; the 2026-11-30 parity audit retired 1 and added 1; the
+    signature-parity pass added 5."""
+    assert len(_register()) == 42, (
+        "the measured register is 42 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -112,9 +115,10 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     first_by_id = {e["id"]: e for e in _evidence_entries()}
     pass_by_id = {e["id"]: e for e in _evidence_entries(PASS_DOC)}
     pass_by_id.update({e["id"]: e for e in _evidence_entries(AUDIT_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(SIGNATURE_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 37 shipped entries.
+    # Bounded: one pass over the 42 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -144,3 +148,8 @@ def test_the_pass_names_every_entry_it_touched() -> None:
 def test_the_audit_names_every_entry_it_touched() -> None:
     """The 2026-11-30 parity audit's block holds exactly its reworded and new entries."""
     assert {e["id"] for e in _evidence_entries(AUDIT_DOC)} == {"D43", "D44"}
+
+
+def test_the_signature_pass_names_every_entry_it_touched() -> None:
+    """The 2026-11-30 signature-parity pass's block holds exactly its new entries."""
+    assert {e["id"] for e in _evidence_entries(SIGNATURE_DOC)} == {"D45", "D46", "D47", "D48", "D49"}
