@@ -1055,8 +1055,7 @@ impl PyHypergraph {
     #[pyo3(signature = (isolates=false, singletons=false, empties=false, multiedges=false, connected=true, relabel=true, in_place=true))]
     #[allow(clippy::too_many_arguments)]
     fn cleanup(
-        &mut self,
-        py: Python<'_>,
+        slf: &Bound<'_, Self>,
         isolates: bool,
         singletons: bool,
         empties: bool,
@@ -1064,21 +1063,26 @@ impl PyHypergraph {
         connected: bool,
         relabel: bool,
         in_place: bool,
-    ) -> PyResult<Option<Py<PyHypergraph>>> {
+    ) -> PyResult<Py<PyHypergraph>> {
+        let py = slf.py();
+        let mut guard = slf.borrow_mut();
+        let this = &mut *guard;
         if in_place {
-            self.frozen_check()?;
+            this.frozen_check()?;
         }
-        let cleaned = self.cleanup_computed(
+        let cleaned = this.cleanup_computed(
             py, isolates, singletons, empties, multiedges, connected, relabel,
         )?;
         if in_place {
-            self.inner = cleaned.inner;
-            self.node_ids = cleaned.node_ids;
-            self.edge_ids = cleaned.edge_ids;
-            self.net_attr = cleaned.net_attr;
-            Ok(None)
+            this.inner = cleaned.inner;
+            this.node_ids = cleaned.node_ids;
+            this.edge_ids = cleaned.edge_ids;
+            this.net_attr = cleaned.net_attr;
+            drop(guard);
+            // XGI returns the cleaned network on every path, `self` when in place (the retired D34).
+            Ok(slf.clone().unbind())
         } else {
-            Ok(Some(Py::new(py, cleaned)?))
+            Ok(Py::new(py, cleaned)?)
         }
     }
 

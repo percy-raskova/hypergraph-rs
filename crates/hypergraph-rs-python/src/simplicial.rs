@@ -45,10 +45,10 @@ pub struct PySimplicialComplex {
 #[pymethods]
 impl PySimplicialComplex {
     #[new]
-    #[pyo3(signature = (incoming_simplices=None, **attr))]
+    #[pyo3(signature = (incoming_data=None, **attr))]
     fn new(
         py: Python<'_>,
-        incoming_simplices: Option<Bound<'_, PyAny>>,
+        incoming_data: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
         let mut sc = Self {
@@ -63,7 +63,7 @@ impl PySimplicialComplex {
                     .insert(k.str()?.to_string(), py_any_to_json(&v)?);
             }
         }
-        if let Some(data) = incoming_simplices {
+        if let Some(data) = incoming_data {
             sc.ingest(py, &data)?;
         }
         Ok(sc)
@@ -376,8 +376,8 @@ impl PySimplicialComplex {
     }
 
     /// `S.add_weighted_simplices_from(ebunch_to_add, max_order=None, weight="weight", **attr)`:
-    /// every simplex is `(*members, weight_value)`; goes through `add_simplices_from`. `max_order`
-    /// is not supported by `add_simplices_from` here, so anything but `None` is refused.
+    /// every simplex is `(*members, weight_value)`; goes through `add_simplices_from`, `max_order`
+    /// included.
     #[pyo3(signature = (ebunch_to_add, max_order=None, weight=None, **attr))]
     fn add_weighted_simplices_from(
         slf: &Bound<'_, Self>,
@@ -387,11 +387,7 @@ impl PySimplicialComplex {
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
         let py = slf.py();
-        if max_order.is_some_and(|m| !m.is_none()) {
-            return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-                "max_order is not supported yet",
-            ));
-        }
+        let max_order = max_order_arg(max_order)?;
         let weight = match weight {
             Some(w) => w,
             None => pyo3::types::PyString::new(py, "weight").into_any(),
@@ -406,8 +402,8 @@ impl PySimplicialComplex {
         )?;
         let Some(stopped) = stopped else {
             return slf
-                .call_method("add_simplices_from", (bunch,), attr.as_ref())
-                .map(|_| ())
+                .borrow_mut()
+                .add_simplices_impl(py, bunch.as_any(), attr.as_ref(), true, max_order)
                 .map_err(|e| {
                     crate::hypergraph::index_key_to_value_error(
                         py,
@@ -419,7 +415,7 @@ impl PySimplicialComplex {
         // XGI feeds a generator to `add_simplices_from`, which adds the subfaces only after its loop:
         // an error inside the loop leaves the simplices read so far WITHOUT their faces, then raises.
         slf.borrow_mut()
-            .add_simplices_impl(py, bunch.as_any(), attr.as_ref(), false)
+            .add_simplices_impl(py, bunch.as_any(), attr.as_ref(), false, max_order)
             .map_err(|e| {
                 crate::hypergraph::index_key_to_value_error(
                     py,
@@ -430,17 +426,20 @@ impl PySimplicialComplex {
         Err(stopped)
     }
 
-    /// `S.add_simplices_from(ebunch, **attr)` — Formats 1-5, mirroring
+    /// `S.add_simplices_from(ebunch, max_order=None, **attr)` — Formats 1-5, mirroring
     /// `PyHypergraph::add_edges_from`'s format-detection exactly (a simplex's `members` are a flat
-    /// node set, same shape as an undirected edge's).
-    #[pyo3(signature = (ebunch_to_add, **attr))]
+    /// node set, same shape as an undirected edge's). A simplex larger than `max_order` is replaced
+    /// by its faces up to `max_order` (D44, compat/divergences.toml).
+    #[pyo3(signature = (ebunch_to_add, max_order=None, **attr))]
     fn add_simplices_from(
         &mut self,
         py: Python<'_>,
         ebunch_to_add: Bound<'_, PyAny>,
+        max_order: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
-        self.add_simplices_impl(py, &ebunch_to_add, attr.as_ref(), true)
+        let max_order = max_order_arg(max_order)?;
+        self.add_simplices_impl(py, &ebunch_to_add, attr.as_ref(), true, max_order)
     }
 
     /// `S.close()` — adds every missing subface of every existing simplex.
@@ -557,14 +556,14 @@ impl PySimplicialComplex {
         // included); a dict is handed over as the pairs `(members, uid)`, the pair form of the list path
         // (`from_simplex_dict`), not the dict form.
         if let Ok(list) = data.cast::<PyList>() {
-            return self.add_simplices_impl(py, list.as_any(), None, true);
+            return self.add_simplices_impl(py, list.as_any(), None, true, None);
         }
         if let Ok(dict) = data.cast::<PyDict>() {
             let pairs = PyList::empty(py);
             for (idx, members) in dict.iter() {
                 pairs.append(PyTuple::new(py, [members, idx])?)?;
             }
-            return self.add_simplices_impl(py, pairs.as_any(), None, true);
+            return self.add_simplices_impl(py, pairs.as_any(), None, true, None);
         }
         if let Ok(other) = data.extract::<PyRef<PySimplicialComplex>>() {
             self.inner = other.inner.copy();
@@ -723,6 +722,7 @@ impl PySimplicialComplex {
         ebunch_to_add: &Bound<'_, PyAny>,
         attr: Option<&Bound<'_, PyDict>>,
         with_faces: bool,
+        max_order: Option<i64>,
     ) -> PyResult<()> {
         let mut base_attr = serde_json::Map::new();
         if let Some(a) = &attr {
@@ -737,6 +737,12 @@ impl PySimplicialComplex {
                 // `frozenset(members) in ...`: members that are not iterable, or hold an unhashable
                 // element, raise CPython's own TypeError before the duplicate-id check.
                 if !members.is_truthy()? {
+                    continue;
+                }
+                // XGI checks the id before `max_order`: a taken id warns, through the call below.
+                if self.edge_ids.get_key(&idx)?.is_none()
+                    && self.add_truncated(py, &members, max_order, with_faces, false)?
+                {
                     continue;
                 }
                 py.import("builtins")?
@@ -858,6 +864,15 @@ impl PySimplicialComplex {
                     (current.get_item(0)?, Some(current.get_item(1)?), m)
                 }
             };
+            // XGI spends an auto id on the dropped simplex in formats 1 and 3.
+            let spend_id = matches!(fmt, Fmt::One | Fmt::Three);
+            if self.add_truncated(py, &members, max_order, with_faces, spend_id)? {
+                match iter.next() {
+                    Some(r) => current = r?,
+                    None => break,
+                }
+                continue;
+            }
             let mut merged = base_attr.clone();
             for (k, v) in extra_attrs {
                 merged.insert(k, v);
@@ -870,6 +885,85 @@ impl PySimplicialComplex {
             }
         }
         Ok(())
+    }
+
+    /// `max_order` truncation for `add_simplices_from`. Returns false, changing nothing, when the
+    /// simplex is added as usual: no `max_order`, it fits (at most `max_order + 1` members), it is
+    /// empty, or it is already in the complex (XGI checks those two first and skips the simplex).
+    /// Otherwise the simplex itself is dropped and its faces of order at most `max_order` are added
+    /// without attributes; with `max_order < 1` that leaves only its nodes. XGI 1.1 adds every proper
+    /// face of size >= 2 instead, whatever `max_order` is (D44). `spend_id` gives the dropped simplex
+    /// the next auto id first, so the faces come after it.
+    fn add_truncated(
+        &mut self,
+        py: Python<'_>,
+        members: &Bound<'_, PyAny>,
+        max_order: Option<i64>,
+        with_faces: bool,
+        spend_id: bool,
+    ) -> PyResult<bool> {
+        let Some(k) = max_order else {
+            return Ok(false);
+        };
+        let Ok(it) = members.try_iter() else {
+            return Ok(false); // the usual path raises XGI's error
+        };
+        let mut objs: Vec<Bound<PyAny>> = Vec::new();
+        for m in it {
+            objs.push(m?);
+        }
+        let n = objs.len() as i64;
+        if n == 0 || n <= k.saturating_add(1) {
+            return Ok(false);
+        }
+        let mut keys = Vec::with_capacity(objs.len());
+        for o in &objs {
+            match self.node_ids.get_key(o)? {
+                Some(key) => keys.push(key),
+                None => break,
+            }
+        }
+        if keys.len() == objs.len() && self.inner.has_simplex(&keys) {
+            return Ok(false);
+        }
+        self.frozen_check()?;
+        if spend_id {
+            let next = self.inner.next_edge_id();
+            self.inner.update_uid_counter(next);
+        }
+        let size = k.saturating_add(1);
+        if size < 2 {
+            for o in &objs {
+                let key = self.node_ids.intern(o)?;
+                if !self.inner.has_node(&key) {
+                    self.inner
+                        .add_node(&key, Value::Object(serde_json::Map::new()));
+                }
+            }
+            return Ok(true);
+        }
+        let size = size as usize;
+        // Every `size`-subset in lexicographic index order; each brings its own faces.
+        let mut pick: Vec<usize> = (0..size).collect();
+        loop {
+            let face = PyTuple::new(py, pick.iter().map(|&i| &objs[i]))?;
+            self.add_simplex_impl_attrs(
+                py,
+                face.as_any(),
+                None,
+                serde_json::Map::new(),
+                with_faces,
+                false,
+            )?;
+            let Some(i) = (0..size).rev().find(|&i| pick[i] != i + objs.len() - size) else {
+                break;
+            };
+            pick[i] += 1;
+            for j in i + 1..size {
+                pick[j] = pick[j - 1] + 1;
+            }
+        }
+        Ok(true)
     }
 
     /// Register every core edge id not yet known to `self.edge_ids` as a fresh Python `int` id —
@@ -1221,7 +1315,7 @@ impl PySCEdgeView {
     }
 
     /// Sub-view of maximal simplices (not a face of any other simplex).
-    #[pyo3(signature = (strict=true))]
+    #[pyo3(signature = (strict=false))]
     fn maximal(&self, py: Python<'_>, strict: bool) -> PyResult<Py<PyList>> {
         let sc = self.sc.borrow(py);
         let mut member_sets: Vec<(String, std::collections::BTreeSet<String>)> = sc
@@ -1435,4 +1529,12 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     func.setattr("__module__", "hypergraph_rs")?;
     m.add_function(func)?;
     Ok(())
+}
+
+/// `max_order=None` or an int (XGI compares it with `len(members)`).
+fn max_order_arg(max_order: Option<Bound<'_, PyAny>>) -> PyResult<Option<i64>> {
+    match max_order {
+        Some(m) if !m.is_none() => Ok(Some(m.extract::<i64>()?)),
+        _ => Ok(None),
+    }
 }

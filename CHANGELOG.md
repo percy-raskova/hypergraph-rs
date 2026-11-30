@@ -115,6 +115,26 @@ break code written against 0.2.0; they come first.
 
 - The Bevy crate's floor is 1.97.1 (Bevy 0.20.1's); the rest of the workspace keeps its own.
 
+### Fixed
+
+Silent differences from XGI 1.1 that the 2026-11-30 parity audit found. Each gave a wrong result with no
+error. The evidence is in `docs/superpowers/specs/evidence/2026-11-30-parity-audit-fixes.md`.
+
+- **`edges.maximal()` defaults to `strict=False`**, as XGI does, on `Hypergraph` and `SimplicialComplex`.
+  It defaulted to `strict=True`, which drops duplicated maximal edges.
+- **`SimplicialComplex(incoming_data=...)`** builds the complex. The parameter was named
+  `incoming_simplices`, so the keyword was stored as a network attribute and the complex came out empty.
+- **`add_simplices_from` and `add_weighted_simplices_from` take `max_order`.** `add_simplices_from` stored the
+  keyword as an attribute on every simplex, and `add_weighted_simplices_from` raised `NotImplementedError`.
+  A simplex larger than `max_order` is replaced by its faces up to `max_order`, as XGI's docstring says. XGI's
+  code adds every proper face instead, so the two differ when `max_order` is below the simplex's order minus 1
+  (D44).
+- **`cleanup()` returns the network** on `Hypergraph` and `DiHypergraph`: the network itself in place, a copy
+  with `in_place=False`. It returned `None` in place (D34, now retired).
+- **`seed=None` draws a fresh seed** in every seeded Python function, so two unseeded calls differ, as in
+  XGI. It meant seed 0, so unseeded ensembles were copies of one sample. The Rust crate keeps `None` as seed 0
+  (D43, reworded).
+
 ### Not yet mirrored
 
 These existed in XGI 0.10.2 and are still deferred stubs or registered gaps: the three block-model generators

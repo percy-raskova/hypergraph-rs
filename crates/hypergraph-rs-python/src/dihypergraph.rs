@@ -657,21 +657,23 @@ impl PyDiHypergraph {
     /// `DH.cleanup(isolates=False, empties=False, relabel=True, in_place=True)` (XGI 1.1).
     #[pyo3(signature = (isolates=false, empties=false, relabel=true, in_place=true))]
     fn cleanup(
-        &mut self,
-        py: Python<'_>,
+        slf: &Bound<'_, Self>,
         isolates: bool,
         empties: bool,
         relabel: bool,
         in_place: bool,
-    ) -> PyResult<Option<Py<PyDiHypergraph>>> {
+    ) -> PyResult<Py<PyDiHypergraph>> {
+        let py = slf.py();
+        let mut guard = slf.borrow_mut();
+        let this = &mut *guard;
         if in_place {
-            self.frozen_check()?;
+            this.frozen_check()?;
         }
         let mut work = PyDiHypergraph {
-            inner: self.inner.copy(),
-            node_ids: self.node_ids.clone_via_py(py),
-            edge_ids: self.edge_ids.clone_via_py(py),
-            net_attr: self.net_attr.clone(),
+            inner: this.inner.copy(),
+            node_ids: this.node_ids.clone_via_py(py),
+            edge_ids: this.edge_ids.clone_via_py(py),
+            net_attr: this.net_attr.clone(),
         };
         if !empties {
             let e: Vec<String> = work
@@ -698,13 +700,15 @@ impl PyDiHypergraph {
             work = work.relabel_to_integers(py)?;
         }
         if in_place {
-            self.inner = work.inner;
-            self.node_ids = work.node_ids;
-            self.edge_ids = work.edge_ids;
-            self.net_attr = work.net_attr;
-            Ok(None)
+            this.inner = work.inner;
+            this.node_ids = work.node_ids;
+            this.edge_ids = work.edge_ids;
+            this.net_attr = work.net_attr;
+            drop(guard);
+            // XGI returns the cleaned network on every path, `self` when in place (the retired D34).
+            Ok(slf.clone().unbind())
         } else {
-            Ok(Some(Py::new(py, work)?))
+            Ok(Py::new(py, work)?)
         }
     }
 
