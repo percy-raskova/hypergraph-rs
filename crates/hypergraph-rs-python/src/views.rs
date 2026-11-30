@@ -1167,7 +1167,7 @@ impl PyEdgeView {
     }
 
     /// Sub-view of maximal edges (not a subset of any other edge). XGI parity: `H.edges.maximal()`.
-    #[pyo3(signature = (strict=true))]
+    #[pyo3(signature = (strict=false))]
     fn maximal(&self, py: Python<'_>, strict: bool) -> PyEdgeView {
         let hg = self.hg.borrow(py);
         let filtered = hg.inner.edges().maximal(strict).ids().to_vec();

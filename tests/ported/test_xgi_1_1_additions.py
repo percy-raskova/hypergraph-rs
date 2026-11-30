@@ -92,8 +92,7 @@ def test_add_weighted_simplices_from_sets_weights():
     S = xgi.SimplicialComplex()
     S.add_weighted_simplices_from([(0, 1, 0.3), (0, 2, 0.8)])
     assert [S.edges[e]["weight"] for e in S.edges] == [0.3, 0.8]  # SC edge views have no attrs stat
-    with pytest.raises(NotImplementedError):
-        S.add_weighted_simplices_from([(1, 2, 3, 0.5)], max_order=1)
+    # max_order: tests/ported/test_parity_audit_fixes.py
 
 
 def test_weighted_adds_refuse_a_frozen_graph():

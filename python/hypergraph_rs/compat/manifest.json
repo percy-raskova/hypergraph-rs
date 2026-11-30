@@ -217,14 +217,6 @@
       "xgi": "Persists; downstream merge_duplicate_edges(merge_rule='union') then sees the attributes."
     },
     {
-      "api": "Hypergraph.cleanup() and Hypergraph.cleanup(in_place=True) \u2014 the DEFAULT path",
-      "class": "divergence",
-      "id": "D34",
-      "ours": "Returns None on the default and in_place=True paths. in_place=False returns a Hypergraph and AGREES with xgi.",
-      "reason": "Opposite direction from D8 (where dropping the return value is the conformant choice). `x = H.cleanup()` binds None and the next attribute access raises. ARITY CORRECTED 2026-07-30: the first draft named in_place=False, which is the one path that agrees; the divergence is on the default path everyone calls. Re-measured 2026-11-30 against XGI 1.1: unchanged, only the line number moved.",
-      "xgi": "Returns the cleaned Hypergraph on all three paths (hypergraph.py:1602 `return _H` in XGI 1.1)."
-    },
-    {
       "api": "hypergraph_rs.exception.XGIError",
       "class": "divergence",
       "id": "D35",
@@ -292,9 +284,17 @@
       "api": "Every seeded random generator (watts_strogatz_hypergraph, network_geometry_flavor, simplicial_chung_lu_hypergraph, random_nested_hypergraph, and the rest)",
       "class": "divergence",
       "id": "D43",
-      "ours": "The same seed gives the same result in the library, but not XGI's result: the draws come from a PCG64 stream, not numpy's. seed=None is deterministic too (seed 0), except energy_distribution callables in network_geometry_flavor, which get numpy's fresh entropy as in XGI.",
-      "reason": "Seeded parity with numpy's streams is not a goal: the library promises the same statistical properties, which tests/test_generator_statistics.py checks against XGI 1.1 over 200 seeds per parameter set. Rust and Python users of 0.3.0 also get other hypergraphs than 0.2.0 gave for watts_strogatz_hypergraph.",
-      "xgi": "numpy.random.default_rng(seed): seed=None draws fresh entropy, so two unseeded calls differ."
+      "ours": "The same seed gives the same result in the library, but not XGI's result: the draws come from a PCG64 stream, not numpy's. seed=None draws a fresh seed from os.urandom, so two unseeded calls differ, as in XGI.",
+      "reason": "Seeded parity with numpy's streams is not a goal: the library promises the same statistical properties, which tests/test_generator_statistics.py checks against XGI 1.1 over 200 seeds per parameter set. Rust and Python users of 0.3.0 also get other hypergraphs than 0.2.0 gave for watts_strogatz_hypergraph. Until the 2026-11-30 parity audit the Python layer read seed=None as seed 0, so unseeded ensembles were N copies of one sample; that half is gone. The Rust crate keeps None as seed 0.",
+      "xgi": "numpy.random.default_rng(seed): the same seed gives numpy's stream; seed=None draws fresh entropy, so two unseeded calls differ."
+    },
+    {
+      "api": "SimplicialComplex.add_simplices_from(ebunch, max_order=k) and add_weighted_simplices_from(..., max_order=k), for a simplex of more than k + 2 members",
+      "class": "upstream-bug",
+      "id": "D44",
+      "ours": "The simplex is dropped and its faces of order at most k are added without attributes (with k < 1, only its nodes): add_simplices_from([[1, 2, 3, 4]], max_order=1) gives the 6 edges of size 2, _edge_uid 7.",
+      "reason": "XGI's docstring says the subfaces are added up to max_order; its code ignores k once a simplex is too large. The library follows the docstring. XGI's own test (test_add_simplices_from) uses only k = len - 2, where both agree. Found by the 2026-11-30 parity audit.",
+      "xgi": "The simplex is dropped and every proper face of size >= 2 is added whatever k is (simplicialcomplex.py:496 and :591, powerset(members, include_singletons=False)): the same call also adds the 4 triangles, order 2 > max_order, _edge_uid 11. With k = len - 2 the two agree."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -590,9 +590,9 @@
         "test": "test_add_edges_from_dict"
       },
       {
-        "class": "deferred-symbol",
+        "class": "binding-gap",
         "path": "core/test_simplicialcomplex.py",
-        "reason": "deferred: uses add_simplices_from(..., max_order=...) \u2014 XGI's max_order truncation kwarg is not built (no phase implemented it; not in the Task 7 scope any binding wired).",
+        "reason": "max_order is built (D44 for max_order below len - 2, which this test does not reach) and the rest of the test passes when run by hand; it stops at its first assertion, S1.nodes == S2.nodes, because SCNodeView has no __eq__, and its next one calls max_edge_order(S), which takes only a Hypergraph.",
         "test": "test_add_simplices_from"
       },
       {
@@ -618,12 +618,6 @@
         "path": "core/test_simplicialcomplex.py",
         "reason": "deferred: same core-gap as test_remove_node (also calls SC.remove_node).",
         "test": "test_issue_445"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "core/test_views.py",
-        "reason": "deferred: SCEdgeView.maximal()/scoped-call not yet ported for SimplicialComplex (Task 7 rebuild still open in this pass); tracked for the simplicial-complex tier, not a P0-tier gap.",
-        "test": "test_maximal"
       },
       {
         "class": "binding-gap",
