@@ -51,7 +51,7 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
   within 0.4.0. The evidence is in `docs/superpowers/specs/evidence/2026-11-30-signature-parity.md` and
   `2026-11-30-stats-parity.md`.
 - **Dependency floors are honest.** The lowest versions `Cargo.toml` allowed did not resolve, build or pass
-  the tests. The floors are now `indexmap` 2.13, `serde` 1.0.225, `serde_json` 1.0.85, `thiserror` 2.0.12 and
+  the tests. The floors are now `indexmap` 2.13, `serde` 1.0.228, `serde_json` 1.0.85, `thiserror` 2.0.12 and
   `sprs` 0.11.4. With the newest versions, which Cargo picks by default, nothing changes. CI now builds and
   tests the crate at the lowest versions the requirements allow.
 
@@ -81,6 +81,25 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
 - In Rust, `DiHypergraph::node_attrs_mut` and `edge_attrs_mut`, as `Hypergraph` has.
 - `tests/ported/test_stats_differential.py` compares every built-in stat with XGI 1.1 on random hypergraphs and
   directed hypergraphs: values and their types, reductions, names, multi-stats, `filterby`.
+- A stress layout in `geometry`: `stress_layout` (from a `Hypergraph`, with a length for each
+  membership) and `incidence_stress_layout` (from plain ids). Nodes and hyperedges are placed on
+  the plane so that the distance between any two is as close as it can be to their distance along
+  memberships, by stress majorization from a pivot MDS start. `StressLayout` carries the places
+  and a `StressReport`: the stress, the root mean square relative error of the drawn distances,
+  the largest gradient left, the sweeps, whether it converged, and the number of joined parts.
+  Parts that no chain of memberships joins are laid out alone and set in rows, `gap` apart.
+  `StressParams` holds the tolerance, the most sweeps, the gap and the most vertices a part may
+  have (`DEFAULT_TOLERANCE`, `DEFAULT_MAX_SWEEPS`, `DEFAULT_MAX_VERTICES`). The same input gives
+  the same bits on every machine. `GeometryError` gains `DuplicateId`, `UnknownNode`,
+  `DuplicateMember`, `BadLength` and `TooManyVertices`.
+- A topology crate, `hypergraph-rs-topology` (not published), with `TopologyPlugin`: each
+  frame is laid out by `geometry::stress_layout` and the fit sent as `TopologySolved`; a new
+  layout is turned to face the last by a rigid motion (`rigid_fit`); Rapier bodies are pulled to
+  their places and set exactly on them at rest; lenses: a frame names the `Measure`s its
+  memberships carry (`MemberFrame::weights`), and `ShowLens` lays the view out by one of
+  them, the others measured ahead in the background; membranes, pulses, and a pointer that
+  picks, drags and flings; the `topology` and `bench` examples. `mise run rust:topology`
+  checks it, with and without its `deterministic` feature.
 
 ### Fixed
 
@@ -105,6 +124,10 @@ Silent differences that the stats port and its differential test found:
 - **Setting an attribute on a `DiHypergraph` edge moved the edge** to the end of `DH.edges`.
 - **Removing a node kept the ids of the edges it removed** (`strong=True`, or an edge left empty with
   `remove_empty=True`), so `has_edge` stayed `True` for them.
+
+### Rust version
+
+- The topology crate's floor is 1.97.1, like the Bevy crate's.
 
 ## [0.3.0] - 2026-11-30
 

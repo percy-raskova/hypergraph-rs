@@ -1,7 +1,9 @@
 //! Geometry for weighted sets and fixed placements.
 //!
 //! This module draws the outline of a hyperedge from the numbers on its memberships, places nodes at a weighted
-//! mix of given positions, and spreads overlapping points apart. Everything is a pure function of its input.
+//! mix of given positions, spreads overlapping points apart, and lays out a whole hypergraph so that drawn
+//! distances stand for distances in the hypergraph, with a report of how well they do. Everything is a pure
+//! function of its input.
 //!
 //! # Determinism
 //!
@@ -21,13 +23,18 @@
 //!    shimmer when its extent changes.
 //! 4. The same input gives the same bits on every run.
 //!
+//! The stress layout ([`stress_layout`]) is the exception to rule 2: it measures every pair at once, so adding a
+//! node anywhere in a connected part can move every vertex of that part. Parts not joined to the change keep their
+//! shape, though the packing may move them.
+//!
 //! Easing between one call's result and the next belongs to the caller.
 //!
 //! # The two layers
 //!
-//! The lower layer works on plain points and numbers: [`barycentre`], [`corner_mix`], [`spread`], [`iso_lines`]
-//! and [`weighted_outline`]. The upper layer reads a [`Hypergraph`](crate::Hypergraph) through the reads the core
-//! already serves (`node_ids` and `members_with_data`): [`anchored_placement`] and [`edge_outline`]. The number on
+//! The lower layer works on plain points and numbers: [`barycentre`], [`corner_mix`], [`spread`], [`iso_lines`],
+//! [`weighted_outline`] and [`incidence_stress_layout`]. The upper layer reads a [`Hypergraph`](crate::Hypergraph)
+//! through the reads the core already serves (`node_ids`, `edge_ids` and `members_with_data`):
+//! [`anchored_placement`], [`edge_outline`] and [`stress_layout`]. The number on
 //! a membership is read through a closure the caller gives, so the membership value may be of any type.
 //!
 //! # Example
@@ -80,6 +87,7 @@ mod outline;
 mod place;
 mod positions;
 mod spread;
+mod stress;
 
 pub use contour::{contains, iso_lines, signed_area, ClosedPath, ScalarGrid};
 pub use error::GeometryError;
@@ -90,6 +98,10 @@ pub use outline::{
 pub use place::{anchored_placement, barycentre, corner_mix};
 pub use positions::{Placement, Positions};
 pub use spread::{spread, SpreadParams, SpreadReport, DEFAULT_MAX_NEIGHBOURS};
+pub use stress::{
+    incidence_stress_layout, stress_layout, StressLayout, StressParams, StressReport,
+    DEFAULT_MAX_SWEEPS, DEFAULT_MAX_VERTICES, DEFAULT_TOLERANCE,
+};
 
 /// A point `(x, y)`.
 pub type Point = (f64, f64);
