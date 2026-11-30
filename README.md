@@ -139,6 +139,12 @@ beats. It turns on only the Bevy features `std` and `bevy_pbr` (its example adds
 (Bevy's), and is not published. Its
 [README](crates/hypergraph-rs-bevy/README.md) says how to use it and how to run the example.
 
+`crates/hypergraph-rs-topology` is a live view of the same hypergraph, simulated by
+[Rapier](https://rapier.rs): nodes are bodies, each hyperedge a hub that holds its members on
+springs, and the person can drag and fling them. It is kept apart from the field crate, which
+simulates nothing. Same floor, not published; its
+[README](crates/hypergraph-rs-topology/README.md) says how to feed it and what it costs.
+
 ## Rust version
 
 The minimum Rust version is 1.90, for the workspace and for every feature of the core crate.

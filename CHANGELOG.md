@@ -62,6 +62,10 @@ All notable changes to this project are written here. The format follows
 ### Rust version
 
 - The Bevy crate's floor is 1.97.1 (Bevy 0.20.1's); the rest of the workspace keeps its own.
+- A topology crate, `hypergraph-rs-topology` (not published), with `TopologyPlugin`: nodes as
+  Rapier bodies, hyperedges as hubs holding their members on springs, membranes, pulses, and
+  a pointer that picks, drags and flings; the `topology` and `bench` examples.
+  `mise run rust:topology` checks it, with and without its `deterministic` feature.
 - The minimum Rust version is now 1.90, up from 1.85. It is the lowest version the newest
   dependencies allow, and it holds for the workspace and for every feature.
 - In 0.1.0 the floor of 1.85 did not hold for `cells3d` and `raster-png`: `h3o` 0.10 needed
