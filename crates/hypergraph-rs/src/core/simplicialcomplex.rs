@@ -113,6 +113,66 @@ impl<N, E, M> SimplicialComplex<N, E, M> {
         }
     }
 
+    /// The id the next simplex added without an explicit id will get.
+    /// XGI parity: `S._edge_uid`.
+    pub fn next_edge_id(&self) -> u64 {
+        self.inner.next_edge_id()
+    }
+
+    /// Raise the counter past `idx` (see [`Hypergraph::update_uid_counter`]).
+    pub fn update_uid_counter(&mut self, idx: u64) {
+        self.inner.update_uid_counter(idx);
+    }
+
+    /// Rebuild a complex from its nodes and its simplices in id order, as
+    /// `node_ids()` and `edge_ids()` list them, adding no face: every subface
+    /// of size >= 2 of each simplex must be in the list. The first simplex
+    /// with a face missing gives `SimplexError::NotClosed { idx }`.
+    ///
+    /// An entry is skipped, and the first one kept, when its id is already
+    /// taken or when its member set is already in the complex: the two cases
+    /// in which `add_simplex` is a no-op. No complex built by `add_simplex`
+    /// can list such an entry, so a state pickled from a real complex never
+    /// loses one here; only a hand-made list can.
+    pub fn from_closed_simplices(
+        nodes: Vec<(String, N)>,
+        simplices: Vec<(String, Vec<String>, E)>,
+    ) -> Result<Self, SimplexError>
+    where
+        N: Default,
+        E: Default,
+        M: Default + Clone,
+    {
+        let present: BTreeSet<Vec<String>> = simplices
+            .iter()
+            .map(|(_, members, _)| as_sorted_set(members))
+            .collect();
+        for (id, members, _) in &simplices {
+            let set = as_sorted_set(members);
+            if subfaces(&set)
+                .iter()
+                .any(|face| !face.is_empty() && !present.contains(face))
+            {
+                return Err(SimplexError::NotClosed { idx: id.clone() });
+            }
+        }
+        let mut complex = Self::new();
+        complex.add_nodes_from(nodes);
+        let mut added: std::collections::HashSet<Vec<String>> = std::collections::HashSet::new();
+        for (id, members, attrs) in simplices {
+            let set = as_sorted_set(&members);
+            if added.contains(&set) || complex.inner.has_edge(&id) {
+                continue;
+            }
+            added.insert(set.clone());
+            complex
+                .inner
+                .add_edge(set, Some(id), attrs)
+                .expect("the id was checked free just above");
+        }
+        Ok(complex)
+    }
+
     /// Number of nodes. XGI parity: `S.num_nodes`.
     pub fn num_nodes(&self) -> usize {
         self.inner.num_nodes()
@@ -177,6 +237,24 @@ impl<N, E, M> SimplicialComplex<N, E, M> {
         self.inner.edge_ids()
     }
 
+    /// The ids of the simplices a node is a member of, in insertion order. XGI parity:
+    /// `S.nodes.memberships(n)`.
+    pub fn memberships(&self, node_id: &str) -> Option<Vec<String>> {
+        self.inner.memberships(node_id)
+    }
+
+    /// Node ids with the same simplex-membership set, grouped over the whole complex: groups of two
+    /// or more, in order of first occurrence. XGI parity: `S.nodes.duplicate_groups()`.
+    pub fn node_duplicate_groups(&self) -> Vec<Vec<String>> {
+        self.inner.nodes().duplicate_groups()
+    }
+
+    /// Simplex ids with the same member set, grouped over the whole complex (empty for a valid
+    /// complex). XGI parity: `S.edges.duplicate_groups()`.
+    pub fn edge_duplicate_groups(&self) -> Vec<Vec<String>> {
+        self.inner.edges().duplicate_groups()
+    }
+
     /// Whether a simplex with exactly these members is present (by member-set,
     /// not id). XGI parity: `S.has_simplex(simplex)` (simplicialcomplex.py:783-806).
     pub fn has_simplex(&self, members: &[String]) -> bool {
@@ -207,23 +285,10 @@ impl<N, E, M> SimplicialComplex<N, E, M> {
         M: Default + Clone,
     {
         let set = as_sorted_set(&members);
-        // D1: XGI's docstring claims empty simplices cannot be added; the
-        // runtime CREATES one. A repeat empty add is a no-op via the
-        // has_simplex check below (an empty set is a member of itself).
-        if self.has_simplex(&set) {
+        // A no-op add (duplicate members or duplicate idx) adds no faces either.
+        if !self.add_top_simplex(members, idx, attrs) {
             return Ok(());
         }
-        if let Some(id) = &idx {
-            if self.inner.has_edge(id) {
-                return Ok(()); // duplicate idx -> no-op (XGI warns+returns)
-            }
-        }
-        // Top simplex. `add_edge` has no member-count floor to pass — it
-        // accepts an empty member list exactly as it accepts any other (see
-        // the documentation-defect fix on `Hypergraph::add_empty_edge`,
-        // same D1 register entry this function's own comment above cites);
-        // an empty `set` here (the empty-simplex case) succeeds the same way.
-        let _ = self.inner.add_edge(set.clone(), idx, attrs);
         // Missing subfaces (size >= 2), attribute-free.
         for face in subfaces(&set) {
             if face.is_empty() || self.has_simplex(&face) {
@@ -233,6 +298,55 @@ impl<N, E, M> SimplicialComplex<N, E, M> {
         }
         self.invalidate();
         Ok(())
+    }
+
+    /// Add only the top simplex, leaving its subfaces out: the complex is not closed until
+    /// [`close`](Self::close) runs. XGI does this by accident: `add_simplices_from` collects the
+    /// subfaces and adds them after its loop, so an error inside the loop leaves the simplices read
+    /// so far without their faces; the Python bindings mirror that state. Same no-op rules as
+    /// [`add_simplex`](Self::add_simplex).
+    pub fn add_simplex_without_faces(
+        &mut self,
+        members: Vec<String>,
+        idx: Option<String>,
+        attrs: E,
+    ) -> Result<(), SimplexError>
+    where
+        N: Default,
+        E: Default,
+        M: Default + Clone,
+    {
+        self.add_top_simplex(members, idx, attrs);
+        Ok(())
+    }
+
+    /// Adds the top simplex; returns whether it was added (false for a no-op).
+    fn add_top_simplex(&mut self, members: Vec<String>, idx: Option<String>, attrs: E) -> bool
+    where
+        N: Default,
+        E: Default,
+        M: Default + Clone,
+    {
+        let set = as_sorted_set(&members);
+        // D1: XGI's docstring claims empty simplices cannot be added; the
+        // runtime CREATES one. A repeat empty add is a no-op via the
+        // has_simplex check below (an empty set is a member of itself).
+        if self.has_simplex(&set) {
+            return false;
+        }
+        if let Some(id) = &idx {
+            if self.inner.has_edge(id) {
+                return false; // duplicate idx -> no-op (XGI warns+returns)
+            }
+        }
+        // Top simplex. `add_edge` has no member-count floor to pass — it
+        // accepts an empty member list exactly as it accepts any other (see
+        // the documentation-defect fix on `Hypergraph::add_empty_edge`,
+        // same D1 register entry this function's own comment above cites);
+        // an empty `set` here (the empty-simplex case) succeeds the same way.
+        let _ = self.inner.add_edge(set, idx, attrs);
+        self.invalidate();
+        true
     }
 
     /// `add_edge` is not available on a simplicial complex.

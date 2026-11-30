@@ -26,14 +26,22 @@ stubs: they do nothing yet.
 
 ## Use it
 
-It is not on crates.io yet. Depend on it from git:
+Add it from crates.io:
+
+```sh
+cargo add hypergraph-rs
+```
+
+To follow `main` between releases, depend on it from git, and pin a commit with `rev = "..."`
+if you want a build that does not move:
 
 ```toml
 [dependencies]
 hypergraph-rs = { git = "https://github.com/percy-raskova/hypergraph-rs" }
 ```
 
-Pin a commit with `rev = "..."` if you want a build that does not move.
+The API reference is on [docs.rs](https://docs.rs/hypergraph-rs). Only the core crate is
+published; the other crates in this repository are not.
 
 ## Quick start
 
@@ -126,9 +134,15 @@ do not carry the value. See `cargo run -p hypergraph-rs --example membership_dat
 
 A Python package follows XGI's names. It is built from `crates/hypergraph-rs-python` with
 [maturin](https://www.maturin.rs). A conformance gate replays XGI's own test suite against it
-and checks it against a pinned XGI 0.10.2: run it with `mise run py:gate` (it needs a `.venv`
-with XGI and the test tools, as `.github/workflows/ci.yml` sets one up). Nothing is published
-to PyPI.
+and checks it against XGI, pinned at exactly 1.1: run it with `mise run py:gate` (it needs a
+`.venv` with XGI and the test tools, as `.github/workflows/ci.yml` sets one up). Nothing is
+published to PyPI.
+
+The copied tests in `tests/ported` carry XGI's license in `tests/ported/LICENSE-XGI.md`. The
+known differences from XGI are measured in `compat/divergences.toml`. Three parts of XGI 1.1
+are not mirrored yet, each the subject of a later plan: the online data loaders, user-defined
+statistics (`nodestat_func` and its siblings), and XGI's documentation examples run as tests.
+Drawing with matplotlib and `xgi.skill` are out of scope. `CHANGELOG.md` lists the rest.
 
 ## Bevy
 
@@ -172,4 +186,5 @@ To report a vulnerability, see `SECURITY.md`.
 
 ## License
 
-BSD-3-Clause, the same license as XGI. See `LICENSE`.
+BSD-3-Clause, the same license as XGI. See `LICENSE`. The crate is a port of XGI, so it also
+carries XGI's license, in `crates/hypergraph-rs/LICENSE-XGI.md`.

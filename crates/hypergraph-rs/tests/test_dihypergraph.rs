@@ -523,3 +523,42 @@ fn test_add_node_existing_replaces_attrs() {
     assert_eq!(h.num_nodes(), 1);
     assert_eq!(h.node_attrs("a").unwrap(), &serde_json::json!({"y": 2}));
 }
+
+#[test]
+fn next_edge_id_follows_auto_ids_and_explicit_numeric_ids() {
+    let mut dh: DiHypergraph = DiHypergraph::new();
+    assert_eq!(dh.next_edge_id(), 0);
+    dh.add_edge(vec!["a".into()], vec!["b".into()], None, v())
+        .unwrap();
+    dh.add_edge(vec!["b".into()], vec!["c".into()], Some("7".into()), v())
+        .unwrap();
+    assert_eq!(dh.next_edge_id(), 8);
+    dh.update_uid_counter(3);
+    assert_eq!(dh.next_edge_id(), 8);
+    dh.update_uid_counter(10);
+    assert_eq!(dh.next_edge_id(), 11);
+}
+
+#[test]
+fn update_uid_counter_saturates_at_u64_max() {
+    let mut dh: DiHypergraph = DiHypergraph::new();
+    dh.update_uid_counter(u64::MAX);
+    assert_eq!(dh.next_edge_id(), u64::MAX);
+}
+
+#[test]
+fn an_explicit_edge_id_of_u64_max_does_not_overflow_the_counter() {
+    let max = u64::MAX.to_string();
+    let mut dh: DiHypergraph = DiHypergraph::new();
+    dh.add_edge(
+        vec!["a".into()],
+        vec!["b".into()],
+        Some(max.clone()),
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(dh.next_edge_id(), u64::MAX);
+    let mut dh: DiHypergraph = DiHypergraph::new();
+    dh.add_node_to_edge(&max, "a", DiRole::Tail).unwrap();
+    assert_eq!(dh.next_edge_id(), u64::MAX);
+}

@@ -1,13 +1,16 @@
 # compat/divergences.toml
 #
 # A measured register of deliberate, observable differences between
-# hypergraph-rs and real xgi 0.10.2, verified by direct execution against
-# both libraries (docs/superpowers/specs/evidence/
-# 2026-07-30-divergence-register-measurement.md). 36 entries: D1-D17 (the
-# register originally promoted from tests/conformance/main.rs, spec §4 C1)
-# supplies 12 of them; the remaining 24 carry REV- and higher D-numbers found
-# by measuring the PyO3 surface directly, which the Rust conformance harness
-# structurally cannot observe.
+# hypergraph-rs and real XGI 1.1, verified by direct execution against
+# both libraries. 37 entries. First measured against XGI 0.10.2
+# (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
+# re-measured against XGI 1.1 at the 0.3.0 close
+# (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
+# retired D11, D14 and D17, reworded D7, D9, D30, D34 and D36, and added D40-D43.
+# D1-D17 come from the register first promoted from tests/conformance/main.rs
+# (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
+# surface directly, which the Rust conformance harness cannot observe. D42 is
+# the one Rust-only entry.
 #
 # A symbol's ABSENCE from this file is NOT a statement that it is verified
 # equivalent to xgi — it may simply be unmeasured.
@@ -18,7 +21,7 @@
 #   id     = "D3"                       # the register number
 #   api    = "Hypergraph.add_edge"      # the affected public surface
 #   ours   = "..."                      # what hypergraph-rs does
-#   xgi    = "..."                      # what XGI 0.10.2 does
+#   xgi    = "..."                      # what XGI 1.1 does
 #   class  = "divergence"               # taxonomy class
 #   reason = "..."                      # why the difference exists
 #
@@ -59,25 +62,18 @@ class = "divergence"
 reason = "Task 2's owner-upgrade gave the Di core insertion order; it leaks into a Python list here. Directed only — the undirected control is identical at every seed. tail/head/dimembers/memberships are sets on both and must NOT be reported."
 [[divergence]]
 id = "D7"
-api = "Hypergraph/DiHypergraph/SimplicialComplex add_node, add_nodes_from, add_edge, add_edges_from, add_simplex — a None id"
+api = "Hypergraph/DiHypergraph add_node, add_nodes_from, add_edge, add_edges_from; SimplicialComplex add_node, add_simplices_from — a None id"
 ours = "None is stringified to the core key \"None\" and silently accepted as a node."
-xgi = "IDDict.__setitem__ raises XGIError('None cannot be a node or edge'); SC.add_simplex raises ValueError."
+xgi = "IDDict.__setitem__ raises XGIError('None cannot be a node or edge'). SimplicialComplex.add_simplex raises ValueError on both sides."
 class = "divergence"
-reason = "Missing shape validation at the binding boundary (the Phase-7 obligation D7 assigns to the binding). Reproduces on 6 entry points across all three classes. idx=None correctly means auto-assign on both."
+reason = "Missing shape validation at the binding boundary (the Phase-7 obligation D7 assigns to the binding). Re-measured 2026-11-30 against XGI 1.1 on 10 entry points: 9 diverge as above; SimplicialComplex.add_simplex agrees (ValueError on both). idx=None correctly means auto-assign on both."
 [[divergence]]
 id = "D9"
 api = "DiHypergraph.remove_node(n, strong=True) / remove_nodes_from(..., strong=True)"
 ours = "Deletes incident edges AND cleans surviving nodes' reverse index: degree 0, isolates reported, a second removal succeeds."
-xgi = "dihypergraph.py:417-420 deletes _edge without reverse-index cleanup: surviving nodes keep dangling refs, degree/memberships/dimemberships/isolates disagree, and a second removal raises IDNotFound."
+xgi = "dihypergraph.py:476-479 (XGI 1.1) deletes _edge without reverse-index cleanup: surviving nodes keep dangling refs, degree/memberships/dimemberships/isolates disagree, and a second removal raises IDNotFound."
 class = "upstream-bug"
-reason = "Undirected remove_node is fully conformant across the 2x2 flag matrix; only the directed strong path diverges."
-[[divergence]]
-id = "D11"
-api = "Hypergraph.add_node_to_edge / DiHypergraph.add_node_to_edge with a numeric edge id"
-ours = "Bumps the auto-id counter, so a following auto add_edge gets id 6 (edges ['5','6'])."
-xgi = "Never touches the counter (edges ['0','5']); a later auto id can silently overwrite the edge."
-class = "divergence"
-reason = "Deliberate extension of the D3/D4 bump rule to close XGI's collision class. Non-numeric ids agree; the gap widens with larger ids (['0','1','100'] vs ['100','101','102'])."
+reason = "Undirected remove_node is fully conformant across the 2x2 flag matrix; only the directed strong path diverges. Re-measured 2026-11-30 against XGI 1.1: unchanged, only the line numbers moved."
 [[divergence]]
 id = "D12"
 api = "frozen Hypergraph.clear_edges; frozen DiHypergraph.add_node_to_edge / remove_node_from_edge"
@@ -92,20 +88,6 @@ ours = "The copy is frozen (is_frozen True) and refuses add_edge."
 xgi = "The copy is mutable (is_frozen False) and accepts add_edge."
 class = "upstream-bug"
 reason = "XGI's freeze is per-instance method swizzling that a fresh copy never inherits; ours is struct data carried by copy(). is_frozen is a property (not a method) on both."
-[[divergence]]
-id = "D14"
-api = "DiHypergraph.add_edge(<str of length >= 2>)"
-ours = "No exception: creates edge 0 with tail={'a'}, head={'b'}, dropping the rest."
-xgi = "XGIError('Directed edge must be a list or tuple!')."
-class = "divergence"
-reason = "The binding's shape check is get_item(0)/get_item(1), which any str satisfies; XGI uses isinstance(members,(tuple,list)). Length-conditional: 'a' and '' do raise. Same shape-check also gives bytes -> TypeError (xgi XGIError) and [[1]] -> XGIError (xgi IndexError)."
-[[divergence]]
-id = "D17"
-api = "SimplicialComplex.add_simplex(members, idx=<Python-falsy>)"
-ours = "Honours idx=0, '', False, 0.0 literally, creating an edge with that id and type."
-xgi = "`next(_edge_uid) if not idx else idx` — falsy idx is ignored and the next uid is auto-assigned."
-class = "divergence"
-reason = "The binding branches on whether the kwarg was supplied, never on truthiness. The divergence needs id 0 FREE while the uid counter has moved past it — e.g. add_simplex(m0, idx=5) first, then idx=0/''/False/0.0 all diverge identically (xgi auto-assigns 6, ours honours the literal id). If id 0 is occupied instead (e.g. an unadorned auto-id add_simplex first), xgi's `if idx in self._edge` guard fires before the truthiness check for 0/False/0.0 — both refuse with a uid-exists warning, matching ours — and only idx='' still diverges."
 [[divergence]]
 id = "REV-1"
 api = "is_uniform(H) when, after discarding singleton (size-1) edges, the only remaining edge size is 0"
@@ -206,11 +188,11 @@ class = "binding-gap"
 reason = "Already in exclusions.toml (core/test_views.py::test_stat_docstring_forwarding). Native PyO3 classes have no Python function to forward from."
 [[divergence]]
 id = "D30"
-api = "uniform_hypergraph_configuration_model(k, m, seed)"
-ours = "Remainder stubs dropped and within-edge picks deduplicated for bounded termination, so both the EDGE COUNT and the realised degree sequence differ: k={i:3 for i in range(12)}, seed 42 gives 11 edges with degrees [1,2,3x10]."
+api = "uniform_configuration_model(k, m, seed)"
+ours = "Remainder stubs dropped and within-edge picks deduplicated for bounded termination, so both the EDGE COUNT and the realised degree sequence differ: k={i:3 for i in range(12)}, m=3, seed 42 gives 11 edges with degrees [1,2,3x10]."
 xgi = "Stub-matching that warns when k is unrealizable; the same input gives 12 edges with degrees [3]x12, hitting k exactly and emitting no warning."
 class = "divergence"
-reason = "Documented core deviation (uniform.rs); exact parity is unattainable under the bounded-loop policy. Re-verified 2026-07-30 against xgi 0.10.2 — the original wording ('close to but not bit-exact') understated it by omitting the edge-count difference."
+reason = "Documented core deviation (uniform.rs); exact parity is unattainable under the bounded-loop policy. XGI 1.0 renamed uniform_hypergraph_configuration_model to uniform_configuration_model, and the library follows with no alias (Rust and Python). Re-measured 2026-11-30 against XGI 1.1: same numbers."
 [[divergence]]
 id = "D31"
 api = "Hypergraph.merge_duplicate_edges(merge_rule='union')"
@@ -236,9 +218,9 @@ reason = "Same snapshot-copy root cause as D27 but on the PUBLIC view surface, s
 id = "D34"
 api = "Hypergraph.cleanup() and Hypergraph.cleanup(in_place=True) — the DEFAULT path"
 ours = "Returns None on the default and in_place=True paths. in_place=False returns a Hypergraph and AGREES with xgi."
-xgi = "Returns the cleaned Hypergraph on all three paths (hypergraph.py:1518 `return _H`)."
+xgi = "Returns the cleaned Hypergraph on all three paths (hypergraph.py:1602 `return _H` in XGI 1.1)."
 class = "divergence"
-reason = "Opposite direction from D8 (where dropping the return value is the conformant choice). `x = H.cleanup()` binds None and the next attribute access raises. ARITY CORRECTED 2026-07-30: the first draft named in_place=False, which is the one path that agrees; the divergence is on the default path everyone calls."
+reason = "Opposite direction from D8 (where dropping the return value is the conformant choice). `x = H.cleanup()` binds None and the next attribute access raises. ARITY CORRECTED 2026-07-30: the first draft named in_place=False, which is the one path that agrees; the divergence is on the default path everyone calls. Re-measured 2026-11-30 against XGI 1.1: unchanged, only the line number moved."
 [[divergence]]
 id = "D35"
 api = "hypergraph_rs.exception.XGIError"
@@ -249,10 +231,10 @@ reason = "Cross-cutting: every `except xgi.exception.XGIError:` written against 
 [[divergence]]
 id = "D36"
 api = "adjacency_matrix / degree_matrix / incidence_matrix / clique_motif_matrix"
-ours = "dtype float64."
-xgi = "dtype int64."
+ours = "dtype float64 on every path, weighted or not."
+xgi = "dtype int64 for the unweighted matrices and for adjacency_matrix(weighted=True); incidence_matrix(weight=f) takes the dtype of f's values (int64 for int weights, float64 for float weights)."
 class = "divergence"
-reason = "Silent: values agree, dtype does not. Breaks integer-indexing and exact-equality downstream."
+reason = "Silent: values agree, dtype does not. Breaks integer-indexing and exact-equality downstream. Re-measured 2026-11-30 against XGI 1.1: incidence_matrix with float weights now agrees (float64 on both); every other path still differs."
 [[divergence]]
 id = "D37"
 api = "circular_layout / katz_centrality / intersection_profile return containers"
@@ -274,3 +256,31 @@ ours = "draw_nodes and draw_hyperedges are literal aliases of draw (`_require_mp
 xgi = "Three distinct functions. `draw` returns `(ax, (node_collection, dyad_collection, edge_collection))`; `draw_nodes` returns `(ax, node_collection)` and renders only nodes; `draw_hyperedges` returns `(ax, (dyad_collection, edge_collection))` and renders only dyads/hyperedges — each with its own 10-15 styling kwargs (node_fc, node_size, dyad_color, edge_fc, ...)."
 class = "divergence"
 reason = "Measured with matplotlib installed in this repo's .venv against xgi 0.10.2, closing evidence-doc gap 2 (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md §7): 'not re-run (matplotlib), so not in the TOML; verify then add as a D37 sibling.' Same tuple-vs-bare-value family as D37/D24/D25 — the value is right (all three do draw something), the container and the per-symbol behaviour are not. compat/partial_symbols.toml's three `env`-class entries recorded only the missing-matplotlib ImportError path and claimed no other divergence existed; this entry is the call-site divergence that claim denied."
+[[divergence]]
+id = "D40"
+api = "DiHypergraph.nodes.duplicate_groups / DiHypergraph.edges.duplicate_groups"
+ours = "Absent: AttributeError. The undirected and simplicial views have duplicate_groups and agree with XGI."
+xgi = "Inherited from IDView: it groups by the keys of each {in, out} dict, so every node or edge of a non-empty directed network lands in one group."
+class = "upstream-bug"
+reason = "XGI 1.1 added duplicate_groups on IDView; on the directed views it reads the {in, out} dict instead of the members, so its answer is wrong. The library leaves the method out rather than mirror a wrong answer (compat/method_gaps.toml records both gaps)."
+[[divergence]]
+id = "D41"
+api = "Hypergraph._edge_uid / DiHypergraph._edge_uid / SimplicialComplex._edge_uid"
+ours = "Read-only: assigning raises AttributeError (\"attribute '_edge_uid' ... is not writable\"). Reading gives the next auto id, as in XGI, and it survives copy, pickle and removal."
+xgi = "A plain int attribute: H._edge_uid = 7 succeeds and the next auto id is 7. utils.update_uid_counter writes it."
+class = "binding-gap"
+reason = "The counter lives in the Rust core and only rises (update_uid_counter); a binding setter that can lower it would let an auto id collide with an existing one. utils.update_uid_counter stays a deferred stub for the same reason."
+[[divergence]]
+id = "D42"
+api = "Rust crate: generators::pseudofractal_simplicial_complex / generators::apollonian_complex"
+ours = "The (order-1)-faces of each step are visited in the complex's own id order: counts and structure are XGI's, but simplex ids, and from n_iter = 2 on node labels, differ (e.g. order 2, n_iter 2 has XGI's 13 triangles under other labels)."
+xgi = "Missing faces are added by iterating a Python set of tuples of ints, so ids and labels follow CPython's set order."
+class = "divergence"
+reason = "No Rust order reproduces CPython's set order. Rust-only: the Python functions (hypergraph_rs.pseudofractal_simplicial_complex, apollonian_complex) port XGI's code step for step and equal XGI id for id, which tests/test_generator_statistics.py checks for orders 2 and 3, n_iter 0 to 3."
+[[divergence]]
+id = "D43"
+api = "Every seeded random generator (watts_strogatz_hypergraph, network_geometry_flavor, simplicial_chung_lu_hypergraph, random_nested_hypergraph, and the rest)"
+ours = "The same seed gives the same result in the library, but not XGI's result: the draws come from a PCG64 stream, not numpy's. seed=None is deterministic too (seed 0), except energy_distribution callables in network_geometry_flavor, which get numpy's fresh entropy as in XGI."
+xgi = "numpy.random.default_rng(seed): seed=None draws fresh entropy, so two unseeded calls differ."
+class = "divergence"
+reason = "Seeded parity with numpy's streams is not a goal: the library promises the same statistical properties, which tests/test_generator_statistics.py checks against XGI 1.1 over 200 seeds per parameter set. Rust and Python users of 0.3.0 also get other hypergraphs than 0.2.0 gave for watts_strogatz_hypergraph."

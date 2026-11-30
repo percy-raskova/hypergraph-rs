@@ -7,6 +7,8 @@ are all validated against it, so the three files cannot drift into private
 vocabularies.
 """
 
+import re
+
 CLASSES: frozenset[str] = frozenset(
     {
         "deferred-symbol",
@@ -20,3 +22,8 @@ CLASSES: frozenset[str] = frozenset(
         "out-of-scope",
     }
 )
+
+OWNER_PATTERN = re.compile(r"^later:(online-loaders|stat-functions|doc-examples)$")
+"""Who clears an exclusion entry: a later plan of its own. The raise to XGI 1.1 (the plan of 2026-11-21 in plans/)
+cleared every entry its tasks owned, so its task owners are no longer accepted. An entry with no owner is a standing
+gap, and its reason says why."""

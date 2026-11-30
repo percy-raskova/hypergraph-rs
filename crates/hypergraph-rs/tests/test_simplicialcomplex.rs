@@ -38,6 +38,45 @@ fn test_add_simplex_duplicate_members_is_noop() {
 }
 
 #[test]
+fn test_add_simplex_duplicate_idx_adds_no_faces() {
+    let mut s: SimplicialComplex = SimplicialComplex::new();
+    s.add_simplex(
+        vec!["1".into(), "2".into(), "3".into()],
+        Some("s1".into()),
+        v(),
+    )
+    .unwrap();
+    let edges_before = s.edge_ids();
+    s.add_simplex(
+        vec!["4".into(), "5".into(), "6".into()],
+        Some("s1".into()),
+        v(),
+    )
+    .unwrap();
+    assert_eq!(s.num_edges(), 4);
+    assert_eq!(s.edge_ids(), edges_before);
+}
+
+#[test]
+fn test_add_simplex_present_simplex_adds_no_faces_to_an_unclosed_complex() {
+    // XGI's `add_simplex` returns at `has_simplex(members)` before it adds any subface, so a complex
+    // left unclosed by `add_simplex_without_faces` stays unclosed when the same simplex is added again.
+    let mut s: SimplicialComplex = SimplicialComplex::new();
+    s.add_simplex_without_faces(
+        vec!["1".into(), "2".into(), "3".into()],
+        Some("s1".into()),
+        v(),
+    )
+    .unwrap();
+    assert_eq!(s.num_edges(), 1);
+    let edges_before = s.edge_ids();
+    s.add_simplex(vec!["3".into(), "2".into(), "1".into()], None, v())
+        .unwrap();
+    assert_eq!(s.num_edges(), 1);
+    assert_eq!(s.edge_ids(), edges_before);
+}
+
+#[test]
 fn test_add_simplex_empty_simplex_is_created() {
     // D1: XGI's docstring claims empty simplices cannot be added, but the
     // runtime CREATES one. A second empty add is a silent no-op (D8: main
@@ -218,4 +257,89 @@ fn test_simplicialcomplex_freeze() {
         let _ = s.add_simplex(vec!["3".into(), "4".into()], None, v());
     }));
     assert!(r.is_err()); // add_simplex -> inner.add_edge panics when frozen
+}
+
+#[test]
+fn next_edge_id_follows_auto_ids_and_explicit_numeric_ids() {
+    let mut s: SimplicialComplex = SimplicialComplex::new();
+    assert_eq!(s.next_edge_id(), 0);
+    s.add_simplex(vec!["a".into(), "b".into()], None, v())
+        .unwrap();
+    s.add_simplex(vec!["c".into(), "d".into()], Some("7".into()), v())
+        .unwrap();
+    assert_eq!(s.next_edge_id(), 8);
+    s.update_uid_counter(3);
+    assert_eq!(s.next_edge_id(), 8);
+    s.update_uid_counter(10);
+    assert_eq!(s.next_edge_id(), 11);
+}
+
+#[test]
+fn from_closed_simplices_keeps_ids_and_order() {
+    let mut s: SimplicialComplex = SimplicialComplex::new();
+    s.add_simplex(vec!["a".into(), "b".into(), "c".into()], None, v())
+        .unwrap();
+    s.add_simplex(vec!["c".into(), "d".into()], Some("9".into()), v())
+        .unwrap();
+    let nodes: Vec<(String, serde_json::Value)> =
+        s.node_ids().into_iter().map(|n| (n, v())).collect();
+    let simplices: Vec<(String, Vec<String>, serde_json::Value)> = s
+        .edge_ids()
+        .into_iter()
+        .map(|e| {
+            let m = s.members(&e).unwrap();
+            (e, m, v())
+        })
+        .collect();
+    let t: SimplicialComplex = SimplicialComplex::from_closed_simplices(nodes, simplices).unwrap();
+    assert_eq!(t.edge_ids(), s.edge_ids());
+    assert_eq!(t.node_ids(), s.node_ids());
+    for e in s.edge_ids() {
+        assert_eq!(t.members(&e), s.members(&e));
+    }
+}
+
+#[test]
+fn from_closed_simplices_refuses_a_missing_face() {
+    let nodes = vec![
+        ("a".to_string(), v()),
+        ("b".to_string(), v()),
+        ("c".to_string(), v()),
+    ];
+    let simplices = vec![(
+        "t".to_string(),
+        vec!["a".to_string(), "b".to_string(), "c".to_string()],
+        v(),
+    )];
+    let r: Result<SimplicialComplex, SimplexError> =
+        SimplicialComplex::from_closed_simplices(nodes, simplices);
+    assert_eq!(r.err(), Some(SimplexError::NotClosed { idx: "t".into() }));
+}
+
+#[test]
+fn from_closed_simplices_keeps_the_first_of_a_repeated_id_or_member_set() {
+    let nodes = vec![("a".to_string(), v()), ("b".to_string(), v())];
+    let ab = || vec!["a".to_string(), "b".to_string()];
+    let simplices = vec![
+        ("x".to_string(), ab(), v()),
+        // same member set, another id: skipped
+        ("y".to_string(), vec!["b".to_string(), "a".to_string()], v()),
+        // same id as the first, other members: skipped
+        ("x".to_string(), vec!["a".to_string()], v()),
+    ];
+    let s: SimplicialComplex = SimplicialComplex::from_closed_simplices(nodes, simplices).unwrap();
+    assert_eq!(s.edge_ids(), vec!["x".to_string()]);
+    assert_eq!(s.members("x"), Some(ab()));
+}
+
+#[test]
+fn an_explicit_simplex_id_of_u64_max_does_not_overflow_the_counter() {
+    let mut s: SimplicialComplex = SimplicialComplex::new();
+    s.add_simplex(
+        vec!["a".into(), "b".into()],
+        Some(u64::MAX.to_string()),
+        v(),
+    )
+    .unwrap();
+    assert_eq!(s.next_edge_id(), u64::MAX);
 }

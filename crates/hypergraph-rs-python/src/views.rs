@@ -80,6 +80,23 @@ pub(crate) fn eval_mode(
 // NodeView
 // ---------------------------------------------------------------------------------------------
 
+/// The `dtype` of a node view's `memberships`-like method: `None` and `dict` give a dict (`true`),
+/// `list` a list (`false`), anything else raises `XGIError("Unrecognized dtype ...")`.
+pub(crate) fn node_dtype_is_dict(
+    py: Python<'_>,
+    dtype: Option<&Bound<'_, PyAny>>,
+) -> PyResult<bool> {
+    match dtype {
+        None => Ok(true),
+        Some(d) if d.is_none() || d.is(py.get_type::<PyDict>()) => Ok(true),
+        Some(d) if d.is(py.get_type::<PyList>()) => Ok(false),
+        Some(d) => Err(crate::errors::xgi_error(format!(
+            "Unrecognized dtype {}",
+            d.str()?
+        ))),
+    }
+}
+
 #[pyclass(name = "NodeView", module = "hypergraph_rs")]
 pub struct PyNodeView {
     pub hg: Py<PyHypergraph>,
@@ -266,10 +283,16 @@ impl PyNodeView {
         self.sub(py, ids)
     }
 
-    /// `H.nodes.memberships(n=None)` -> a SET of edge ids for `n`, or a dict of sets for all
-    /// nodes in this view when `n` is omitted (views.py:604-629).
-    #[pyo3(signature = (n=None))]
-    fn memberships(&self, py: Python<'_>, n: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
+    /// `H.nodes.memberships(n=None, dtype=dict)` -> a SET of edge ids for `n`, or, when `n` is
+    /// omitted, the sets of all nodes in this view as a dict (`dtype=dict`, the default) or a list
+    /// in view order (`dtype=list`). Anything else raises `XGIError`.
+    #[pyo3(signature = (n=None, dtype=None))]
+    fn memberships(
+        &self,
+        py: Python<'_>,
+        n: Option<&Bound<'_, PyAny>>,
+        dtype: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyAny>> {
         let hg = self.hg.borrow(py);
         match n {
             Some(n) => {
@@ -284,6 +307,7 @@ impl PyNodeView {
                 Ok(set.into_any().unbind())
             }
             None => {
+                let as_dict = node_dtype_is_dict(py, dtype)?;
                 let d = PyDict::new(py);
                 for nid in self.effective_ids(&hg) {
                     let Some(obj) = hg.node_ids.get_obj(py, &nid) else {
@@ -297,7 +321,11 @@ impl PyNodeView {
                     }
                     d.set_item(obj, set)?;
                 }
-                Ok(d.into_any().unbind())
+                if as_dict {
+                    Ok(d.into_any().unbind())
+                } else {
+                    Ok(d.values().into_any().unbind())
+                }
             }
         }
     }
@@ -372,6 +400,16 @@ impl PyNodeView {
         let ids = self.effective_ids(&hg);
         drop(hg);
         crate::stats::PyNodeStat::attr(py, self.hg.clone_ref(py), ids, String::new())
+    }
+
+    /// `H.nodes.pos` — the node attribute `"pos"` as a `Stat` (`None` for a node without one).
+    /// XGI parity: `stats/nodestats.py::pos`.
+    #[getter]
+    fn pos(&self, py: Python<'_>) -> crate::stats::PyNodeStat {
+        let hg = self.hg.borrow(py);
+        let ids = self.effective_ids(&hg);
+        drop(hg);
+        crate::stats::PyNodeStat::pos(py, self.hg.clone_ref(py), ids)
     }
 
     /// `H.nodes.average_neighbor_degree` (bare/called) — XGI parity:
@@ -508,6 +546,13 @@ impl PyNodeView {
             .collect();
         drop(hg);
         self.sub(py, ids)
+    }
+
+    /// `H.nodes.duplicate_groups()`: groups of nodes with the same edge memberships. Like XGI,
+    /// groups the whole network whatever this view filters, one view per group.
+    fn duplicate_groups(&self, py: Python<'_>) -> Vec<PyNodeView> {
+        let groups = self.hg.borrow(py).inner.nodes().duplicate_groups();
+        groups.into_iter().map(|g| self.sub(py, g)).collect()
     }
 
     /// Sub-view of nodes that duplicate an earlier one (same edge-membership set). XGI parity:
@@ -659,9 +704,14 @@ impl PyEdgeView {
         scope.into_iter().filter(|i| filtered.contains(i)).collect()
     }
 
-    fn dtype_is_valid(py: Python<'_>, dtype: Option<&Bound<'_, PyAny>>) -> PyResult<bool> {
+    /// `true` for `dict` (and for no `dtype`, XGI 1.x's default), `false` for `list`; anything
+    /// else raises `XGIError("Unrecognized dtype ...")`.
+    pub(crate) fn dtype_is_valid(
+        py: Python<'_>,
+        dtype: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<bool> {
         match dtype {
-            None => Ok(false),
+            None => Ok(true),
             Some(d) => {
                 if d.is(py.get_type::<PyDict>()) {
                     Ok(true)
@@ -899,9 +949,9 @@ impl PyEdgeView {
         Ok(self.sub(py, ids))
     }
 
-    /// `H.edges.members(e=None, dtype=list)` (views.py:706-745).
+    /// `H.edges.members(e=None, dtype=dict)` (XGI 1.1 `views.py:799`).
     #[pyo3(signature = (e=None, dtype=None))]
-    fn members(
+    pub(crate) fn members(
         &self,
         py: Python<'_>,
         e: Option<&Bound<'_, PyAny>>,
@@ -1097,6 +1147,13 @@ impl PyEdgeView {
         }
         drop(hg);
         Ok(self.sub(py, ids))
+    }
+
+    /// `H.edges.duplicate_groups()`: groups of edges with the same members. Like XGI, groups the
+    /// whole network whatever this view filters, one view per group.
+    fn duplicate_groups(&self, py: Python<'_>) -> Vec<PyEdgeView> {
+        let groups = self.hg.borrow(py).inner.edges().duplicate_groups();
+        groups.into_iter().map(|g| self.sub(py, g)).collect()
     }
 
     /// Sub-view of edges that duplicate an earlier one (same member-set). XGI parity:

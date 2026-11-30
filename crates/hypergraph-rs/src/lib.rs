@@ -6,7 +6,7 @@
 //! [rustworkx-core](https://crates.io/crates/rustworkx-core). Node and edge ids are strings,
 //! and every listing keeps the order in which things were added.
 //!
-//! It is not on crates.io yet. Depend on it from git, as the README shows.
+//! Add it with `cargo add hypergraph-rs`.
 //!
 //! ## Quick start
 //!
@@ -103,6 +103,9 @@
 //!
 //! Rust 1.90, for the workspace and for every feature of this crate.
 
+// docs.rs builds with `--cfg docsrs` on nightly; `doc_cfg` labels each item with its feature.
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
 #[cfg(feature = "algorithms")]
 pub mod algorithms;
 pub mod core;
@@ -135,7 +138,7 @@ pub mod communities;
 pub use core::dihypergraph::DiHypergraph;
 pub use core::error::{EdgeError, MembershipError, NodeError, SimplexError, SwapError};
 pub use core::globalviews::subhypergraph;
-pub use core::hypergraph::{Hypergraph, MergeRename, MergeRule};
+pub use core::hypergraph::{CleanupOptions, Hypergraph, MergeRename, MergeRule};
 pub use core::kinds::{DiMembershipEdge, DiRole, MembershipEdge, NodeKind};
 pub use core::simplicialcomplex::{FaceLattice, SimplicialComplex};
 pub use core::views::{EdgeView, FilterMode, NodeView};

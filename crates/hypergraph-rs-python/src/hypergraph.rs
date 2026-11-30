@@ -11,7 +11,7 @@ use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 use serde_json::Value;
 
 use crate::errors::{id_not_found, xgi_error};
-use crate::pyid::{json_to_py, py_any_to_json, PyIdMap};
+use crate::pyid::{json_to_py, node_items, py_any_to_json, split_node_item, PyIdMap};
 
 #[pyclass(name = "Hypergraph", module = "hypergraph_rs")]
 pub struct PyHypergraph {
@@ -108,18 +108,18 @@ impl PyHypergraph {
         }
     }
 
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        let list = PyList::empty(py);
-        for eid in self.inner.edge_ids() {
-            let set = PySet::empty(py)?;
-            for nid in self.inner.members(&eid).unwrap_or_default() {
-                if let Some(o) = self.node_ids.get_obj(py, &nid) {
-                    set.add(o)?;
-                }
-            }
-            list.append(set)?;
-        }
-        Ok(format!("Hypergraph({})", list.repr()?))
+    fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        let py = slf.py();
+        let edges = crate::views::PyEdgeView {
+            hg: slf.clone().unbind(),
+            ids: None,
+        };
+        let members = edges.members(py, None, None)?;
+        Ok(format!(
+            "{}({})",
+            slf.get_type().name()?,
+            members.bind(py).repr()?
+        ))
     }
 
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
@@ -263,6 +263,12 @@ impl PyHypergraph {
         Ok(d.unbind())
     }
 
+    /// `H._edge_uid` — the id the next edge added without an id will get (read-only here).
+    #[getter]
+    fn _edge_uid(&self) -> u64 {
+        self.inner.next_edge_id()
+    }
+
     #[getter]
     fn is_frozen(&self) -> bool {
         self.inner.is_frozen()
@@ -289,6 +295,35 @@ impl PyHypergraph {
             }
         }
         self.try_add_one_edge(py, &members, idx.as_ref(), e_attrs, false, true)
+    }
+
+    /// `H.add_weighted_edges_from(ebunch, weight="weight", **attr)`: every `edge` is
+    /// `(*members, weight_value)`; goes through `add_edges_from` with `{weight: value}` as the edge's
+    /// attributes.
+    #[pyo3(signature = (ebunch, weight=None, **attr))]
+    fn add_weighted_edges_from(
+        slf: &Bound<'_, Self>,
+        ebunch: Bound<'_, PyAny>,
+        weight: Option<Bound<'_, PyAny>>,
+        attr: Option<Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
+        let py = slf.py();
+        let weight = match weight {
+            Some(w) => w,
+            None => pyo3::types::PyString::new(py, "weight").into_any(),
+        };
+        // XGI's frozen network replaces the method itself: the refusal comes before the bunch is read.
+        slf.borrow().frozen_check()?;
+        let (bunch, stopped) =
+            weighted_bunch(py, &ebunch, &weight, "Empty or invalid edges specified.")?;
+        // XGI feeds a generator to `add_edges_from`: every edge before the bad entry is added, then
+        // the error is raised (an error of an earlier add comes first).
+        slf.call_method("add_edges_from", (bunch,), attr.as_ref())
+            .map_err(|e| index_key_to_value_error(py, e, "Empty or invalid edges specified."))?;
+        match stopped {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     /// `H.add_edges_from(ebunch_to_add, **attr)` — Formats 1-5 (hypergraph.py:633-819).
@@ -471,15 +506,8 @@ impl PyHypergraph {
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
         self.frozen_check()?;
-        for item in nodes_for_adding.try_iter()? {
-            let item = item?;
-            let (id_obj, item_attr) = match item.cast::<PyTuple>() {
-                Ok(t) if t.len() == 2 && t.get_item(1)?.cast::<PyDict>().is_ok() => {
-                    let d = t.get_item(1)?.cast::<PyDict>().unwrap().clone();
-                    (t.get_item(0)?, Some(d))
-                }
-                _ => (item.clone(), None),
-            };
+        for item in node_items(&nodes_for_adding)? {
+            let (id_obj, item_attr) = split_node_item(item?)?;
             let core_id = self.node_ids.intern(&id_obj)?;
             let mut merged = match self.inner.node_attrs(&core_id) {
                 Some(Value::Object(m)) => m.clone(),
@@ -680,40 +708,6 @@ impl PyHypergraph {
         Ok(())
     }
 
-    /// `H.nodes.memberships(n)` — the edge ids `n` belongs to, translated back to Python ids.
-    fn memberships(&self, py: Python<'_>, n: &Bound<'_, PyAny>) -> PyResult<Py<PyList>> {
-        let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = self
-            .node_ids
-            .get_key(n)?
-            .ok_or_else(|| id_not_found(&repr))?;
-        let ids = self.inner.memberships(&core).unwrap_or_default();
-        let list = PyList::empty(py);
-        for eid in ids {
-            if let Some(obj) = self.edge_ids.get_obj(py, &eid) {
-                list.append(obj)?;
-            }
-        }
-        Ok(list.unbind())
-    }
-
-    /// `H.edges.members(e)` — the node ids belonging to edge `e`, translated back to Python ids.
-    fn members(&self, py: Python<'_>, e: &Bound<'_, PyAny>) -> PyResult<Py<PyList>> {
-        let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = self
-            .edge_ids
-            .get_key(e)?
-            .ok_or_else(|| id_not_found(&repr))?;
-        let ids = self.inner.members(&core).unwrap_or_default();
-        let list = PyList::empty(py);
-        for nid in ids {
-            if let Some(obj) = self.node_ids.get_obj(py, &nid) {
-                list.append(obj)?;
-            }
-        }
-        Ok(list.unbind())
-    }
-
     /// `H.degree(node=None, order=None)` — XGI parity: `Hypergraph.__getattr__`'s
     /// `H.degree(...)` proxy (`func(node=None, *args, **kwargs)`, hypergraph.py:246-267): the full
     /// dict when `node` is omitted, a single scalar (raising `KeyError` for a missing node)
@@ -733,6 +727,33 @@ impl PyHypergraph {
             }
         }
         match node {
+            None => Ok(d.into_any().unbind()),
+            Some(n) => {
+                let repr = n.repr()?.to_string();
+                d.get_item(n)?
+                    .map(|v| v.unbind())
+                    .ok_or_else(|| id_not_found(&repr))
+            }
+        }
+    }
+
+    /// `H.pos(n=None)`: the `"pos"` attribute of every node as a dict, or of node `n` alone
+    /// (`None` for a node without one; `IDNotFound` for a missing node). Works like `degree`.
+    #[pyo3(signature = (n=None))]
+    fn pos(&self, py: Python<'_>, n: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
+        let d = PyDict::new(py);
+        for nid in self.inner.node_ids() {
+            let v = self
+                .inner
+                .node_attrs(&nid)
+                .and_then(|a| a.get("pos"))
+                .cloned()
+                .unwrap_or(Value::Null);
+            if let Some(obj) = self.node_ids.get_obj(py, &nid) {
+                d.set_item(obj, crate::pyid::json_to_py(py, &v)?)?;
+            }
+        }
+        match n {
             None => Ok(d.into_any().unbind()),
             Some(n) => {
                 let repr = n.repr()?.to_string();
@@ -955,9 +976,11 @@ impl PyHypergraph {
         &mut self,
         e_id1: Option<&Bound<'_, PyAny>>,
         e_id2: Option<&Bound<'_, PyAny>>,
-        seed: Option<u64>,
+        seed: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
+        // Frozen first: a refused call must not advance the caller's Generator.
         self.frozen_check()?;
+        let seed = crate::seed::extract_seed(seed)?;
         let e1c = match e_id1 {
             Some(o) => Some(self.edge_ids.get_key(o)?.ok_or_else(|| {
                 id_not_found(&o.repr().map(|r| r.to_string()).unwrap_or_default())
@@ -1027,15 +1050,16 @@ impl PyHypergraph {
         self.merge_duplicate_edges_impl(py, &rename, &merge_rule, multiplicity.as_deref())
     }
 
-    /// `H.cleanup(isolates=False, singletons=False, multiedges=False, connected=True,
-    /// relabel=True, in_place=True)` (hypergraph.py:1468-1518).
-    #[pyo3(signature = (isolates=false, singletons=false, multiedges=false, connected=true, relabel=true, in_place=true))]
+    /// `H.cleanup(isolates=False, singletons=False, empties=False, multiedges=False,
+    /// connected=True, relabel=True, in_place=True)` (XGI 1.1: `empties` sits before `multiedges`).
+    #[pyo3(signature = (isolates=false, singletons=false, empties=false, multiedges=false, connected=true, relabel=true, in_place=true))]
     #[allow(clippy::too_many_arguments)]
     fn cleanup(
         &mut self,
         py: Python<'_>,
         isolates: bool,
         singletons: bool,
+        empties: bool,
         multiedges: bool,
         connected: bool,
         relabel: bool,
@@ -1044,8 +1068,9 @@ impl PyHypergraph {
         if in_place {
             self.frozen_check()?;
         }
-        let cleaned =
-            self.cleanup_computed(py, isolates, singletons, multiedges, connected, relabel)?;
+        let cleaned = self.cleanup_computed(
+            py, isolates, singletons, empties, multiedges, connected, relabel,
+        )?;
         if in_place {
             self.inner = cleaned.inner;
             self.node_ids = cleaned.node_ids;
@@ -1128,6 +1153,7 @@ impl PyHypergraph {
         state.set_item("nodes", nodes)?;
         state.set_item("edges", edges)?;
         state.set_item("net_attr", net)?;
+        state.set_item("edge_uid", self.inner.next_edge_id())?;
 
         let func = py
             .import("hypergraph_rs")?
@@ -1561,11 +1587,13 @@ impl PyHypergraph {
 
     /// Compute a cleaned-up COPY (never mutates `self`); `cleanup()` decides whether to swap it
     /// back into `self` (`in_place=True`) or return it fresh.
+    #[allow(clippy::too_many_arguments)]
     fn cleanup_computed(
         &self,
         py: Python<'_>,
         isolates: bool,
         singletons: bool,
+        empties: bool,
         multiedges: bool,
         connected: bool,
         relabel: bool,
@@ -1584,6 +1612,18 @@ impl PyHypergraph {
             let _ = work.inner.remove_edges_from(&s);
             for e in &s {
                 work.edge_ids.forget(e);
+            }
+        }
+        if !empties {
+            let e: Vec<String> = work
+                .inner
+                .edge_ids()
+                .into_iter()
+                .filter(|id| work.inner.members(id).is_some_and(|m| m.is_empty()))
+                .collect();
+            let _ = work.inner.remove_edges_from(&e);
+            for id in &e {
+                work.edge_ids.forget(id);
             }
         }
         if !isolates {
@@ -1672,6 +1712,21 @@ pub(crate) fn int_or_str_pyobj<'py>(py: Python<'py>, core_id: &str) -> PyResult<
     Ok(core_id.into_pyobject(py)?.into_any())
 }
 
+/// Put the pickled edge-id counter back: `raise(edge_uid - 1)` when `edge_uid > 0`, where `raise` is the
+/// core type's `update_uid_counter`. A state without `edge_uid` (pickled by an older version) keeps the
+/// counter the re-adds left. One helper serves the three classes.
+pub(crate) fn restore_edge_uid(state: &Bound<'_, PyDict>, raise: impl FnOnce(u64)) -> PyResult<()> {
+    if let Some(v) = state.get_item("edge_uid")? {
+        let edge_uid: u64 = v
+            .extract()
+            .map_err(|_| xgi_error("'edge_uid' must be a non-negative int"))?;
+        if edge_uid > 0 {
+            raise(edge_uid - 1);
+        }
+    }
+    Ok(())
+}
+
 /// `hypergraph_rs._reconstruct_hypergraph(state)` — the pickle `__reduce__` reconstruction hook.
 /// `state` is `{"nodes": {obj: attrs}, "edges": [(idx, members, attrs), ...], "net_attr": {...}}`.
 #[pyfunction(name = "_reconstruct_hypergraph")]
@@ -1723,6 +1778,7 @@ fn reconstruct_hypergraph(py: Python<'_>, state: Bound<'_, PyDict>) -> PyResult<
         hg.net_attr
             .insert(k.str()?.to_string(), py_any_to_json(&v)?);
     }
+    restore_edge_uid(&state, |i| hg.inner.update_uid_counter(i))?;
     Ok(hg)
 }
 
@@ -1732,4 +1788,46 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     func.setattr("__module__", "hypergraph_rs")?;
     m.add_function(func)?;
     Ok(())
+}
+
+/// XGI wraps its weighted adds in `except (IndexError, KeyError)`: both become `ValueError(message)`.
+pub(crate) fn index_key_to_value_error(py: Python<'_>, e: PyErr, message: &str) -> PyErr {
+    if e.is_instance_of::<pyo3::exceptions::PyIndexError>(py)
+        || e.is_instance_of::<pyo3::exceptions::PyKeyError>(py)
+    {
+        pyo3::exceptions::PyValueError::new_err(message.to_owned())
+    } else {
+        e
+    }
+}
+
+/// Splits each `edge` of a weighted bunch into `(edge[:-1], {weight: edge[-1]})`, as XGI's
+/// `add_weighted_edges_from` does. XGI makes that a generator, so the entries before a bad one are
+/// still added: this returns the entries read before the first error, and that error (an
+/// `IndexError` or `KeyError` already turned into `ValueError(message)`) for the caller to raise
+/// once the good prefix is added.
+pub(crate) fn weighted_bunch<'py>(
+    py: Python<'py>,
+    ebunch: &Bound<'py, PyAny>,
+    weight: &Bound<'py, PyAny>,
+    message: &str,
+) -> PyResult<(Bound<'py, pyo3::types::PyList>, Option<PyErr>)> {
+    let invalid = |e: PyErr| index_key_to_value_error(py, e, message);
+    let out = pyo3::types::PyList::empty(py);
+    let head = pyo3::types::PySlice::new(py, 0, -1, 1);
+    for edge in ebunch.try_iter()? {
+        let split = (|| -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyDict>)> {
+            let edge = edge?;
+            let members = edge.get_item(&head)?;
+            let value = edge.get_item(-1)?;
+            let attrs = PyDict::new(py);
+            attrs.set_item(weight, value)?;
+            Ok((members, attrs))
+        })();
+        match split {
+            Ok(pair) => out.append(pair)?,
+            Err(e) => return Ok((out, Some(invalid(e)))),
+        }
+    }
+    Ok((out, None))
 }

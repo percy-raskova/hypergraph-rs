@@ -46,7 +46,7 @@ it out, and `mise run rust:bevy` checks it at that floor. The topology crate,
   each area (`test_member_data.rs`, `test_id_lookup.rs`, ...). Doc examples run as tests too.
 - `crates/hypergraph-rs/tests/conformance/main.rs` replays XGI's recorded answers from
   `crates/hypergraph-rs/conformance/xgi_ground_truth.json`. Do not edit that file by hand.
-  `mise run rust:fixtures` regenerates it from XGI 0.10.2. A change in it is news: find out why
+  `mise run rust:fixtures` regenerates it from XGI 1.1. A change in it is news: find out why
   before you commit it.
 - Write the test first and see it fail for the reason you expect.
 - Nothing may depend on the order in which a `HashMap` is iterated. Listings follow insertion
@@ -65,7 +65,31 @@ no extension itself. It runs, against the extension in `.venv`:
 
 A ported test that fails is put in one of the classes in `tests/EXCLUSIONS.md`: fix the
 binding, fix the core, or record a reason in `compat/exclusions.toml`. Never record one to
-hide a bug that can be fixed. XGI is pinned at 0.10.2 on purpose.
+hide a bug that can be fixed.
+
+XGI is pinned at exactly 1.1 on purpose, and the gate refuses any other version. The tests in
+`tests/ported` are copies of XGI's own, written only by `mise run py:import-tests <tag>`, and
+they carry XGI's license in `tests/ported/LICENSE-XGI.md`. Do not edit them by hand.
+
+Three parts of XGI 1.1 are left to later plans, each with its own owner in
+`compat/exclusions.toml` (`tests/EXCLUSIONS.md` names their entries): the online data loaders,
+user-defined statistics, and XGI's documentation examples run as tests. Drawing with matplotlib
+and `xgi.skill` are out of scope.
+
+## Following a new XGI release
+
+Every XGI release is followed by a new conformance pass, as the raise to 1.1 did
+(`plans/2026-11-21-xgi-1-1-raise.md`):
+
+1. Add the tag and its commit to `KNOWN_TAGS` in `tools/import_tests.py`.
+2. Run `mise run py:import-tests <tag>`, move the pin (`XGI_TARGET`, CI, the mise tasks) and
+   install the new XGI in `.venv`.
+3. Run the ported suite and file every new failure in `compat/exclusions.toml` as a strict
+   expected failure, with the task that clears it as its owner (widen `OWNER_PATTERN` in
+   `tools/taxonomy.py` for the pass, and narrow it again when the pass closes).
+4. Regenerate the Rust oracle with `mise run rust:fixtures` and re-measure
+   `compat/divergences.toml`, with the evidence in `docs/superpowers/specs/evidence/`.
+5. Clear the owned entries one task at a time, and close with the release notes.
 
 ## Updating dependencies
 
@@ -87,6 +111,31 @@ copy would be a different, incompatible type.
 
 `crates/hypergraph-rs/LICENSE` is a copy of the `LICENSE` at the root, so that the packed
 crate carries the license text. If you change one, change the other.
+`crates/hypergraph-rs/LICENSE-XGI.md` carries XGI's license, because the crate is a port of
+XGI. When the XGI pin moves, update the tag and commit it names.
+
+## Releasing to crates.io
+
+Only the core crate, `hypergraph-rs`, is published. Every other crate has `publish = false`.
+Only the owner publishes; contributors and agents never run `cargo publish` and never hold a
+token.
+
+1. Date the version's section in `CHANGELOG.md`, set `version` in the root `Cargo.toml`, and merge that to `main` with every check green.
+2. Check the package: `cargo publish -p hypergraph-rs --dry-run --locked`.
+3. Tag the merge commit `vX.Y.Z` (the same version as `Cargo.toml`) and push the tag.
+   `.github/workflows/release.yml` checks that the tag matches the version, runs the dry run,
+   and publishes with a short-lived token from crates.io trusted publishing.
+
+The first release is the exception. Trusted publishing can only be set up for a crate that
+already exists, so the owner runs step 2 and then `cargo publish -p hypergraph-rs --locked`
+from their own machine, with their own crates.io token. Then, on crates.io, under the crate's
+Settings, add a trusted publisher: repository `percy-raskova/hypergraph-rs`, workflow
+`release.yml`, environment `crates-io`. Tag that first release too, so the tags match
+crates.io; the workflow's publish step fails on a version that is already there, and that
+failure is expected once.
+
+A published version cannot be deleted, only yanked. Do not publish with a known wrong result
+in it.
 
 ## Commits
 

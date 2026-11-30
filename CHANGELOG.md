@@ -4,6 +4,110 @@ All notable changes to this project are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - unreleased
+
+The Python package and the conformance gate now mirror XGI 1.1 instead of XGI 0.10.2. Several changes
+break code written against 0.2.0; they come first.
+
+### Changed
+
+- **The mirror's target is XGI 1.1.** XGI is pinned at exactly 1.1, the gate refuses any other version, and
+  XGI 1.1's own test suite is what `mise run py:gate` replays. `compat/upstream_tests.toml` locks the tag, the
+  commit and every imported file.
+- **`members`, `dimembers`, `head` and `tail` default to a dict.** Called without an edge, the edge views return
+  `{edge id: members}`; `dtype=list` gives the old list, and any other `dtype` raises `XGIError`
+  ("Unrecognized dtype").
+- **`repr` is dict-shaped**: `Hypergraph({0: {1, 2}})`, and likewise for `SimplicialComplex` and `DiHypergraph`.
+- **View methods are gone from the network objects.** `H.members(...)` and `H.memberships(...)` are
+  `H.edges.members(...)` and `H.nodes.memberships(...)`. The stat methods stay. The Rust API is unchanged.
+- **`cleanup` removes empty edges unless `empties=True`**, in Python (`Hypergraph.cleanup`,
+  `DiHypergraph.cleanup`) and in Rust. `empties` sits before `multiedges`, so a positional caller of
+  `cleanup(False, False, True)` now sets `empties`. In Rust, `Hypergraph::cleanup` takes a `CleanupOptions`
+  struct instead of positional flags.
+- **`add_nodes_from` reads a dict as its items, and a 2-tuple as `(node, attributes)`**: `(1, None)` is node
+  `1` with no attributes, `(1, {"a": 1})` sets attributes, `(1, 2)` raises `TypeError`. Use a list of ids, or
+  a 3-tuple, for tuple-shaped node ids.
+- **The exception types of XGI 1.x.** `DiHypergraph.add_edge` raises `TypeError` for an edge that is not a
+  list or tuple; the list forms of `add_edges_from` raise `ValueError("Invalid ebunch format")`;
+  `add_node_to_edge` and `remove_node_from_edge` raise `ValueError("Invalid direction!")`;
+  `SimplicialComplex.add_simplex` and `add_simplices_from` raise `TypeError` or `ValueError` with XGI's texts.
+  Code that caught `XGIError` there must catch the new types.
+- **An explicit edge id `0` advances the counter** (XGI issue 720), in Rust and Python: after
+  `add_edge(members, idx=0)` the next automatic id is `1`, not `0`.
+- **`ring_lattice` takes `with_positions`** (Rust: a fifth argument; Python: a keyword). The edge list is
+  public as `ring_lattice_edges`.
+- **`watts_strogatz_hypergraph` gives other hypergraphs for the same seed.** It follows XGI 1.1's rewiring:
+  the originating node stays, the replacement is drawn among the nodes that share no edge with it, and each
+  edge keeps its id. Rust and Python users get different results from 0.3.0 on.
+- **The uniform generators have XGI 1.x's names, in Rust and Python, with no alias:**
+  `uniform_erdos_renyi_model` (was `uniform_erdos_renyi_hypergraph`) and `uniform_configuration_model` (was
+  `uniform_hypergraph_configuration_model`).
+- The divergence register (`compat/divergences.toml`) is re-measured against XGI 1.1: 37 entries. D11, D14 and
+  D17 are retired, as XGI 1.1 agrees with the library there; D7, D9, D30, D34 and D36 are reworded; D40 to D43
+  are new. The evidence is in `docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md`.
+
+### Removed
+
+- The Python dynamics package (the Kuramoto functions), `to_hypergraph_dict` and `from_hypergraph_dict`,
+  `read_json` and `write_json`, `request_json_from_url` and its cached form, as XGI 1.x removed them.
+- In Rust, `readwrite::json` and the `hypergraph_dict` conversions in `convert`.
+- The old generator names: `uniform_erdos_renyi_hypergraph`, `uniform_hypergraph_configuration_model`, and in
+  Python `uniform_HSBM`, `uniform_HPPM` and `dcsbm_hypergraph`.
+- The Kuramoto code stays in Rust behind the `dynamics` feature, as the crate's own extra. It is no longer
+  checked against XGI.
+
+### Added
+
+- **The core crate is ready for crates.io.** It carries XGI's license (`LICENSE-XGI.md`), docs.rs
+  labels each item with the feature that turns it on, and `.github/workflows/release.yml` publishes a
+  version tag through crates.io trusted publishing. The CLI crate is marked `publish = false`;
+  `CONTRIBUTING.md` says how a release is made.
+- The growth generators of XGI 1.1: `pseudofractal_simplicial_complex`, `apollonian_complex` and
+  `network_geometry_flavor` (Rust `generators::growth`, Python `generators.growth`). In Python the first two
+  equal XGI's id for id; the Rust versions have XGI's counts and structure under other labels (D42).
+- `simplicial_chung_lu_hypergraph` and `random_nested_hypergraph` (Rust: with `NestedEpsilon`).
+- Every seeded binding takes a numpy `Generator` as well as an int or `None`; a `Generator` gives one draw and
+  so advances. Seeded generators give the same result for the same seed, with the same statistical properties
+  as XGI's but not its draws (D43); `tests/test_generator_statistics.py` compares them with XGI 1.1.
+- `_edge_uid` on the three classes (read-only, D41), and `next_edge_id` in Rust.
+- `dtype=` on the node views' `memberships` (and `dimemberships`), and the deprecated `sources` and
+  `targets` on the directed edge view.
+- `add_weighted_edges_from` and `add_weighted_simplices_from`.
+- `duplicate_groups` on the node and edge views of `Hypergraph` and `SimplicialComplex` (not on the directed
+  views: D40).
+- The `pos` stat and `pos(n)` on `Hypergraph` and `DiHypergraph`.
+- `SimplicialComplex.edges.filterby`, and `num_edges_order` on a complex.
+- `DiHypergraph.edges.empty()`.
+- The gate: XGI's tests are imported by tag (`mise run py:import-tests v1.1`) and cannot reach the real XGI;
+  XGI's license travels with them in `tests/ported/LICENSE-XGI.md`; a methods audit
+  (`compat/method_gaps.toml`) lists every public name XGI has on a class, view or stat that the library lacks.
+- A Bevy crate, `hypergraph-rs-bevy` (not published), with `FieldPlugin`: a ground of regions
+  that bends or rises and sinks in blocks, hatched outlines of hyperedges, particles, and marks
+  that move along paths in beats; and the `field` example. `mise run rust:bevy` checks it.
+- A topology crate, `hypergraph-rs-topology` (not published), with `TopologyPlugin`: nodes as
+  Rapier bodies, hyperedges as hubs holding their members on springs, membranes, pulses, and
+  a pointer that picks, drags and flings; the `topology` and `bench` examples.
+  `mise run rust:topology` checks it, with and without its `deterministic` feature.
+
+### Rust version
+
+- The Bevy and topology crates' floor is 1.97.1 (Bevy 0.20.1's); the rest of the workspace keeps
+  its own.
+
+### Not yet mirrored
+
+These existed in XGI 0.10.2 and are still deferred stubs or registered gaps: the three block-model generators
+under their 1.x names (`uniform_stochastic_block_model`, `uniform_planted_partition_model`,
+`degree_corrected_stochastic_block_model_hypergraph`), `barycenter_spring_layout` and
+`weighted_barycenter_spring_layout`, `node_swap`, the flag complexes, node removal on `SimplicialComplex`,
+`cleanup` and the stat methods on `SimplicialComplex`, the `attrs` stat on the complex views, and
+`utils.update_uid_counter`.
+
+Three parts of XGI 1.1 are each a later plan of their own (`tests/EXCLUSIONS.md`): the online data loaders
+(`load_ahorn_data`, `load_hypergraphx_data`, `request_from_url`), user-defined statistics (`nodestat_func` and
+its siblings, `dispatch_stat`), and XGI's documentation examples run as tests. Drawing with matplotlib and
+`xgi.skill` stay out of scope.
+
 ## [0.2.0] - unreleased
 
 ### Added
@@ -16,9 +120,6 @@ All notable changes to this project are written here. The format follows
   a member that leaves and comes back starts from it again. XGI has no value on a membership,
   so the XGI-compatible formats, the Python package and the WASM bindings do not carry it.
 - Runnable examples: `quickstart` and `membership_data`.
-- A Bevy crate, `hypergraph-rs-bevy` (not published), with `FieldPlugin`: a ground of regions
-  that bends or rises and sinks in blocks, hatched outlines of hyperedges, particles, and marks
-  that move along paths in beats; and the `field` example. `mise run rust:bevy` checks it.
 - A `geometry` feature, on by default, with the module `geometry`, whose shared aliases are `Point`,
   `Rect` and `ClosedPath`: the outline of a weighted set of points or of a hyperedge
   (`weighted_outline`, `edge_outline`, with `OutlineParams`, `WeightedOutline`, `EdgeOutline`, and
@@ -61,11 +162,6 @@ All notable changes to this project are written here. The format follows
 
 ### Rust version
 
-- The Bevy crate's floor is 1.97.1 (Bevy 0.20.1's); the rest of the workspace keeps its own.
-- A topology crate, `hypergraph-rs-topology` (not published), with `TopologyPlugin`: nodes as
-  Rapier bodies, hyperedges as hubs holding their members on springs, membranes, pulses, and
-  a pointer that picks, drags and flings; the `topology` and `bench` examples.
-  `mise run rust:topology` checks it, with and without its `deterministic` feature.
 - The minimum Rust version is now 1.90, up from 1.85. It is the lowest version the newest
   dependencies allow, and it holds for the workspace and for every feature.
 - In 0.1.0 the floor of 1.85 did not hold for `cells3d` and `raster-png`: `h3o` 0.10 needed

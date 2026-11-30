@@ -8,14 +8,14 @@ from tools.taxonomy import CLASSES
 ROOT = pathlib.Path(__file__).parent.parent
 FIELDS = {"id", "api", "ours", "xgi", "class", "reason"}
 
-EVIDENCE_DOC = (
-    ROOT
-    / "docs"
-    / "superpowers"
-    / "specs"
-    / "evidence"
-    / "2026-07-30-divergence-register-measurement.md"
-)
+EVIDENCE_DIR = ROOT / "docs" / "superpowers" / "specs" / "evidence"
+EVIDENCE_DOC = EVIDENCE_DIR / "2026-07-30-divergence-register-measurement.md"
+"""The first measurement, against XGI 0.10.2: the text of every entry the XGI 1.1 pass kept."""
+PASS_DOC = EVIDENCE_DIR / "2026-11-21-xgi-1-1-register-pass.md"
+"""The re-measurement against XGI 1.1 (the 0.3.0 close): the text of every entry it reworded or added."""
+
+RETIRED = {"D11", "D14", "D17"}
+"""Entries the XGI 1.1 pass retired because XGI 1.1 now agrees with the library."""
 
 # D38 (F7, subclassability) was found during the method-layer sweep AFTER the
 # evidence document froze, so it has no counterpart there by design — it is
@@ -32,14 +32,14 @@ def _register() -> list[dict]:
         return tomllib.load(fh).get("divergence", [])
 
 
-def _evidence_entries() -> list[dict]:
-    """Independently re-parse the 'Ready-to-paste TOML' block Step 4 copied
-    into compat/divergences.toml, straight out of the evidence document.
+def _evidence_entries(doc: pathlib.Path = EVIDENCE_DOC) -> list[dict]:
+    """Independently re-parse the 'Ready-to-paste TOML' block of an evidence
+    document, the block that was copied into compat/divergences.toml.
 
     Re-deriving this from the source (rather than trusting the copy) is what
     lets a future silent paraphrase of a shipped entry be caught.
     """
-    text = EVIDENCE_DOC.read_text()
+    text = doc.read_text()
     heading = "### Ready-to-paste TOML"
     start = text.index(heading)
     fence_start = text.index("```toml", start) + len("```toml")
@@ -49,12 +49,12 @@ def _evidence_entries() -> list[dict]:
 
 
 def test_register_is_populated() -> None:
-    """34 measured in the evidence document, plus D38 (F7, subclassability)
-    and D39 (draw/draw_nodes/draw_hyperedges return shape), both found after
-    that document froze."""
-    assert len(_register()) == 36, (
-        "the measured live, Python-visible register is 36 entries; a short "
-        "register reads as complete when it is not"
+    """36 entries against XGI 0.10.2 (34 measured in the first evidence
+    document, plus D38 and D39 found after it froze); the XGI 1.1 pass retired
+    3 and added 4."""
+    assert len(_register()) == 37, (
+        "the measured register is 37 entries; a short register reads as "
+        "complete when it is not"
     )
 
 
@@ -99,22 +99,46 @@ def test_evidence_document_yields_34_entries() -> None:
     assert len(_evidence_entries()) == 34
 
 
-def test_register_text_matches_the_evidence_document_verbatim() -> None:
+def test_retired_entries_are_absent() -> None:
+    """XGI 1.1 agrees with the library on these; shipping them would claim a
+    difference that no longer exists."""
+    ids = {e["id"] for e in _register()}
+    assert ids.isdisjoint(RETIRED)
+
+
+def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     """The register's whole value is that it is measured, not recalled.
     Every other test here pins SHAPE (count, taxonomy, uniqueness, fields);
     this one pins TEXT, so a future silent paraphrase of a shipped entry's
-    api/ours/xgi/reason prose is caught. Matched by id, not position, so a
-    reordering of either file does not false-fail."""
-    evidence_by_id = {e["id"]: e for e in _evidence_entries()}
-    shipped_by_id = {
-        e["id"]: e for e in _register() if e["id"] not in NO_EVIDENCE_COUNTERPART
-    }
+    api/ours/xgi/reason prose is caught. An entry the XGI 1.1 pass reworded or
+    added must match that pass's block; every other kept entry must match the
+    first measurement's block. Matched by id, not position."""
+    first_by_id = {e["id"]: e for e in _evidence_entries()}
+    pass_by_id = {e["id"]: e for e in _evidence_entries(PASS_DOC)}
     mismatches = []
-    # Bounded: one pass over the evidence document's fixed 34 entries.
-    for eid, evidence_entry in evidence_by_id.items():
-        shipped_entry = shipped_by_id.get(eid)
-        if shipped_entry is None:
-            mismatches.append(f"{eid}: missing from the shipped register")
-        elif shipped_entry != evidence_entry:
+    shipped_ids = set()
+    # Bounded: one pass over the 37 shipped entries.
+    for entry in _register():
+        eid = entry["id"]
+        shipped_ids.add(eid)
+        if eid in pass_by_id:
+            expected = pass_by_id[eid]
+        elif eid in NO_EVIDENCE_COUNTERPART:
+            continue
+        elif eid in first_by_id:
+            expected = first_by_id[eid]
+        else:
+            mismatches.append(f"{eid}: in no evidence document")
+            continue
+        if entry != expected:
             mismatches.append(f"{eid}: fields differ from the evidence document")
+    for eid in sorted((set(first_by_id) | set(pass_by_id)) - shipped_ids - RETIRED):
+        mismatches.append(f"{eid}: in an evidence document, missing from the shipped register")
     assert mismatches == [], "\n".join(mismatches)
+
+
+def test_the_pass_names_every_entry_it_touched() -> None:
+    """The XGI 1.1 pass's block holds exactly the reworded and new entries."""
+    assert {e["id"] for e in _evidence_entries(PASS_DOC)} == {
+        "D7", "D9", "D30", "D34", "D36", "D40", "D41", "D42", "D43"
+    }

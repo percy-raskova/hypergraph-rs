@@ -41,28 +41,20 @@
       "xgi": "Python set-iteration order, varying with the hash seed."
     },
     {
-      "api": "Hypergraph/DiHypergraph/SimplicialComplex add_node, add_nodes_from, add_edge, add_edges_from, add_simplex \u2014 a None id",
+      "api": "Hypergraph/DiHypergraph add_node, add_nodes_from, add_edge, add_edges_from; SimplicialComplex add_node, add_simplices_from \u2014 a None id",
       "class": "divergence",
       "id": "D7",
       "ours": "None is stringified to the core key \"None\" and silently accepted as a node.",
-      "reason": "Missing shape validation at the binding boundary (the Phase-7 obligation D7 assigns to the binding). Reproduces on 6 entry points across all three classes. idx=None correctly means auto-assign on both.",
-      "xgi": "IDDict.__setitem__ raises XGIError('None cannot be a node or edge'); SC.add_simplex raises ValueError."
+      "reason": "Missing shape validation at the binding boundary (the Phase-7 obligation D7 assigns to the binding). Re-measured 2026-11-30 against XGI 1.1 on 10 entry points: 9 diverge as above; SimplicialComplex.add_simplex agrees (ValueError on both). idx=None correctly means auto-assign on both.",
+      "xgi": "IDDict.__setitem__ raises XGIError('None cannot be a node or edge'). SimplicialComplex.add_simplex raises ValueError on both sides."
     },
     {
       "api": "DiHypergraph.remove_node(n, strong=True) / remove_nodes_from(..., strong=True)",
       "class": "upstream-bug",
       "id": "D9",
       "ours": "Deletes incident edges AND cleans surviving nodes' reverse index: degree 0, isolates reported, a second removal succeeds.",
-      "reason": "Undirected remove_node is fully conformant across the 2x2 flag matrix; only the directed strong path diverges.",
-      "xgi": "dihypergraph.py:417-420 deletes _edge without reverse-index cleanup: surviving nodes keep dangling refs, degree/memberships/dimemberships/isolates disagree, and a second removal raises IDNotFound."
-    },
-    {
-      "api": "Hypergraph.add_node_to_edge / DiHypergraph.add_node_to_edge with a numeric edge id",
-      "class": "divergence",
-      "id": "D11",
-      "ours": "Bumps the auto-id counter, so a following auto add_edge gets id 6 (edges ['5','6']).",
-      "reason": "Deliberate extension of the D3/D4 bump rule to close XGI's collision class. Non-numeric ids agree; the gap widens with larger ids (['0','1','100'] vs ['100','101','102']).",
-      "xgi": "Never touches the counter (edges ['0','5']); a later auto id can silently overwrite the edge."
+      "reason": "Undirected remove_node is fully conformant across the 2x2 flag matrix; only the directed strong path diverges. Re-measured 2026-11-30 against XGI 1.1: unchanged, only the line numbers moved.",
+      "xgi": "dihypergraph.py:476-479 (XGI 1.1) deletes _edge without reverse-index cleanup: surviving nodes keep dangling refs, degree/memberships/dimemberships/isolates disagree, and a second removal raises IDNotFound."
     },
     {
       "api": "frozen Hypergraph.clear_edges; frozen DiHypergraph.add_node_to_edge / remove_node_from_edge",
@@ -79,22 +71,6 @@
       "ours": "The copy is frozen (is_frozen True) and refuses add_edge.",
       "reason": "XGI's freeze is per-instance method swizzling that a fresh copy never inherits; ours is struct data carried by copy(). is_frozen is a property (not a method) on both.",
       "xgi": "The copy is mutable (is_frozen False) and accepts add_edge."
-    },
-    {
-      "api": "DiHypergraph.add_edge(<str of length >= 2>)",
-      "class": "divergence",
-      "id": "D14",
-      "ours": "No exception: creates edge 0 with tail={'a'}, head={'b'}, dropping the rest.",
-      "reason": "The binding's shape check is get_item(0)/get_item(1), which any str satisfies; XGI uses isinstance(members,(tuple,list)). Length-conditional: 'a' and '' do raise. Same shape-check also gives bytes -> TypeError (xgi XGIError) and [[1]] -> XGIError (xgi IndexError).",
-      "xgi": "XGIError('Directed edge must be a list or tuple!')."
-    },
-    {
-      "api": "SimplicialComplex.add_simplex(members, idx=<Python-falsy>)",
-      "class": "divergence",
-      "id": "D17",
-      "ours": "Honours idx=0, '', False, 0.0 literally, creating an edge with that id and type.",
-      "reason": "The binding branches on whether the kwarg was supplied, never on truthiness. The divergence needs id 0 FREE while the uid counter has moved past it \u2014 e.g. add_simplex(m0, idx=5) first, then idx=0/''/False/0.0 all diverge identically (xgi auto-assigns 6, ours honours the literal id). If id 0 is occupied instead (e.g. an unadorned auto-id add_simplex first), xgi's `if idx in self._edge` guard fires before the truthiness check for 0/False/0.0 \u2014 both refuse with a uid-exists warning, matching ours \u2014 and only idx='' still diverges.",
-      "xgi": "`next(_edge_uid) if not idx else idx` \u2014 falsy idx is ignored and the next uid is auto-assigned."
     },
     {
       "api": "is_uniform(H) when, after discarding singleton (size-1) edges, the only remaining edge size is 0",
@@ -209,11 +185,11 @@
       "xgi": "Forwards the underlying stat function's docstring."
     },
     {
-      "api": "uniform_hypergraph_configuration_model(k, m, seed)",
+      "api": "uniform_configuration_model(k, m, seed)",
       "class": "divergence",
       "id": "D30",
-      "ours": "Remainder stubs dropped and within-edge picks deduplicated for bounded termination, so both the EDGE COUNT and the realised degree sequence differ: k={i:3 for i in range(12)}, seed 42 gives 11 edges with degrees [1,2,3x10].",
-      "reason": "Documented core deviation (uniform.rs); exact parity is unattainable under the bounded-loop policy. Re-verified 2026-07-30 against xgi 0.10.2 \u2014 the original wording ('close to but not bit-exact') understated it by omitting the edge-count difference.",
+      "ours": "Remainder stubs dropped and within-edge picks deduplicated for bounded termination, so both the EDGE COUNT and the realised degree sequence differ: k={i:3 for i in range(12)}, m=3, seed 42 gives 11 edges with degrees [1,2,3x10].",
+      "reason": "Documented core deviation (uniform.rs); exact parity is unattainable under the bounded-loop policy. XGI 1.0 renamed uniform_hypergraph_configuration_model to uniform_configuration_model, and the library follows with no alias (Rust and Python). Re-measured 2026-11-30 against XGI 1.1: same numbers.",
       "xgi": "Stub-matching that warns when k is unrealizable; the same input gives 12 edges with degrees [3]x12, hitting k exactly and emitting no warning."
     },
     {
@@ -245,8 +221,8 @@
       "class": "divergence",
       "id": "D34",
       "ours": "Returns None on the default and in_place=True paths. in_place=False returns a Hypergraph and AGREES with xgi.",
-      "reason": "Opposite direction from D8 (where dropping the return value is the conformant choice). `x = H.cleanup()` binds None and the next attribute access raises. ARITY CORRECTED 2026-07-30: the first draft named in_place=False, which is the one path that agrees; the divergence is on the default path everyone calls.",
-      "xgi": "Returns the cleaned Hypergraph on all three paths (hypergraph.py:1518 `return _H`)."
+      "reason": "Opposite direction from D8 (where dropping the return value is the conformant choice). `x = H.cleanup()` binds None and the next attribute access raises. ARITY CORRECTED 2026-07-30: the first draft named in_place=False, which is the one path that agrees; the divergence is on the default path everyone calls. Re-measured 2026-11-30 against XGI 1.1: unchanged, only the line number moved.",
+      "xgi": "Returns the cleaned Hypergraph on all three paths (hypergraph.py:1602 `return _H` in XGI 1.1)."
     },
     {
       "api": "hypergraph_rs.exception.XGIError",
@@ -260,9 +236,9 @@
       "api": "adjacency_matrix / degree_matrix / incidence_matrix / clique_motif_matrix",
       "class": "divergence",
       "id": "D36",
-      "ours": "dtype float64.",
-      "reason": "Silent: values agree, dtype does not. Breaks integer-indexing and exact-equality downstream.",
-      "xgi": "dtype int64."
+      "ours": "dtype float64 on every path, weighted or not.",
+      "reason": "Silent: values agree, dtype does not. Breaks integer-indexing and exact-equality downstream. Re-measured 2026-11-30 against XGI 1.1: incidence_matrix with float weights now agrees (float64 on both); every other path still differs.",
+      "xgi": "dtype int64 for the unweighted matrices and for adjacency_matrix(weighted=True); incidence_matrix(weight=f) takes the dtype of f's values (int64 for int weights, float64 for float weights)."
     },
     {
       "api": "circular_layout / katz_centrality / intersection_profile return containers",
@@ -287,9 +263,41 @@
       "ours": "draw_nodes and draw_hyperedges are literal aliases of draw (`_require_mpl(lambda *a, **k: draw(*a, **k))`): all three render the whole scene identically (measured on the same fixture, each on its own Axes: 0 patches, 4 lines) and return a bare `Axes`. `ax, collections = hrs.draw(H)` raises `TypeError: cannot unpack non-iterable Axes object`. All three carry the wrapper's `(*args, **kwargs)` signature \u2014 draw_nodes/draw_hyperedges expose none of their own per-element styling kwargs.",
       "reason": "Measured with matplotlib installed in this repo's .venv against xgi 0.10.2, closing evidence-doc gap 2 (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md \u00a77): 'not re-run (matplotlib), so not in the TOML; verify then add as a D37 sibling.' Same tuple-vs-bare-value family as D37/D24/D25 \u2014 the value is right (all three do draw something), the container and the per-symbol behaviour are not. compat/partial_symbols.toml's three `env`-class entries recorded only the missing-matplotlib ImportError path and claimed no other divergence existed; this entry is the call-site divergence that claim denied.",
       "xgi": "Three distinct functions. `draw` returns `(ax, (node_collection, dyad_collection, edge_collection))`; `draw_nodes` returns `(ax, node_collection)` and renders only nodes; `draw_hyperedges` returns `(ax, (dyad_collection, edge_collection))` and renders only dyads/hyperedges \u2014 each with its own 10-15 styling kwargs (node_fc, node_size, dyad_color, edge_fc, ...)."
+    },
+    {
+      "api": "DiHypergraph.nodes.duplicate_groups / DiHypergraph.edges.duplicate_groups",
+      "class": "upstream-bug",
+      "id": "D40",
+      "ours": "Absent: AttributeError. The undirected and simplicial views have duplicate_groups and agree with XGI.",
+      "reason": "XGI 1.1 added duplicate_groups on IDView; on the directed views it reads the {in, out} dict instead of the members, so its answer is wrong. The library leaves the method out rather than mirror a wrong answer (compat/method_gaps.toml records both gaps).",
+      "xgi": "Inherited from IDView: it groups by the keys of each {in, out} dict, so every node or edge of a non-empty directed network lands in one group."
+    },
+    {
+      "api": "Hypergraph._edge_uid / DiHypergraph._edge_uid / SimplicialComplex._edge_uid",
+      "class": "binding-gap",
+      "id": "D41",
+      "ours": "Read-only: assigning raises AttributeError (\"attribute '_edge_uid' ... is not writable\"). Reading gives the next auto id, as in XGI, and it survives copy, pickle and removal.",
+      "reason": "The counter lives in the Rust core and only rises (update_uid_counter); a binding setter that can lower it would let an auto id collide with an existing one. utils.update_uid_counter stays a deferred stub for the same reason.",
+      "xgi": "A plain int attribute: H._edge_uid = 7 succeeds and the next auto id is 7. utils.update_uid_counter writes it."
+    },
+    {
+      "api": "Rust crate: generators::pseudofractal_simplicial_complex / generators::apollonian_complex",
+      "class": "divergence",
+      "id": "D42",
+      "ours": "The (order-1)-faces of each step are visited in the complex's own id order: counts and structure are XGI's, but simplex ids, and from n_iter = 2 on node labels, differ (e.g. order 2, n_iter 2 has XGI's 13 triangles under other labels).",
+      "reason": "No Rust order reproduces CPython's set order. Rust-only: the Python functions (hypergraph_rs.pseudofractal_simplicial_complex, apollonian_complex) port XGI's code step for step and equal XGI id for id, which tests/test_generator_statistics.py checks for orders 2 and 3, n_iter 0 to 3.",
+      "xgi": "Missing faces are added by iterating a Python set of tuples of ints, so ids and labels follow CPython's set order."
+    },
+    {
+      "api": "Every seeded random generator (watts_strogatz_hypergraph, network_geometry_flavor, simplicial_chung_lu_hypergraph, random_nested_hypergraph, and the rest)",
+      "class": "divergence",
+      "id": "D43",
+      "ours": "The same seed gives the same result in the library, but not XGI's result: the draws come from a PCG64 stream, not numpy's. seed=None is deterministic too (seed 0), except energy_distribution callables in network_geometry_flavor, which get numpy's fresh entropy as in XGI.",
+      "reason": "Seeded parity with numpy's streams is not a goal: the library promises the same statistical properties, which tests/test_generator_statistics.py checks against XGI 1.1 over 200 seeds per parameter set. Rust and Python users of 0.3.0 also get other hypergraphs than 0.2.0 gave for watts_strogatz_hypergraph.",
+      "xgi": "numpy.random.default_rng(seed): seed=None draws fresh entropy, so two unseeded calls differ."
     }
   ],
-  "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 0.10.2 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
+  "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
   "exclusions": {
     "files": [
       {
@@ -339,8 +347,21 @@
       },
       {
         "class": "binding-gap",
+        "owner": "later:stat-functions",
         "path": "stats/test_core_stats_functions.py",
-        "reason": "tests the nodestat_func/dispatch decorator machinery, replaced by idiomatic Rust (spec \u00a74.4)."
+        "reason": "tests the nodestat_func/dispatch decorator machinery, replaced by idiomatic Rust (spec \u00a74.4); the owner ordered it built in a plan of its own (2026-11-21)."
+      },
+      {
+        "class": "deferred-symbol",
+        "owner": "later:online-loaders",
+        "path": "readwrite/test_ahorn_data.py",
+        "reason": "deferred: load_ahorn_data and its module hypergraph_rs.readwrite.ahorn_data (online loader, certificates checked by default) are a plan of their own; the file cannot be collected until the module exists."
+      },
+      {
+        "class": "deferred-symbol",
+        "owner": "later:online-loaders",
+        "path": "readwrite/test_hypergraphx_data.py",
+        "reason": "deferred: load_hypergraphx_data and its module hypergraph_rs.readwrite.hypergraphx_data (online loader, certificates checked by default) are a plan of their own; the file cannot be collected until the module exists."
       },
       {
         "class": "divergence",
@@ -362,15 +383,17 @@
       "convert/test_encapsulation_dag.py": 1,
       "convert/test_hif_dict.py": 2,
       "convert/test_higher_order_network.py": 11,
-      "convert/test_incidence.py": 2,
+      "convert/test_incidence.py": 3,
       "convert/test_k_skeleton.py": 1,
       "convert/test_line_graph.py": 4,
       "convert/test_pandas.py": 2,
-      "drawing/test_draw.py": 16,
+      "drawing/test_draw.py": 18,
       "drawing/test_draw_utils.py": 3,
+      "readwrite/test_ahorn_data.py": 18,
       "readwrite/test_bigg_data.py": 3,
+      "readwrite/test_hypergraphx_data.py": 18,
       "readwrite/test_xgi_data.py": 2,
-      "stats/test_core_stats_functions.py": 50,
+      "stats/test_core_stats_functions.py": 57,
       "test_import_time.py": 1
     },
     "tests": [
@@ -395,8 +418,8 @@
       {
         "class": "deferred-symbol",
         "path": "generators/test_random.py",
-        "reason": "deferred: dcsbm_hypergraph (generators, \u00a7A ledger).",
-        "test": "test_dcsbm_hypergraph"
+        "reason": "deferred: degree_corrected_stochastic_block_model_hypergraph (XGI 1.0 renamed dcsbm_hypergraph; generators, \u00a7A ledger). No task of the raise to XGI 1.1 builds it.",
+        "test": "test_degree_corrected_stochastic_block_model_hypergraph"
       },
       {
         "class": "deferred-symbol",
@@ -437,20 +460,20 @@
       {
         "class": "divergence",
         "path": "generators/test_uniform.py",
-        "reason": "core deviation, degree-sequence PARITY gap (documented in `uniform.rs::uniform_hypergraph_configuration_model`): remainder stubs are dropped and within-edge stub picks are deduplicated so the loop terminates deterministically (Power-of-10 rule 2) \u2014 the resulting degree sequence is close to but not always bit-exact with the requested `k`, so `dict(H.degree()) == k` does not hold in general. Documented core-level deviation from an earlier phase; not reopened here (Task 15 triage bucket 2 \u2014 not pre-approved for this pass; reviewed again at Task 19 and left as-is, exact parity with XGI's configuration model is unattainable under the bounded-loop policy, not a fixable binding bug).",
-        "test": "test_uniform_configuration_model_hypergraph"
+        "reason": "divergence D30: core deviation, degree-sequence PARITY gap (documented in `uniform.rs::uniform_hypergraph_configuration_model`; XGI 1.0 renamed it uniform_configuration_model): remainder stubs are dropped and within-edge stub picks are deduplicated so the loop terminates deterministically (Power-of-10 rule 2) \u2014 the resulting degree sequence is close to but not always bit-exact with the requested `k`, so `dict(H.degree()) == k` does not hold in general. Documented core-level deviation from an earlier phase; not reopened here (Task 15 triage bucket 2 \u2014 not pre-approved for this pass; reviewed again at Task 19 and left as-is, exact parity with XGI's configuration model is unattainable under the bounded-loop policy, not a fixable binding bug).",
+        "test": "test_uniform_configuration_model"
       },
       {
         "class": "deferred-symbol",
         "path": "generators/test_uniform.py",
-        "reason": "deferred: uniform_HSBM (generators, \u00a7A ledger).",
-        "test": "test_uniform_HSBM"
+        "reason": "deferred: uniform_stochastic_block_model (XGI 1.0 renamed uniform_HSBM; generators, \u00a7A ledger). No task of the raise to XGI 1.1 builds it.",
+        "test": "test_uniform_stochastic_block_model"
       },
       {
         "class": "deferred-symbol",
         "path": "generators/test_uniform.py",
-        "reason": "deferred: uniform_HPPM (generators, \u00a7A ledger).",
-        "test": "test_uniform_HPPM"
+        "reason": "deferred: uniform_planted_partition_model (XGI 1.0 renamed uniform_HPPM; generators, \u00a7A ledger). No task of the raise to XGI 1.1 builds it.",
+        "test": "test_uniform_planted_partition_model"
       },
       {
         "class": "deferred-symbol",
@@ -610,6 +633,7 @@
       },
       {
         "class": "deferred-symbol",
+        "owner": "later:stat-functions",
         "path": "core/test_views.py",
         "reason": "exercises @xgi.nodestat_func, a DEFERRED symbol (dispatch-registry decorator; \u00a7A ledger 'stats' deferred set).",
         "test": "test_custom_stat_still_works"
@@ -767,20 +791,8 @@
       {
         "class": "deferred-symbol",
         "path": "communities/test_spectral.py",
-        "reason": "deferred: uniform_HSBM (generators, \u00a7A ledger).",
+        "reason": "deferred: uniform_stochastic_block_model (XGI 1.0 renamed uniform_HSBM; generators, \u00a7A ledger).",
         "test": "TestSpectralClustering::test_strongly_separable_sbm"
-      },
-      {
-        "class": "float-parity",
-        "path": "dynamics/test_synchronization.py",
-        "reason": "exact numpy float-trajectory parity not achievable (\u00a79.4); structural shape asserts kept.",
-        "test": "test_simulate_kuramoto"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "dynamics/test_synchronization.py",
-        "reason": "deferred: simplicial Kuramoto (Phase 6).",
-        "test": "test_simulate_simplicial_kuramoto"
       },
       {
         "class": "deferred-symbol",
@@ -835,10 +847,94 @@
         "path": "drawing/test_layout.py",
         "reason": "deferred: edge_positions_from_barycenters (drawing/layout, no Phase-5 analogue, Task 13 note).",
         "test": "test_edge_positions_from_barycenters"
+      },
+      {
+        "class": "deferred-symbol",
+        "owner": "later:online-loaders",
+        "path": "utils/test_utilities.py",
+        "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
+        "test": "test_successful_requests"
+      },
+      {
+        "class": "deferred-symbol",
+        "owner": "later:online-loaders",
+        "path": "utils/test_utilities.py",
+        "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
+        "test": "test_connection_error"
+      },
+      {
+        "class": "deferred-symbol",
+        "owner": "later:online-loaders",
+        "path": "utils/test_utilities.py",
+        "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
+        "test": "test_http_error"
+      },
+      {
+        "class": "deferred-symbol",
+        "owner": "later:online-loaders",
+        "path": "utils/test_utilities.py",
+        "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
+        "test": "test_invalid_mode"
+      },
+      {
+        "class": "deferred-symbol",
+        "owner": "later:stat-functions",
+        "path": "core/test_hypergraph.py",
+        "reason": "deferred: user-defined statistics (nodestat_func and its siblings) are a plan of their own; XGI 1.1 tests that __getattr__ proxies only stats.",
+        "test": "test_getattr_only_proxies_stats"
+      },
+      {
+        "class": "deferred-symbol",
+        "owner": "later:stat-functions",
+        "path": "core/test_dihypergraph.py",
+        "reason": "deferred: user-defined statistics (nodestat_func and its siblings) are a plan of their own; XGI 1.1 tests that __getattr__ proxies only stats.",
+        "test": "test_getattr_only_proxies_stats"
+      },
+      {
+        "class": "binding-gap",
+        "path": "core/test_hypergraph.py",
+        "reason": "the test mutates H._edge live (a binding returns snapshot copies, as in test_iddict); no task of the raise changes that. Task 14 adds cleanup(empties=) and tests it in test_xgi_1_1_additions.py.",
+        "test": "test_cleanup_empties"
+      },
+      {
+        "class": "binding-gap",
+        "path": "core/test_simplicialcomplex.py",
+        "reason": "SCEdgeView has no attrs stat; no task of the raise adds it (test_xgi_1_1_additions.py reads the weights through S.edges[e]).",
+        "test": "test_add_weighted_simplices_from"
+      },
+      {
+        "class": "divergence",
+        "path": "core/test_views.py",
+        "reason": "D23: attribute values are JSON, so the tuples XGI stores come back as lists; the test compares tuples.",
+        "test": "test_pos_stat"
+      },
+      {
+        "class": "deferred-symbol",
+        "path": "drawing/test_layout.py",
+        "reason": "deferred: barycenter_spring_layout (and its weighted twin) have no Phase-5 analogue; the tests call them.",
+        "test": "test_spring_layouts_accept_rng"
+      },
+      {
+        "class": "deferred-symbol",
+        "path": "drawing/test_layout.py",
+        "reason": "deferred: barycenter_spring_layout (and its weighted twin) have no Phase-5 analogue; the tests call them.",
+        "test": "test_spring_layouts_rng_semantics"
+      },
+      {
+        "class": "deferred-symbol",
+        "path": "algorithms/test_centrality.py",
+        "reason": "deferred: load_xgi_data (network reader, gated off) is called, as in test_fix_649. The skipif never skips on Linux, so the test runs and fails.",
+        "test": "test_node_edge_centrality_xgi_data"
+      },
+      {
+        "class": "deferred-symbol",
+        "path": "algorithms/test_centrality.py",
+        "reason": "deferred: load_xgi_data (network reader, gated off) is called, as in test_fix_649. The skipif never skips on Linux, so the test runs and fails.",
+        "test": "test_h_eigenvector_centrality_xgi_data"
       }
     ]
   },
-  "hypergraph_rs_version": "0.10.2-xgi-parity",
+  "hypergraph_rs_version": "1.1-xgi-parity",
   "namespaces": {
     "expected": [
       "algorithms",
@@ -859,7 +955,6 @@
       "convert.hif_dict",
       "convert.higher_order_network",
       "convert.hyperedges",
-      "convert.hypergraph_dict",
       "convert.incidence",
       "convert.line_graph",
       "convert.pandas",
@@ -874,11 +969,10 @@
       "drawing.draw",
       "drawing.draw_utils",
       "drawing.layout",
-      "dynamics",
-      "dynamics.synchronization",
       "exception",
       "generators",
       "generators.classic",
+      "generators.growth",
       "generators.lattice",
       "generators.random",
       "generators.randomizing",
@@ -890,13 +984,15 @@
       "linalg.hypergraph_matrix",
       "linalg.laplacian_matrix",
       "readwrite",
+      "readwrite.ahorn_data",
       "readwrite.bigg_data",
       "readwrite.bipartite",
       "readwrite.edgelist",
       "readwrite.hif",
+      "readwrite.hypergraphx_data",
       "readwrite.incidence",
-      "readwrite.json",
       "readwrite.xgi_data",
+      "skill",
       "stats",
       "stats.diedgestats",
       "stats.dinodestats",
@@ -922,7 +1018,6 @@
       "convert.hif_dict",
       "convert.higher_order_network",
       "convert.hyperedges",
-      "convert.hypergraph_dict",
       "convert.incidence",
       "convert.line_graph",
       "convert.pandas",
@@ -934,9 +1029,7 @@
       "drawing.draw",
       "drawing.draw_utils",
       "drawing.layout",
-      "dynamics.synchronization",
       "generators.classic",
-      "generators.lattice",
       "generators.random",
       "generators.randomizing",
       "generators.simple",
@@ -945,12 +1038,15 @@
       "linalg.hodge_matrix",
       "linalg.hypergraph_matrix",
       "linalg.laplacian_matrix",
+      "readwrite.ahorn_data",
       "readwrite.bigg_data",
       "readwrite.bipartite",
       "readwrite.edgelist",
       "readwrite.hif",
+      "readwrite.hypergraphx_data",
       "readwrite.incidence",
       "readwrite.xgi_data",
+      "skill",
       "stats.diedgestats",
       "stats.dinodestats",
       "stats.edgestats",
@@ -965,12 +1061,12 @@
       "core",
       "core.globalviews",
       "drawing",
-      "dynamics",
       "exception",
       "generators",
+      "generators.growth",
+      "generators.lattice",
       "linalg",
       "readwrite",
-      "readwrite.json",
       "stats",
       "utils",
       "utils.trie",
@@ -1043,6 +1139,7 @@
     "SimplicialComplex": "bound",
     "adjacency_matrix": "bound",
     "adjacency_tensor": "deferred",
+    "apollonian_complex": "bound",
     "barycenter_kamada_kawai_layout": "deferred",
     "barycenter_spring_layout": "deferred",
     "binomial_sequence": "deferred",
@@ -1055,13 +1152,11 @@
     "clustering_coefficient": "bound",
     "complement": "bound",
     "complete_hypergraph": "bound",
-    "compute_kuramoto_order_parameter": "bound",
-    "compute_simplicial_order_parameter": "deferred",
     "connected_components": "bound",
     "convert_labels_to_integers": "bound",
     "cut_to_order": "bound",
-    "dcsbm_hypergraph": "deferred",
     "degree_assortativity": "bound-partial",
+    "degree_corrected_stochastic_block_model_hypergraph": "deferred",
     "degree_counts": "bound",
     "degree_histogram": "bound",
     "degree_matrix": "bound",
@@ -1103,7 +1198,6 @@
     "from_hif_dict": "deferred",
     "from_hyperedge_dict": "bound",
     "from_hyperedge_list": "bound",
-    "from_hypergraph_dict": "bound",
     "from_incidence_matrix": "deferred",
     "from_max_simplices": "deferred",
     "from_simplex_dict": "deferred",
@@ -1124,12 +1218,15 @@
     "largest_connected_component": "bound",
     "largest_connected_hypergraph": "deferred",
     "line_vector_centrality": "deferred",
+    "load_ahorn_data": "deferred",
     "load_bigg_data": "deferred",
+    "load_hypergraphx_data": "deferred",
     "load_xgi_data": "deferred",
     "local_clustering_coefficient": "bound",
     "max_edge_order": "bound",
     "mean_face_edit_distance": "bound",
     "multiorder_laplacian": "bound",
+    "network_geometry_flavor": "bound",
     "node_connected_component": "bound",
     "node_edge_centrality": "deferred",
     "node_swap": "deferred",
@@ -1143,25 +1240,26 @@
     "parse_edgelist": "bound",
     "pca_transform": "deferred",
     "powerset": "bound",
+    "pseudofractal_simplicial_complex": "bound",
     "random_flag_complex": "deferred",
     "random_flag_complex_d2": "deferred",
     "random_hypergraph": "bound",
     "random_layout": "bound",
+    "random_nested_hypergraph": "bound",
     "random_simplicial_complex": "bound",
     "read_bipartite_edgelist": "bound",
     "read_edgelist": "bound",
     "read_hif": "bound",
     "read_hif_collection": "deferred",
     "read_incidence_matrix": "bound",
-    "request_json_from_url": "deferred",
-    "request_json_from_url_cached": "deferred",
+    "request_from_url": "deferred",
+    "request_from_url_cached": "deferred",
     "ring_lattice": "bound",
     "shortest_path_length": "bound",
     "shuffle_hyperedges": "deferred",
+    "simplicial_chung_lu_hypergraph": "bound",
     "simplicial_edit_distance": "bound",
     "simplicial_fraction": "bound",
-    "simulate_kuramoto": "bound",
-    "simulate_simplicial_kuramoto": "deferred",
     "single_source_shortest_path_length": "bound",
     "spectral_clustering": "bound",
     "spiral_layout": "deferred",
@@ -1179,7 +1277,6 @@
     "to_hyperedge_dict": "bound",
     "to_hyperedge_list": "bound",
     "to_hypergraph": "deferred",
-    "to_hypergraph_dict": "bound",
     "to_incidence_matrix": "deferred",
     "to_line_graph": "deferred",
     "to_simplicial_complex": "deferred",
@@ -1187,11 +1284,11 @@
     "ttsv1": "deferred",
     "ttsv2": "deferred",
     "two_node_clustering_coefficient": "bound",
-    "uniform_HPPM": "deferred",
-    "uniform_HSBM": "deferred",
-    "uniform_erdos_renyi_hypergraph": "bound",
+    "uniform_configuration_model": "bound",
+    "uniform_erdos_renyi_model": "bound",
     "uniform_h_eigenvector_centrality": "deferred",
-    "uniform_hypergraph_configuration_model": "bound",
+    "uniform_planted_partition_model": "deferred",
+    "uniform_stochastic_block_model": "deferred",
     "unique_edge_sizes": "bound",
     "update_uid_counter": "deferred",
     "watts_strogatz_hypergraph": "bound",
@@ -1204,5 +1301,5 @@
     "z_eigenvector_centrality": "deferred"
   },
   "symbols_status": "`bound` means 'not routed through the _deferred stub factory', NOT 'fully implemented'. Some bound symbols raise for particular arguments (from Rust) or environments (from Python-side import gates); only those MEASURED so far are marked `bound-partial` and recorded in `partial_symbols`. Read `symbols` together with `exclusions`, `partial_symbols` and `divergences`.",
-  "xgi_target": "0.10.2"
+  "xgi_target": "1.1"
 }
