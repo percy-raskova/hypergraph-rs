@@ -41,15 +41,12 @@ jobs:
       - name: rustup toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain
 
-      - name: The tag matches the crate's version
+      - name: The tag, the changelog and Cargo.toml name the version and its XGI
         run: |
           set -euo pipefail
-          version=$(cargo metadata --no-deps --format-version 1 --locked \
-            | jq -r '.packages[] | select(.name == "hypergraph-rs") | .version')
-          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match hypergraph-rs ${version}"
-            exit 1
-          fi
+          # Re-fetch the tag itself: the checkout may hold it as a lightweight ref.
+          git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          python3 tools/check_release.py "${GITHUB_REF_NAME}"
 
       - name: The tag is on main
         run: |
