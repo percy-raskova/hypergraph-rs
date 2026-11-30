@@ -1,5 +1,11 @@
 # hypergraph-rs
 
+[![crates.io](https://img.shields.io/crates/v/hypergraph-rs.svg)](https://crates.io/crates/hypergraph-rs)
+[![docs.rs](https://img.shields.io/docsrs/hypergraph-rs)](https://docs.rs/hypergraph-rs)
+[![CI](https://github.com/percy-raskova/hypergraph-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/percy-raskova/hypergraph-rs/actions/workflows/ci.yml)
+[![License: BSD-3-Clause](https://img.shields.io/crates/l/hypergraph-rs.svg)](LICENSE)
+[![Rust 1.90+](https://img.shields.io/badge/rust-1.90%2B-orange.svg)](#rust-version)
+
 A hypergraph library for Rust. A hypergraph is a graph whose edges can join any number of
 nodes, not just two.
 

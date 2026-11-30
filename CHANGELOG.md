@@ -50,6 +50,10 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
   attribute name). D28 is reworded. D26 and D29 are retired, and D49 (stat arguments bound eagerly) came and went
   within 0.4.0. The evidence is in `docs/superpowers/specs/evidence/2026-11-30-signature-parity.md` and
   `2026-11-30-stats-parity.md`.
+- **Dependency floors are honest.** The lowest versions `Cargo.toml` allowed did not resolve, build or pass
+  the tests. The floors are now `indexmap` 2.13, `serde` 1.0.225, `serde_json` 1.0.85, `thiserror` 2.0.12 and
+  `sprs` 0.11.4. With the newest versions, which Cargo picks by default, nothing changes. CI now builds and
+  tests the crate at the lowest versions the requirements allow.
 
 ### Added
 
