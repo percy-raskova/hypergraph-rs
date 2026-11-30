@@ -24,11 +24,18 @@ repository = "https://github.com/percy-raskova/hypergraph-rs"
 # all petgraph types are reached via rustworkx_core::petgraph. A direct pin
 # (the spec's original petgraph = "0.6") resolves to a SECOND type-incompatible
 # petgraph copy (verified empirically via cargo tree, 2026-07-18 preflight).
+# Each requirement's floor is the lowest version the workspace builds and the
+# core crate passes its tests with; the `minimal-versions` job in ci.yml checks
+# it. Some floors come from other crates in the graph, not from this code:
+# indexmap 2.13 (toml, via the Bevy crate), serde 1.0.225 and thiserror
+# 2.0.12 (naga, via Bevy), sprs 0.11.4 (the first to accept ndarray 0.17).
+# serde_json 1.0.85 is this crate's own: older ones print 5.0 as "5".
+# When code starts to need something newer, raise the floor here.
 rustworkx-core = "0.18"
-indexmap = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
+indexmap = "2.13"
+serde = { version = "1.0.225", features = ["derive"] }
+serde_json = "1.0.85"
+thiserror = "2.0.12"
 # RNG line pinned to match what rustworkx-core 0.18 resolves (rand 0.10.2 /
 # rand_pcg 0.10.2 / rand_core 0.10.1) so Cargo unifies to a single copy.
 # rand 0.10 moved range sampling onto the RngExt trait: sampling code must
@@ -37,6 +44,6 @@ rand = "0.10.2"
 rand_pcg = "0.10.2"
 rand_core = "0.10.1"
 ndarray = "0.17"
-sprs = "0.11"
+sprs = "0.11.4"
 h3o = { version = "0.11", default-features = false }
 png = "0.18"

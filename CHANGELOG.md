@@ -34,6 +34,10 @@ Call signatures now match XGI 1.1, checked by a new signature audit. Several cha
 - The divergence register has 42 entries: D45 to D49 are new (writer member order, empty lines with a
   delimiter, incidence-matrix isolated nodes and cell format, eager stat arguments). The evidence is in
   `docs/superpowers/specs/evidence/2026-11-30-signature-parity.md`.
+- **Dependency floors are honest.** The lowest versions `Cargo.toml` allowed did not resolve, build or pass
+  the tests. The floors are now `indexmap` 2.13, `serde` 1.0.225, `serde_json` 1.0.85, `thiserror` 2.0.12 and
+  `sprs` 0.11.4. With the newest versions, which Cargo picks by default, nothing changes. CI now builds and
+  tests the crate at the lowest versions the requirements allow.
 
 ### Added
 
