@@ -20,16 +20,13 @@ fn l1(v: &[f64]) -> f64 {
 /// `mat = Σ αⁱ Aⁱ⁺¹`, then `c = mat · (1/n · 1)`, L1-normalized.
 /// XGI parity: `katz_centrality(H, cutoff)` (`centrality.py:218-296`).
 ///
-/// Deliberate deviation: XGI unconditionally does `c *= 1 / norm(c, 1)`
-/// (`centrality.py:294`), which divides by zero (producing inf/nan) when
-/// every node's raw score is zero. This function guards on `norm != 0.0`
-/// and leaves an all-zero vector unnormalized in that case. This is strictly
-/// saner than propagating inf/nan, and the branch is unreachable for any
-/// hypergraph with at least one edge (the `m == 0` case is short-circuited
-/// above and returns zeros directly; with `m >= 1` and `alpha > 0`, the
-/// clique-motif matrix `A` has no negative entries and `mat` accumulates
-/// strictly non-negative contributions from `A`, so `c = mat · (1/n · 1)`
-/// cannot be identically zero).
+/// Every score is 0 when no two nodes share an edge: a network without edges,
+/// or one whose edges are all singletons, has a zero clique-motif matrix. An
+/// all-zero vector has no L1 normalization, so it is returned as it is, zeros.
+/// XGI returns zeros for a network without edges, but for singleton edges it
+/// divides by the zero norm and returns NaN for every node (register D51).
+/// An empty network gives an empty map (XGI raises `XGIError`, as the Python
+/// binding does).
 pub fn katz_centrality<N, E, M>(h: &Hypergraph<N, E, M>, cutoff: usize) -> IndexMap<String, f64> {
     let n = h.num_nodes();
     let mut result: IndexMap<String, f64> = IndexMap::new();

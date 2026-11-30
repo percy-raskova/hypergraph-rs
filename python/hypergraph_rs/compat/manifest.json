@@ -153,14 +153,6 @@
       "xgi": "Generator of sets; len() raises."
     },
     {
-      "api": "H.nodes.degree / H.edges.order and other Stat views \u2014 .asdict() / .aslist()",
-      "class": "divergence",
-      "id": "D26",
-      "ours": "The id SET is captured once at getter-invocation time. Values for those ids recompute live, but any node or edge added afterwards never appears.",
-      "reason": "PyNodeStat/PyEdgeStat store ids: Vec<String> in the constructor (stats.rs). Distinct from D28 (object identity) and not covered by the exclusions.toml file-level sweep of stats/test_core_stats_functions.py, which is labelled for the nodestat_func decorator machinery.",
-      "xgi": "Lazy view over the live node/edge set: a node added after the getter call shows up in asdict()."
-    },
-    {
       "api": "Hypergraph._net_attr / _node / _edge",
       "class": "binding-gap",
       "id": "D27",
@@ -172,17 +164,9 @@
       "api": "H.nodes.degree object identity",
       "class": "binding-gap",
       "id": "D28",
-      "ours": "`H.nodes.degree is H.nodes.degree` -> False; a fresh Stat per getter call.",
-      "reason": "Already in exclusions.toml (core/test_views.py::test_stat_caching). Also: dict(H.nodes.degree) raises IDNotFound in ours where xgi yields the mapping \u2014 the same Stat-protocol gap, worth pinning.",
-      "xgi": "-> True; the dispatch machinery caches the Stat object."
-    },
-    {
-      "api": "NodeStat.__doc__ / EdgeStat.__doc__",
-      "class": "binding-gap",
-      "id": "D29",
-      "ours": "None.",
-      "reason": "Already in exclusions.toml (core/test_views.py::test_stat_docstring_forwarding). Native PyO3 classes have no Python function to forward from.",
-      "xgi": "Forwards the underlying stat function's docstring."
+      "ours": "`H.nodes.degree is H.nodes.degree` -> False: H.nodes builds a new view on each access, and the view a new stat.",
+      "reason": "Already in exclusions.toml (core/test_views.py::test_stat_caching). Values agree: a stat is lazy in both, so a new one reads the network as it is. Since the 2026-11-30 stats pass dict(H.nodes.degree) gives the mapping in both.",
+      "xgi": "-> True; each network keeps one NodeView, which caches a stat in its __dict__ on first access."
     },
     {
       "api": "uniform_configuration_model(k, m, seed)",
@@ -329,12 +313,36 @@
       "xgi": "numpy.savetxt's default '%.18e': '1.000000000000000000e+00 0.000000000000000000e+00\\n...'."
     },
     {
-      "api": "Re-parametrizing a stat with arguments its function does not take: H.nodes.degree(1, 2, 3), H.nodes.degree(bogus=1), H.nodes.attrs(3), H.edges.attrs(3)",
+      "api": "Weighted degree with float weights: H.degree(weight=w), H.nodes.degree(weight=w), and DiHypergraph's degree, in_degree and out_degree",
       "class": "divergence",
-      "id": "D49",
-      "ours": "The call raises: TypeError for too many arguments or an unknown keyword, ValueError('\"attr\" must be str or None') for a non-str attr.",
-      "reason": "The library binds a stat's arguments when the stat is made, so a bad argument fails on the line that passes it. Code that evaluates the stat gets the same exception type from both; the TypeError messages name __call__ rather than the stat function. Found by the 2026-11-30 signature-parity pass.",
-      "xgi": "The call returns a stat (NodeStat('degree', args=(1, 2, 3))); the same TypeError or ValueError comes when it is evaluated (.asdict(), .aslist(), ...)."
+      "id": "D50",
+      "ours": "The correctly rounded total (math.fsum), whatever the order of the edges: weights 1.0, 2**-53 and 2**-106 on a node's three edges give 1.0000000000000002.",
+      "reason": "The exact total, 1 + 2**-53 + 2**-106, lies above the midpoint of 1.0 and 1.0000000000000002, so only the second is correctly rounded. A total of int weights is an exact int in both and agrees. Found by the 2026-11-30 stats pass.",
+      "xgi": "Python's sum over the node's edge set, in the set's iteration order (compensated from Python 3.12, plain addition before): the same weights give 1.0."
+    },
+    {
+      "api": "katz_centrality(H) and H.nodes.katz_centrality when H has edges but no two nodes share one (every edge a singleton)",
+      "class": "upstream-bug",
+      "id": "D51",
+      "ours": "0.0 for every node: Hypergraph([[1], [2], [3]]) gives {1: 0.0, 2: 0.0, 3: 0.0}, as a network without edges does in both.",
+      "reason": "Both networks have the same zero clique-motif matrix and so the same scores; XGI divides by zero on one path only. The core's doc comment called the case unreachable; the differential stats test found it. Found by the 2026-11-30 stats pass.",
+      "xgi": "NaN for every node, with a RuntimeWarning: the zero score vector is divided by its zero L1 norm. A network without edges skips that division and gives zeros."
+    },
+    {
+      "api": "A stat name that is not a stat function: H.nodes.np, H.nodes.xgi, H.nodes.__file__, H.__name__",
+      "class": "divergence",
+      "id": "D52",
+      "ours": "AttributeError: a view looks up only callables of its stat module and no dunder names (Stat 'np' not defined), and a network only its views' stats.",
+      "reason": "Those names are the stat modules' imports and module attributes, not statistics, and evaluating such a stat fails. Protocol probes (hasattr, copy, pickle) get a plain AttributeError. A function registered with nodestat_func or its siblings resolves in both. Found by the 2026-11-30 stats pass.",
+      "xgi": "Any attribute of the stat module is a stat: H.nodes.np is NodeStat('numpy'), H.nodes.xgi is NodeStat('xgi'), hasattr(H.nodes, '__file__') is True and H.__name__ is a function."
+    },
+    {
+      "api": "degree / in_degree / out_degree with a weight that is falsy but not None (weight='', weight=0, weight=False)",
+      "class": "upstream-bug",
+      "id": "D53",
+      "ours": "The weight names an edge attribute like any other, and an edge without it weighs 1: Hypergraph([[1, 2], [1, 3]]).degree(weight='') gives {1: 2, 2: 1, 3: 1}.",
+      "reason": "XGI's chain treats weight as an attribute name whenever it is not None, except for the falsy values it drops; the library treats every non-None weight alike. Found by the 2026-11-30 stats pass.",
+      "xgi": "The stat function tests weight for truth, falls through its if-chain and returns None, so evaluating the stat raises TypeError: 'NoneType' object is not subscriptable."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -386,12 +394,6 @@
         "reason": "network: load_bigg_data is @pytest.mark.webtest/@slow and hits the BiGG server; its skipif (sys.version_info != (3,12) and not Linux) does NOT skip on the target Linux/py3.13 box (D7)."
       },
       {
-        "class": "binding-gap",
-        "owner": "later:stat-functions",
-        "path": "stats/test_core_stats_functions.py",
-        "reason": "tests the nodestat_func/dispatch decorator machinery, replaced by idiomatic Rust (spec \u00a74.4); the owner ordered it built in a plan of its own (2026-11-21)."
-      },
-      {
         "class": "deferred-symbol",
         "owner": "later:online-loaders",
         "path": "readwrite/test_ahorn_data.py",
@@ -433,7 +435,6 @@
       "readwrite/test_bigg_data.py": 3,
       "readwrite/test_hypergraphx_data.py": 18,
       "readwrite/test_xgi_data.py": 2,
-      "stats/test_core_stats_functions.py": 57,
       "test_import_time.py": 1
     },
     "tests": [
@@ -637,22 +638,15 @@
       },
       {
         "class": "binding-gap",
-        "path": "core/test_views.py",
-        "reason": "decorator machinery: asserts H.nodes.degree returns the SAME cached Stat object on repeated access; the binding recomputes a fresh Stat per getter call (no caching layer) \u2014 dispatch-machinery category, same as stats/test_core_stats_functions.py.",
-        "test": "test_stat_caching"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "later:stat-functions",
-        "path": "core/test_views.py",
-        "reason": "exercises @xgi.nodestat_func, a DEFERRED symbol (dispatch-registry decorator; \u00a7A ledger 'stats' deferred set).",
-        "test": "test_custom_stat_still_works"
+        "path": "stats/test_core_stats_functions.py",
+        "reason": "SimplicialComplex views have no stats yet, so S.nodes.filterby on a stat name does not raise AttributeError; the SimplicialComplex batch builds them (2026-11-30 stats pass).",
+        "test": "test_sc_filterby_wrong_stat"
       },
       {
         "class": "binding-gap",
         "path": "core/test_views.py",
-        "reason": "decorator machinery: asserts Stat.__doc__ forwards the underlying Python function's docstring; the binding's Stat objects are native PyO3 classes with no XGI Python function to forward from \u2014 dispatch-machinery category, same as stats/test_core_stats_functions.py.",
-        "test": "test_stat_docstring_forwarding"
+        "reason": "D28: asserts H.nodes.degree returns the same cached stat on repeated access; H.nodes builds a new view on each access and the view a new stat (values agree, the stats are lazy). A cache needs the network to hold its views.",
+        "test": "test_stat_caching"
       },
       {
         "class": "deferred-symbol",
@@ -755,12 +749,6 @@
         "path": "utils/test_utilities.py",
         "reason": "deferred: find_triangles (utils, \u00a7A ledger).",
         "test": "test_find_triangles"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "utils/test_utilities.py",
-        "reason": "deferred: hist (utils, \u00a7A ledger).",
-        "test": "test_hist"
       },
       {
         "class": "deferred-symbol",
@@ -885,20 +873,6 @@
         "path": "utils/test_utilities.py",
         "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
         "test": "test_invalid_mode"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "later:stat-functions",
-        "path": "core/test_hypergraph.py",
-        "reason": "deferred: user-defined statistics (nodestat_func and its siblings) are a plan of their own; XGI 1.1 tests that __getattr__ proxies only stats.",
-        "test": "test_getattr_only_proxies_stats"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "later:stat-functions",
-        "path": "core/test_dihypergraph.py",
-        "reason": "deferred: user-defined statistics (nodestat_func and its siblings) are a plan of their own; XGI 1.1 tests that __getattr__ proxies only stats.",
-        "test": "test_getattr_only_proxies_stats"
       },
       {
         "class": "binding-gap",
@@ -1057,10 +1031,6 @@
       "readwrite.incidence",
       "readwrite.xgi_data",
       "skill",
-      "stats.diedgestats",
-      "stats.dinodestats",
-      "stats.edgestats",
-      "stats.nodestats",
       "utils.tensor"
     ],
     "resolved": [
@@ -1078,6 +1048,10 @@
       "linalg",
       "readwrite",
       "stats",
+      "stats.diedgestats",
+      "stats.dinodestats",
+      "stats.edgestats",
+      "stats.nodestats",
       "utils",
       "utils.trie",
       "utils.utilities"
@@ -1091,22 +1065,6 @@
       "site": "crates/hypergraph-rs-python/src/algorithms.rs:163",
       "symbol": "degree_assortativity",
       "trigger": "exact=False (the default) \u2014 any kind/num_samples/seed; the bare call degree_assortativity(H) already hits this"
-    },
-    {
-      "class": "binding-gap",
-      "exception": "NotImplementedError",
-      "reason": "The in_degree getter constructs DiStat with both degree_source and edge_source None, so __call__'s fallback branch always raises. xgi re-dispatches and returns a filtered/re-parametrized Stat instead. Not covered by any ported test (untested per the T1 recon) and not in exclusions.toml.",
-      "site": "crates/hypergraph-rs-python/src/dihypergraph.rs:2190 (DiStat::__call__, via the in_degree getter at :1470-1484)",
-      "symbol": "DiHypergraph",
-      "trigger": "Invoking the Stat as a function at all \u2014 D.nodes.in_degree(...) or even D.nodes.in_degree() with zero arguments. The bare property access D.nodes.in_degree (no call) does not raise."
-    },
-    {
-      "class": "binding-gap",
-      "exception": "NotImplementedError",
-      "reason": "Identical root cause and fix to in_degree: the out_degree getter also constructs DiStat with both sources None. xgi returns a valid re-parametrized Stat; ours raises unconditionally on call.",
-      "site": "crates/hypergraph-rs-python/src/dihypergraph.rs:2190 (DiStat::__call__, via the out_degree getter at :1488-1502)",
-      "symbol": "DiHypergraph",
-      "trigger": "Invoking the Stat as a function at all, including zero-arg D.nodes.out_degree()."
     },
     {
       "class": "env",
@@ -1136,7 +1094,7 @@
   "partial_symbols_status": "A measured, INCOMPLETE record. Absence from this list is NOT evidence a symbol is free of raising paths \u2014 it may simply be unmeasured. Every entry here was observed raising, in the environment its trigger names.",
   "schema_version": 2,
   "symbols": {
-    "DiHypergraph": "bound-partial",
+    "DiHypergraph": "bound",
     "Hypergraph": "bound",
     "SimplicialComplex": "bound",
     "adjacency_matrix": "bound",
@@ -1163,10 +1121,10 @@
     "degree_histogram": "bound",
     "degree_matrix": "bound",
     "density": "bound",
-    "diedgestat_func": "deferred",
-    "dinodestat_func": "deferred",
-    "dispatch_many_stats": "deferred",
-    "dispatch_stat": "deferred",
+    "diedgestat_func": "bound",
+    "dinodestat_func": "bound",
+    "dispatch_many_stats": "bound",
+    "dispatch_stat": "bound",
     "download_xgi_data": "deferred",
     "draw": "bound-partial",
     "draw_bipartite": "deferred",
@@ -1182,7 +1140,7 @@
     "dynamical_assortativity": "bound",
     "edge_neighborhood": "bound",
     "edge_positions_from_barycenters": "deferred",
-    "edgestat_func": "deferred",
+    "edgestat_func": "bound",
     "edit_simpliciality": "bound",
     "empirical_subsets_filter": "deferred",
     "empty_dihypergraph": "deferred",
@@ -1206,7 +1164,7 @@
     "geometric": "deferred",
     "get_network_type": "bound",
     "h_eigenvector_centrality": "deferred",
-    "hist": "deferred",
+    "hist": "bound",
     "hodge_laplacian": "deferred",
     "incidence_density": "bound",
     "incidence_matrix": "bound",
@@ -1232,7 +1190,7 @@
     "node_connected_component": "bound",
     "node_edge_centrality": "deferred",
     "node_swap": "deferred",
-    "nodestat_func": "deferred",
+    "nodestat_func": "bound",
     "normalized_hypergraph_laplacian": "bound",
     "num_edges_order": "bound",
     "number_connected_components": "bound",

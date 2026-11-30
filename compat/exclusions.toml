@@ -54,12 +54,6 @@ class = "deferred-symbol"
 reason = "network: load_bigg_data is @pytest.mark.webtest/@slow and hits the BiGG server; its skipif (sys.version_info != (3,12) and not Linux) does NOT skip on the target Linux/py3.13 box (D7)."
 
 [[file_exclusion]]
-path = "stats/test_core_stats_functions.py"
-class = "binding-gap"
-owner = "later:stat-functions"
-reason = "tests the nodestat_func/dispatch decorator machinery, replaced by idiomatic Rust (spec §4.4); the owner ordered it built in a plan of its own (2026-11-21)."
-
-[[file_exclusion]]
 path = "readwrite/test_ahorn_data.py"
 class = "deferred-symbol"
 owner = "later:online-loaders"
@@ -285,23 +279,16 @@ class = "core-gap"
 reason = "deferred: same core-gap as test_remove_node (also calls SC.remove_node)."
 
 [[test_exclusion]]
+path = "stats/test_core_stats_functions.py"
+test = "test_sc_filterby_wrong_stat"
+class = "binding-gap"
+reason = "SimplicialComplex views have no stats yet, so S.nodes.filterby on a stat name does not raise AttributeError; the SimplicialComplex batch builds them (2026-11-30 stats pass)."
+
+[[test_exclusion]]
 path = "core/test_views.py"
 test = "test_stat_caching"
 class = "binding-gap"
-reason = "decorator machinery: asserts H.nodes.degree returns the SAME cached Stat object on repeated access; the binding recomputes a fresh Stat per getter call (no caching layer) — dispatch-machinery category, same as stats/test_core_stats_functions.py."
-
-[[test_exclusion]]
-path = "core/test_views.py"
-test = "test_custom_stat_still_works"
-class = "deferred-symbol"
-owner = "later:stat-functions"
-reason = "exercises @xgi.nodestat_func, a DEFERRED symbol (dispatch-registry decorator; §A ledger 'stats' deferred set)."
-
-[[test_exclusion]]
-path = "core/test_views.py"
-test = "test_stat_docstring_forwarding"
-class = "binding-gap"
-reason = "decorator machinery: asserts Stat.__doc__ forwards the underlying Python function's docstring; the binding's Stat objects are native PyO3 classes with no XGI Python function to forward from — dispatch-machinery category, same as stats/test_core_stats_functions.py."
+reason = "D28: asserts H.nodes.degree returns the same cached stat on repeated access; H.nodes builds a new view on each access and the view a new stat (values agree, the stats are lazy). A cache needs the network to hold its views."
 
 [[test_exclusion]]
 path = "algorithms/test_centrality.py"
@@ -404,12 +391,6 @@ path = "utils/test_utilities.py"
 test = "test_find_triangles"
 class = "deferred-symbol"
 reason = "deferred: find_triangles (utils, §A ledger)."
-
-[[test_exclusion]]
-path = "utils/test_utilities.py"
-test = "test_hist"
-class = "deferred-symbol"
-reason = "deferred: hist (utils, §A ledger)."
 
 [[test_exclusion]]
 path = "utils/test_utilities.py"
@@ -534,20 +515,6 @@ test = "test_invalid_mode"
 class = "deferred-symbol"
 owner = "later:online-loaders"
 reason = "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own."
-
-[[test_exclusion]]
-path = "core/test_hypergraph.py"
-test = "test_getattr_only_proxies_stats"
-class = "deferred-symbol"
-owner = "later:stat-functions"
-reason = "deferred: user-defined statistics (nodestat_func and its siblings) are a plan of their own; XGI 1.1 tests that __getattr__ proxies only stats."
-
-[[test_exclusion]]
-path = "core/test_dihypergraph.py"
-test = "test_getattr_only_proxies_stats"
-class = "deferred-symbol"
-owner = "later:stat-functions"
-reason = "deferred: user-defined statistics (nodestat_func and its siblings) are a plan of their own; XGI 1.1 tests that __getattr__ proxies only stats."
 
 [[test_exclusion]]
 path = "core/test_hypergraph.py"

@@ -550,10 +550,12 @@ impl PyHypergraph {
             .node_ids
             .get_key(n)?
             .ok_or_else(|| id_not_found(&repr))?;
+        let edges = self.inner.memberships(&core).unwrap_or_default();
         self.inner
             .remove_node(&core, strong, remove_empty)
             .map_err(|_| id_not_found(&core))?;
         self.node_ids.forget(&core);
+        self.forget_removed_edges(&edges);
         Ok(())
     }
 
@@ -593,10 +595,12 @@ impl PyHypergraph {
                 }
                 Some(core) => {
                     let mut hg = slf.borrow_mut(py);
+                    let edges = hg.inner.memberships(&core).unwrap_or_default();
                     hg.inner
                         .remove_node(&core, strong, remove_empty)
                         .map_err(|_| id_not_found(&core))?;
                     hg.node_ids.forget(&core);
+                    hg.forget_removed_edges(&edges);
                 }
             }
         }
@@ -730,192 +734,18 @@ impl PyHypergraph {
         Ok(())
     }
 
-    /// `H.degree(node=None, order=None)` — XGI parity: `Hypergraph.__getattr__`'s
-    /// `H.degree(...)` proxy (`func(node=None, *args, **kwargs)`, hypergraph.py:246-267): the full
-    /// dict when `node` is omitted, a single scalar (raising `KeyError` for a missing node)
-    /// otherwise.
-    #[pyo3(signature = (node=None, order=None))]
-    fn degree(
-        &self,
-        py: Python<'_>,
-        node: Option<&Bound<'_, PyAny>>,
-        order: Option<usize>,
-    ) -> PyResult<Py<PyAny>> {
-        let d = PyDict::new(py);
-        for nid in self.inner.node_ids() {
-            let deg = self.inner.node_degree(&nid, order).unwrap_or(0);
-            if let Some(obj) = self.node_ids.get_obj(py, &nid) {
-                d.set_item(obj, deg)?;
-            }
-        }
-        match node {
-            None => Ok(d.into_any().unbind()),
-            Some(n) => {
-                let repr = n.repr()?.to_string();
-                d.get_item(n)?
-                    .map(|v| v.unbind())
-                    .ok_or_else(|| id_not_found(&repr))
-            }
-        }
-    }
-
-    /// `H.pos(n=None)`: the `"pos"` attribute of every node as a dict, or of node `n` alone
-    /// (`None` for a node without one; `IDNotFound` for a missing node). Works like `degree`.
-    #[pyo3(signature = (n=None))]
-    fn pos(&self, py: Python<'_>, n: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
-        let d = PyDict::new(py);
-        for nid in self.inner.node_ids() {
-            let v = self
-                .inner
-                .node_attrs(&nid)
-                .and_then(|a| a.get("pos"))
-                .cloned()
-                .unwrap_or(Value::Null);
-            if let Some(obj) = self.node_ids.get_obj(py, &nid) {
-                d.set_item(obj, crate::pyid::json_to_py(py, &v)?)?;
-            }
-        }
-        match n {
-            None => Ok(d.into_any().unbind()),
-            Some(n) => {
-                let repr = n.repr()?.to_string();
-                d.get_item(n)?
-                    .map(|v| v.unbind())
-                    .ok_or_else(|| id_not_found(&repr))
-            }
-        }
-    }
-
-    /// `H.size(degree=None)` — XGI parity: `Hypergraph.__getattr__` dispatch to the `size`
-    /// edgestat (`stats/edgestats.py:143-176`). `degree`, if given, counts only member nodes
-    /// whose own (order-agnostic) node degree equals it.
-    #[pyo3(signature = (degree=None))]
-    fn size(&self, py: Python<'_>, degree: Option<usize>) -> PyResult<Py<PyDict>> {
-        let d = PyDict::new(py);
-        for eid in self.inner.edge_ids() {
-            let members = self.inner.members(&eid).unwrap_or_default();
-            let count = match degree {
-                None => members.len(),
-                Some(target) => members
-                    .iter()
-                    .filter(|n| self.inner.node_degree(n, None).unwrap_or(0) == target)
-                    .count(),
-            };
-            if let Some(obj) = self.edge_ids.get_obj(py, &eid) {
-                d.set_item(obj, count)?;
-            }
-        }
-        Ok(d.unbind())
-    }
-
-    /// `H.order(degree=None)` — XGI parity: `Hypergraph.__getattr__` dispatch to the `order`
-    /// edgestat (`stats/edgestats.py:106-142`); `order = size - 1`.
-    #[pyo3(signature = (degree=None))]
-    fn order(&self, py: Python<'_>, degree: Option<usize>) -> PyResult<Py<PyDict>> {
-        let d = PyDict::new(py);
-        for eid in self.inner.edge_ids() {
-            let members = self.inner.members(&eid).unwrap_or_default();
-            let count: i64 = match degree {
-                None => members.len() as i64,
-                Some(target) => members
-                    .iter()
-                    .filter(|n| self.inner.node_degree(n, None).unwrap_or(0) == target)
-                    .count() as i64,
-            };
-            if let Some(obj) = self.edge_ids.get_obj(py, &eid) {
-                d.set_item(obj, count - 1)?;
-            }
-        }
-        Ok(d.unbind())
-    }
-
-    /// `H.average_neighbor_degree()` — `Hypergraph.__getattr__` dispatch to the
-    /// `average_neighbor_degree` nodestat (`stats/nodestats.py`).
-    fn average_neighbor_degree(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        let m = crate::algorithms::average_neighbor_degree_map(self);
-        crate::algorithms::node_f64_dict(py, m, &self.node_ids)
-    }
-
-    /// `H.clustering_coefficient()` — `Hypergraph.__getattr__` dispatch to the
-    /// `clustering_coefficient` nodestat.
-    fn clustering_coefficient(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        let m = hypergraph_rs::algorithms::clustering::clustering_coefficient(&self.inner);
-        crate::algorithms::node_f64_dict(py, m, &self.node_ids)
-    }
-
-    /// `H.local_clustering_coefficient()` — `Hypergraph.__getattr__` dispatch to the
-    /// `local_clustering_coefficient` nodestat.
-    fn local_clustering_coefficient(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        let m = hypergraph_rs::algorithms::clustering::local_clustering_coefficient(&self.inner);
-        crate::algorithms::node_f64_dict(py, m, &self.node_ids)
-    }
-
-    /// `H.local_edit_simpliciality(min_size=2, exclude_min_size=True)` — `Hypergraph.__getattr__`
-    /// dispatch to the `local_edit_simpliciality` nodestat (`stats/nodestats.py`).
-    #[pyo3(signature = (min_size=2, exclude_min_size=true))]
-    fn local_edit_simpliciality(
-        &self,
-        py: Python<'_>,
-        min_size: usize,
-        exclude_min_size: bool,
-    ) -> PyResult<Py<PyDict>> {
-        let m = crate::algorithms::local_simpliciality_stat_map(
-            self,
-            min_size,
-            exclude_min_size,
-            hypergraph_rs::algorithms::simpliciality::edit_simpliciality,
-        );
-        crate::algorithms::node_f64_dict(py, m, &self.node_ids)
-    }
-
-    /// `H.local_face_edit_simpliciality(min_size=2, exclude_min_size=True)` — `Hypergraph.__getattr__`
-    /// dispatch to the `local_face_edit_simpliciality` nodestat.
-    #[pyo3(signature = (min_size=2, exclude_min_size=true))]
-    fn local_face_edit_simpliciality(
-        &self,
-        py: Python<'_>,
-        min_size: usize,
-        exclude_min_size: bool,
-    ) -> PyResult<Py<PyDict>> {
-        let m = crate::algorithms::local_simpliciality_stat_map(
-            self,
-            min_size,
-            exclude_min_size,
-            hypergraph_rs::algorithms::simpliciality::face_edit_simpliciality,
-        );
-        crate::algorithms::node_f64_dict(py, m, &self.node_ids)
-    }
-
-    /// `H.local_simplicial_fraction(min_size=2, exclude_min_size=True)` — `Hypergraph.__getattr__`
-    /// dispatch to the `local_simplicial_fraction` nodestat.
-    #[pyo3(signature = (min_size=2, exclude_min_size=true))]
-    fn local_simplicial_fraction(
-        &self,
-        py: Python<'_>,
-        min_size: usize,
-        exclude_min_size: bool,
-    ) -> PyResult<Py<PyDict>> {
-        let m = crate::algorithms::local_simpliciality_stat_map(
-            self,
-            min_size,
-            exclude_min_size,
-            hypergraph_rs::algorithms::simpliciality::simplicial_fraction,
-        );
-        crate::algorithms::node_f64_dict(py, m, &self.node_ids)
-    }
-
-    /// `H.two_node_clustering_coefficient(kind="union")` — `Hypergraph.__getattr__` dispatch to
-    /// the `two_node_clustering_coefficient` nodestat.
-    #[pyo3(signature = (kind="union"))]
-    fn two_node_clustering_coefficient(&self, py: Python<'_>, kind: &str) -> PyResult<Py<PyDict>> {
-        if !matches!(kind, "union" | "min" | "max") {
-            return Err(xgi_error(format!("invalid kind of clustering: {kind}")));
-        }
-        let m = hypergraph_rs::algorithms::clustering::two_node_clustering_coefficient(
-            &self.inner,
-            kind,
-        );
-        crate::algorithms::node_f64_dict(py, m, &self.node_ids)
+    /// `H.degree()`, `H.degree(n)`, `H.order(order=...)`, `H.my_stat()`, ...: a stat of `H.nodes`
+    /// or `H.edges` as a function, `f(node=None, *args, **kwargs)`, giving the stat's dict, or its
+    /// value at `node` (XGI's `Hypergraph.__getattr__`). Only stats are reached this way.
+    fn __getattr__<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        crate::views::network_getattr(
+            slf.as_any(),
+            name,
+            "Hypergraph",
+            "NodeStat",
+            "EdgeStat",
+            "H",
+        )
     }
 
     /// `H.dual()`.
@@ -1215,6 +1045,17 @@ impl PyHypergraph {
             Err(xgi_error("Frozen higher-order network can't be modified"))
         } else {
             Ok(())
+        }
+    }
+
+    /// Drop the Python ids of the edges among `edges` that the network no longer has: removing
+    /// a node removes its edges with `strong=True`, and the edges it leaves empty with
+    /// `remove_empty=True`.
+    fn forget_removed_edges(&mut self, edges: &[String]) {
+        for e in edges {
+            if !self.inner.has_edge(e) {
+                self.edge_ids.forget(e);
+            }
         }
     }
 

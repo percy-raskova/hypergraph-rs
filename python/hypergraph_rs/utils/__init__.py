@@ -12,7 +12,7 @@ for _n in _BOUND:
 binomial_sequence = make_deferred("binomial_sequence")
 find_triangles = make_deferred("find_triangles")
 geometric = make_deferred("geometric")
-hist = make_deferred("hist")
+from ._hist import hist  # noqa: E402
 pairwise_incidence = make_deferred("pairwise_incidence")
 request_from_url = make_deferred("request_from_url")
 request_from_url_cached = make_deferred("request_from_url_cached")

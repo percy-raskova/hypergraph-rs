@@ -460,10 +460,12 @@ impl PyDiHypergraph {
             .node_ids
             .get_key(n)?
             .ok_or_else(|| id_not_found(&repr))?;
+        let edges = self.inner.memberships(&core).unwrap_or_default();
         self.inner
             .remove_node(&core, strong, remove_empty)
             .map_err(|_| id_not_found(&core))?;
         self.node_ids.forget(&core);
+        self.forget_removed_edges(&edges);
         Ok(())
     }
 
@@ -498,10 +500,12 @@ impl PyDiHypergraph {
                 }
                 Some(core) => {
                     let mut dh = slf.borrow_mut(py);
+                    let edges = dh.inner.memberships(&core).unwrap_or_default();
                     dh.inner
                         .remove_node(&core, strong, remove_empty)
                         .map_err(|_| id_not_found(&core))?;
                     dh.node_ids.forget(&core);
+                    dh.forget_removed_edges(&edges);
                 }
             }
         }
@@ -611,22 +615,6 @@ impl PyDiHypergraph {
         }
     }
 
-    /// `DH.pos(n=None)`: the `"pos"` attribute of every node as a dict, or of node `n` alone
-    /// (`None` for a node without one; `IDNotFound` for a missing node).
-    #[pyo3(signature = (n=None))]
-    fn pos(&self, py: Python<'_>, n: Option<&Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
-        let d = self.pos_dict(py)?;
-        match n {
-            None => Ok(d.into_any().unbind()),
-            Some(n) => {
-                let repr = n.repr()?.to_string();
-                d.get_item(n)?
-                    .map(|v| v.unbind())
-                    .ok_or_else(|| id_not_found(&repr))
-            }
-        }
-    }
-
     /// `DH.set_node_attributes(values, name=None)`.
     #[pyo3(signature = (values, name=None))]
     fn set_node_attributes(
@@ -726,121 +714,18 @@ impl PyDiHypergraph {
         }
     }
 
-    /// `DH.degree(node=None)` — the full dict when `node` is omitted, a single scalar (raising
-    /// `KeyError`/`IDNotFound` for a missing node) otherwise (mirrors `PyHypergraph::degree`).
-    #[pyo3(signature = (node=None, order=None))]
-    fn degree(
-        &self,
-        py: Python<'_>,
-        node: Option<&Bound<'_, PyAny>>,
-        order: Option<usize>,
-    ) -> PyResult<Py<PyAny>> {
-        let d = PyDict::new(py);
-        for nid in self.inner.node_ids() {
-            let deg = match order {
-                None => self.inner.degree(&nid),
-                Some(target) => self
-                    .inner
-                    .memberships(&nid)
-                    .unwrap_or_default()
-                    .iter()
-                    .filter(|e| self.inner.order(e) == target)
-                    .count(),
-            };
-            if let Some(obj) = self.node_ids.get_obj(py, &nid) {
-                d.set_item(obj, deg)?;
-            }
-        }
-        match node {
-            None => Ok(d.into_any().unbind()),
-            Some(n) => {
-                let repr = n.repr()?.to_string();
-                d.get_item(n)?
-                    .map(|v| v.unbind())
-                    .ok_or_else(|| id_not_found(&repr))
-            }
-        }
-    }
-
-    /// Single-node in-degree (edges where the node is a head/receiver).
-    #[pyo3(signature = (n=None, order=None))]
-    fn in_degree(
-        &self,
-        py: Python<'_>,
-        n: Option<&Bound<'_, PyAny>>,
-        order: Option<usize>,
-    ) -> PyResult<Py<PyAny>> {
-        let deg_of = |nid: &str| -> usize {
-            match order {
-                None => self.inner.in_degree(nid),
-                Some(target) => self
-                    .inner
-                    .dimemberships(nid)
-                    .map(|(in_edges, _)| {
-                        in_edges
-                            .iter()
-                            .filter(|e| self.inner.order(e) == target)
-                            .count()
-                    })
-                    .unwrap_or(0),
-            }
-        };
-        match n {
-            Some(n) => {
-                let core = self.require_node(n)?;
-                Ok(deg_of(&core).into_pyobject(py)?.into_any().unbind())
-            }
-            None => {
-                let d = PyDict::new(py);
-                for nid in self.inner.node_ids() {
-                    if let Some(obj) = self.node_ids.get_obj(py, &nid) {
-                        d.set_item(obj, deg_of(&nid))?;
-                    }
-                }
-                Ok(d.into_any().unbind())
-            }
-        }
-    }
-
-    /// Out-degree (edges where the node is a tail/sender) — dict over all nodes when `n` is
-    /// omitted, else a single scalar.
-    #[pyo3(signature = (n=None, order=None))]
-    fn out_degree(
-        &self,
-        py: Python<'_>,
-        n: Option<&Bound<'_, PyAny>>,
-        order: Option<usize>,
-    ) -> PyResult<Py<PyAny>> {
-        let deg_of = |nid: &str| -> usize {
-            match order {
-                None => self.inner.out_degree(nid),
-                Some(target) => self
-                    .inner
-                    .dimemberships(nid)
-                    .map(|(_, out_edges)| {
-                        out_edges
-                            .iter()
-                            .filter(|e| self.inner.order(e) == target)
-                            .count()
-                    })
-                    .unwrap_or(0),
-            }
-        };
-        match n {
-            Some(n) => {
-                let core = self.require_node(n)?;
-                Ok(deg_of(&core).into_pyobject(py)?.into_any().unbind())
-            }
-            None => {
-                let d = PyDict::new(py);
-                for nid in self.inner.node_ids() {
-                    if let Some(obj) = self.node_ids.get_obj(py, &nid) {
-                        d.set_item(obj, deg_of(&nid))?;
-                    }
-                }
-                Ok(d.into_any().unbind())
-            }
-        }
+    /// `DH.degree()`, `DH.in_degree(n)`, `DH.order(order=...)`, ...: a stat of `DH.nodes` or
+    /// `DH.edges` as a function, `f(node=None, *args, **kwargs)`, giving the stat's dict, or its
+    /// value at `node` (XGI's `DiHypergraph.__getattr__`). Only stats are reached this way.
+    fn __getattr__<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        crate::views::network_getattr(
+            slf.as_any(),
+            name,
+            "DiHypergraph",
+            "DiNodeStat",
+            "DiEdgeStat",
+            "DH",
+        )
     }
 
     /// `DH.nodes` — the directed `DiNodeView` proxy (Task 6, mirrors Task 5's `NodeView`).
@@ -936,28 +821,22 @@ impl EdgeCaller {
 }
 
 impl PyDiHypergraph {
-    /// `{node: attrs["pos"] or None}` for every node, in node order.
-    fn pos_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let d = PyDict::new(py);
-        for nid in self.inner.node_ids() {
-            let v = self
-                .inner
-                .node_attrs(&nid)
-                .and_then(|a| a.get("pos"))
-                .cloned()
-                .unwrap_or(Value::Null);
-            if let Some(obj) = self.node_ids.get_obj(py, &nid) {
-                d.set_item(obj, json_to_py(py, &v)?)?;
-            }
-        }
-        Ok(d)
-    }
-
     fn frozen_check(&self) -> PyResult<()> {
         if self.inner.is_frozen() {
             Err(xgi_error("Frozen higher-order network can't be modified"))
         } else {
             Ok(())
+        }
+    }
+
+    /// Drop the Python ids of the edges among `edges` that the network no longer has: removing
+    /// a node removes its edges with `strong=True`, and the edges it leaves empty with
+    /// `remove_empty=True`.
+    fn forget_removed_edges(&mut self, edges: &[String]) {
+        for e in edges {
+            if !self.inner.has_edge(e) {
+                self.edge_ids.forget(e);
+            }
         }
     }
 
@@ -996,11 +875,6 @@ impl PyDiHypergraph {
             }
         }
         self.net_attr == other.net_attr
-    }
-
-    fn require_node(&self, n: &Bound<'_, PyAny>) -> PyResult<String> {
-        let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
-        self.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))
     }
 
     /// Accepts a list of `(tail, head)` pairs (`diedgelist1`-style) or a dict of
@@ -1178,32 +1052,21 @@ impl PyDiHypergraph {
         }
     }
 
-    /// Core `DiHypergraph` has no `node_attrs_mut`/`edge_attrs_mut` (unlike `Hypergraph`) — merge
-    /// via read-then-REPLACE instead: `add_node` already replaces-in-place by id (Task 4 D6
-    /// pattern); edges have no bare "replace attrs" primitive, so remove+re-add the edge with the
-    /// same id/members and the merged attrs (id reuse after removal is safe — `add_edge`'s counter
-    /// bump only fires for a NEW id).
+    /// Set one attribute of a node or an edge, in place: the id keeps its position.
     fn assign_attr(&mut self, core_id: &str, is_node: bool, key: &str, value: Value) {
-        if is_node {
-            let mut merged = match self.inner.node_attrs(core_id) {
-                Some(Value::Object(m)) => m.clone(),
-                _ => serde_json::Map::new(),
-            };
-            merged.insert(key.to_string(), value);
-            self.inner.add_node(core_id, Value::Object(merged));
+        let attrs = if is_node {
+            self.inner.node_attrs_mut(core_id)
         } else {
-            let mut merged = match self.inner.edge_attrs(core_id) {
-                Some(Value::Object(m)) => m.clone(),
-                _ => serde_json::Map::new(),
-            };
-            merged.insert(key.to_string(), value);
-            let Some((tail, head)) = self.inner.dimembers(core_id) else {
-                return;
-            };
-            let _ = self.inner.remove_edge(core_id);
-            let _ =
-                self.inner
-                    .add_edge(tail, head, Some(core_id.to_string()), Value::Object(merged));
+            self.inner.edge_attrs_mut(core_id)
+        };
+        let Some(attrs) = attrs else {
+            return;
+        };
+        if !attrs.is_object() {
+            *attrs = Value::Object(serde_json::Map::new());
+        }
+        if let Value::Object(map) = attrs {
+            map.insert(key.to_string(), value);
         }
     }
 
@@ -1333,6 +1196,23 @@ impl PyDiNodeView {
             ids: Some(ids),
         }
     }
+
+    /// The node stat `name` of this view.
+    fn stat<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().dh.clone_ref(slf.py()).into_any();
+        crate::views::dispatch_stat(slf.as_any(), "dinode", &net, name)
+    }
+
+    /// The (core id, Python id) pairs of this view, in its order.
+    fn id_pairs<'py>(slf: &Bound<'py, Self>) -> Vec<(String, Bound<'py, PyAny>)> {
+        let py = slf.py();
+        let this = slf.borrow();
+        let dh = this.dh.borrow(py);
+        this.effective_ids(&dh)
+            .into_iter()
+            .filter_map(|c| dh.node_ids.get_obj(py, &c).map(|o| (c, o)))
+            .collect()
+    }
 }
 
 #[pymethods]
@@ -1356,7 +1236,10 @@ impl PyDiNodeView {
     fn __contains__(&self, py: Python<'_>, n: &Bound<'_, PyAny>) -> bool {
         let dh = self.dh.borrow(py);
         match dh.node_ids.get_key(n) {
-            Ok(Some(core)) => self.effective_ids(&dh).iter().any(|i| i == &core),
+            Ok(Some(core)) => match &self.ids {
+                None => dh.inner.has_node(&core),
+                Some(ids) => ids.contains(&core),
+            },
             _ => false,
         }
     }
@@ -1560,150 +1443,91 @@ impl PyDiNodeView {
         self.sub(py, ids)
     }
 
-    /// `DH.nodes.pos`: the node attribute `"pos"` (`None` for a node without one).
+    /// The ids in this view, as a set (XGI's `IDView.ids`).
     #[getter]
-    fn pos(&self, py: Python<'_>) -> PyResult<DiNodeAttrStat> {
+    fn ids(&self, py: Python<'_>) -> PyResult<Py<pyo3::types::PySet>> {
         let dh = self.dh.borrow(py);
-        let mut items = Vec::new();
-        for nid in self.effective_ids(&dh) {
-            let v = dh
-                .inner
-                .node_attrs(&nid)
-                .and_then(|a| a.get("pos"))
-                .cloned()
-                .unwrap_or(Value::Null);
-            if let Some(obj) = dh.node_ids.get_obj(py, &nid) {
-                items.push((obj.unbind(), json_to_py(py, &v)?.unbind()));
+        let s = pyo3::types::PySet::empty(py)?;
+        for c in self.effective_ids(&dh) {
+            if let Some(o) = dh.node_ids.get_obj(py, &c) {
+                s.add(o)?;
             }
         }
-        Ok(DiNodeAttrStat { items, error: None })
+        Ok(s.unbind())
+    }
+
+    /// `DH.nodes.multi(names)`: several stats side by side, a `MultiDiNodeStat`.
+    fn multi<'py>(
+        slf: &Bound<'py, Self>,
+        names: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().dh.clone_ref(slf.py()).into_any();
+        crate::views::dispatch_many_stats(slf.as_any(), "dinode", &net, names)
+    }
+
+    /// A stat registered with `dinodestat_func`, looked up by name.
+    fn __getattr__<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().dh.clone_ref(slf.py()).into_any();
+        crate::views::stat_getattr(slf.as_any(), "dinode", &net, name)
+    }
+
+    /// `DH.nodes.attrs`: each node's attribute dict; `DH.nodes.attrs("color")` one attribute.
+    /// The stats are `hypergraph_rs.stats.dinodestats`.
+    #[getter]
+    fn attrs<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "attrs")
+    }
+
+    /// `DH.nodes.pos`: the node attribute `"pos"`, `None` for a node without one.
+    #[getter]
+    fn pos<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "pos")
     }
 
     #[getter]
-    fn degree(&self, py: Python<'_>) -> PyResult<DiStat> {
-        let dh = self.dh.borrow(py);
-        let ids = self.effective_ids(&dh);
-        let mut items = Vec::new();
-        for nid in &ids {
-            if let Some(obj) = dh.node_ids.get_obj(py, nid) {
-                items.push((obj.unbind(), dh.inner.degree(nid) as f64));
-            }
-        }
-        Ok(DiStat {
-            items,
-            degree_source: Some((self.dh.clone_ref(py), ids)),
-            edge_source: None,
-        })
+    fn degree<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "degree")
     }
 
-    /// `DH.nodes.in_degree` — XGI parity: `stats/dinodestats.py::in_degree`.
     #[getter]
-    fn in_degree(&self, py: Python<'_>) -> PyResult<DiStat> {
-        let dh = self.dh.borrow(py);
-        let ids = self.effective_ids(&dh);
-        let mut items = Vec::new();
-        for nid in &ids {
-            if let Some(obj) = dh.node_ids.get_obj(py, nid) {
-                items.push((obj.unbind(), dh.inner.in_degree(nid) as f64));
-            }
-        }
-        Ok(DiStat {
-            items,
-            degree_source: None,
-            edge_source: None,
-        })
+    fn in_degree<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "in_degree")
     }
 
-    /// `DH.nodes.out_degree` — XGI parity: `stats/dinodestats.py::out_degree`.
     #[getter]
-    fn out_degree(&self, py: Python<'_>) -> PyResult<DiStat> {
-        let dh = self.dh.borrow(py);
-        let ids = self.effective_ids(&dh);
-        let mut items = Vec::new();
-        for nid in &ids {
-            if let Some(obj) = dh.node_ids.get_obj(py, nid) {
-                items.push((obj.unbind(), dh.inner.out_degree(nid) as f64));
-            }
-        }
-        Ok(DiStat {
-            items,
-            degree_source: None,
-            edge_source: None,
-        })
+    fn out_degree<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "out_degree")
     }
 
-    /// `DH.nodes.filterby(stat, val, mode="eq")` — `"degree"`/`"in_degree"`/`"out_degree"` are
-    /// built in; any other stat name falls back to a node-attr lookup. `mode` accepts a string or
-    /// a `mode(value, val) -> bool` callable.
+    /// `DH.nodes.filterby(stat, val, mode="eq")`; see `NodeView.filterby`.
     #[pyo3(signature = (stat, val, mode=None), text_signature = "($self, stat, val, mode='eq')")]
-    fn filterby(
-        &self,
-        py: Python<'_>,
-        stat: &str,
-        val: Bound<'_, PyAny>,
-        mode: Option<Bound<'_, PyAny>>,
+    fn filterby<'py>(
+        slf: &Bound<'py, Self>,
+        stat: &Bound<'py, PyAny>,
+        val: &Bound<'py, PyAny>,
+        mode: Option<Bound<'py, PyAny>>,
     ) -> PyResult<PyDiNodeView> {
-        let mode_obj = mode.unwrap_or_else(|| PyString::new(py, "eq").into_any());
-        let dh = self.dh.borrow(py);
-        let mut ids = Vec::new();
-        for nid in self.effective_ids(&dh) {
-            let pv: Bound<'_, PyAny> = match stat {
-                "degree" => (dh.inner.degree(&nid) as i64).into_pyobject(py)?.into_any(),
-                "in_degree" => (dh.inner.in_degree(&nid) as i64)
-                    .into_pyobject(py)?
-                    .into_any(),
-                "out_degree" => (dh.inner.out_degree(&nid) as i64)
-                    .into_pyobject(py)?
-                    .into_any(),
-                other => match dh
-                    .inner
-                    .node_attrs(&nid)
-                    .and_then(|a| a.get(other))
-                    .cloned()
-                {
-                    Some(v) => json_to_py(py, &v)?,
-                    None => continue,
-                },
-            };
-            if crate::views::eval_mode(&mode_obj, &pv, &val)? {
-                ids.push(nid);
-            }
-        }
-        drop(dh);
-        Ok(self.sub(py, ids))
+        let ids = Self::id_pairs(slf);
+        let kept = crate::views::filter_by_stat(slf.as_any(), ids, stat, val, mode, false)?;
+        Ok(slf.borrow().sub(slf.py(), kept))
     }
 
-    /// `DH.nodes.filterby_attr(attr, val, mode="eq", missing=None)`.
+    /// `DH.nodes.filterby_attr(attr, val, mode="eq", missing=None)`; see
+    /// `NodeView.filterby_attr`.
     #[pyo3(
         signature = (attr, val, mode=None, missing=None),
         text_signature = "($self, attr, val, mode='eq', missing=None)"
     )]
-    fn filterby_attr(
-        &self,
-        py: Python<'_>,
-        attr: &str,
-        val: Bound<'_, PyAny>,
-        mode: Option<Bound<'_, PyAny>>,
-        missing: Option<Bound<'_, PyAny>>,
+    fn filterby_attr<'py>(
+        slf: &Bound<'py, Self>,
+        attr: &Bound<'py, PyAny>,
+        val: &Bound<'py, PyAny>,
+        mode: Option<Bound<'py, PyAny>>,
+        missing: Option<Bound<'py, PyAny>>,
     ) -> PyResult<PyDiNodeView> {
-        let mode_obj = mode.unwrap_or_else(|| PyString::new(py, "eq").into_any());
-        let dh = self.dh.borrow(py);
-        let mut ids = Vec::new();
-        for nid in self.effective_ids(&dh) {
-            let v = dh.inner.node_attrs(&nid).and_then(|a| a.get(attr)).cloned();
-            let pv = match v {
-                Some(v) => json_to_py(py, &v)?,
-                None => match &missing {
-                    Some(m) => m.clone(),
-                    None => continue,
-                },
-            };
-            if crate::views::eval_mode(&mode_obj, &pv, &val)? {
-                ids.push(nid);
-            }
-        }
-        drop(dh);
-        Ok(self.sub(py, ids))
+        let ids = Self::id_pairs(slf);
+        let kept = crate::views::filter_by_attr(slf.as_any(), ids, attr, val, mode, missing)?;
+        Ok(slf.borrow().sub(slf.py(), kept))
     }
 }
 
@@ -1736,6 +1560,23 @@ pub struct PyDiEdgeView {
 impl PyDiEdgeView {
     fn effective_ids(&self, dh: &PyDiHypergraph) -> Vec<String> {
         self.ids.clone().unwrap_or_else(|| dh.inner.edge_ids())
+    }
+
+    /// The edge stat `name` of this view.
+    fn stat<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().dh.clone_ref(slf.py()).into_any();
+        crate::views::dispatch_stat(slf.as_any(), "diedge", &net, name)
+    }
+
+    /// The (core id, Python id) pairs of this view, in its order.
+    fn id_pairs<'py>(slf: &Bound<'py, Self>) -> Vec<(String, Bound<'py, PyAny>)> {
+        let py = slf.py();
+        let this = slf.borrow();
+        let dh = this.dh.borrow(py);
+        this.effective_ids(&dh)
+            .into_iter()
+            .filter_map(|c| dh.edge_ids.get_obj(py, &c).map(|o| (c, o)))
+            .collect()
     }
 
     fn sub(&self, py: Python<'_>, ids: Vec<String>) -> PyDiEdgeView {
@@ -1795,7 +1636,10 @@ impl PyDiEdgeView {
     fn __contains__(&self, py: Python<'_>, e: &Bound<'_, PyAny>) -> bool {
         let dh = self.dh.borrow(py);
         match dh.edge_ids.get_key(e) {
-            Ok(Some(core)) => self.effective_ids(&dh).iter().any(|i| i == &core),
+            Ok(Some(core)) => match &self.ids {
+                None => dh.inner.has_edge(&core),
+                Some(ids) => ids.contains(&core),
+            },
             _ => false,
         }
     }
@@ -2107,428 +1951,100 @@ impl PyDiEdgeView {
         }
     }
 
+    /// The ids in this view, as a set (XGI's `IDView.ids`).
     #[getter]
-    fn size(&self, py: Python<'_>) -> PyResult<DiStat> {
+    fn ids(&self, py: Python<'_>) -> PyResult<Py<pyo3::types::PySet>> {
         let dh = self.dh.borrow(py);
-        let ids = self.effective_ids(&dh);
-        let mut items = Vec::new();
-        for eid in &ids {
-            if let Some(obj) = dh.edge_ids.get_obj(py, eid) {
-                items.push((obj.unbind(), dh.inner.size(eid) as f64));
+        let s = pyo3::types::PySet::empty(py)?;
+        for c in self.effective_ids(&dh) {
+            if let Some(o) = dh.edge_ids.get_obj(py, &c) {
+                s.add(o)?;
             }
         }
-        Ok(DiStat {
-            items,
-            degree_source: None,
-            edge_source: Some((self.dh.clone_ref(py), ids, DiEdgeStatKind::Size)),
-        })
+        Ok(s.unbind())
+    }
+
+    /// `DH.edges.multi(names)`: several stats side by side, a `MultiDiEdgeStat`.
+    fn multi<'py>(
+        slf: &Bound<'py, Self>,
+        names: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().dh.clone_ref(slf.py()).into_any();
+        crate::views::dispatch_many_stats(slf.as_any(), "diedge", &net, names)
+    }
+
+    /// A stat registered with `diedgestat_func`, looked up by name.
+    fn __getattr__<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let net = slf.borrow().dh.clone_ref(slf.py()).into_any();
+        crate::views::stat_getattr(slf.as_any(), "diedge", &net, name)
+    }
+
+    /// `DH.edges.attrs`: each edge's attribute dict; `DH.edges.attrs("color")` one attribute.
+    /// The stats are `hypergraph_rs.stats.diedgestats`.
+    #[getter]
+    fn attrs<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "attrs")
     }
 
     #[getter]
-    fn order(&self, py: Python<'_>) -> PyResult<DiStat> {
-        let dh = self.dh.borrow(py);
-        let ids = self.effective_ids(&dh);
-        let mut items = Vec::new();
-        for eid in &ids {
-            if let Some(obj) = dh.edge_ids.get_obj(py, eid) {
-                items.push((obj.unbind(), dh.inner.order(eid) as f64));
-            }
-        }
-        Ok(DiStat {
-            items,
-            degree_source: None,
-            edge_source: Some((self.dh.clone_ref(py), ids, DiEdgeStatKind::Order)),
-        })
+    fn size<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "size")
     }
 
-    /// `DH.edges.tail_size` — XGI parity: `stats/diedgestats.py::tail_size`.
     #[getter]
-    fn tail_size(&self, py: Python<'_>) -> PyResult<DiStat> {
-        let dh = self.dh.borrow(py);
-        let ids = self.effective_ids(&dh);
-        let mut items = Vec::new();
-        for eid in &ids {
-            if let Some(obj) = dh.edge_ids.get_obj(py, eid) {
-                items.push((obj.unbind(), dh.inner.tail_size(eid) as f64));
-            }
-        }
-        Ok(DiStat {
-            items,
-            degree_source: None,
-            edge_source: Some((self.dh.clone_ref(py), ids, DiEdgeStatKind::TailSize)),
-        })
+    fn order<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "order")
     }
 
-    /// `DH.edges.tail_order` — XGI parity: `stats/diedgestats.py::tail_order`.
     #[getter]
-    fn tail_order(&self, py: Python<'_>) -> PyResult<DiStat> {
-        let dh = self.dh.borrow(py);
-        let ids = self.effective_ids(&dh);
-        let mut items = Vec::new();
-        for eid in &ids {
-            if let Some(obj) = dh.edge_ids.get_obj(py, eid) {
-                items.push((obj.unbind(), dh.inner.tail_order(eid) as f64));
-            }
-        }
-        Ok(DiStat {
-            items,
-            degree_source: None,
-            edge_source: Some((self.dh.clone_ref(py), ids, DiEdgeStatKind::TailOrder)),
-        })
+    fn tail_size<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "tail_size")
     }
 
-    /// `DH.edges.head_size` — XGI parity: `stats/diedgestats.py::head_size`.
     #[getter]
-    fn head_size(&self, py: Python<'_>) -> PyResult<DiStat> {
-        let dh = self.dh.borrow(py);
-        let ids = self.effective_ids(&dh);
-        let mut items = Vec::new();
-        for eid in &ids {
-            if let Some(obj) = dh.edge_ids.get_obj(py, eid) {
-                items.push((obj.unbind(), dh.inner.head_size(eid) as f64));
-            }
-        }
-        Ok(DiStat {
-            items,
-            degree_source: None,
-            edge_source: Some((self.dh.clone_ref(py), ids, DiEdgeStatKind::HeadSize)),
-        })
+    fn tail_order<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "tail_order")
     }
 
-    /// `DH.edges.head_order` — XGI parity: `stats/diedgestats.py::head_order`.
     #[getter]
-    fn head_order(&self, py: Python<'_>) -> PyResult<DiStat> {
-        let dh = self.dh.borrow(py);
-        let ids = self.effective_ids(&dh);
-        let mut items = Vec::new();
-        for eid in &ids {
-            if let Some(obj) = dh.edge_ids.get_obj(py, eid) {
-                items.push((obj.unbind(), dh.inner.head_order(eid) as f64));
-            }
-        }
-        Ok(DiStat {
-            items,
-            degree_source: None,
-            edge_source: Some((self.dh.clone_ref(py), ids, DiEdgeStatKind::HeadOrder)),
-        })
+    fn head_size<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "head_size")
     }
 
-    /// `DH.edges.filterby(stat, val, mode="eq")` — `"size"`/`"order"`/`"tail_size"`/`"head_size"`
-    /// are built in; any other stat name falls back to an edge-attr lookup. `mode` accepts a
-    /// string or a `mode(value, val) -> bool` callable.
+    #[getter]
+    fn head_order<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "head_order")
+    }
+
+    /// `DH.edges.filterby(stat, val, mode="eq")`; see `NodeView.filterby`.
     #[pyo3(signature = (stat, val, mode=None), text_signature = "($self, stat, val, mode='eq')")]
-    fn filterby(
-        &self,
-        py: Python<'_>,
-        stat: &str,
-        val: Bound<'_, PyAny>,
-        mode: Option<Bound<'_, PyAny>>,
+    fn filterby<'py>(
+        slf: &Bound<'py, Self>,
+        stat: &Bound<'py, PyAny>,
+        val: &Bound<'py, PyAny>,
+        mode: Option<Bound<'py, PyAny>>,
     ) -> PyResult<PyDiEdgeView> {
-        let mode_obj = mode.unwrap_or_else(|| PyString::new(py, "eq").into_any());
-        let dh = self.dh.borrow(py);
-        let mut ids = Vec::new();
-        for eid in self.effective_ids(&dh) {
-            let pv: Bound<'_, PyAny> = match stat {
-                "size" => (dh.inner.size(&eid) as i64).into_pyobject(py)?.into_any(),
-                "order" => (dh.inner.order(&eid) as i64).into_pyobject(py)?.into_any(),
-                "tail_size" => (dh.inner.tail_size(&eid) as i64)
-                    .into_pyobject(py)?
-                    .into_any(),
-                "head_size" => (dh.inner.head_size(&eid) as i64)
-                    .into_pyobject(py)?
-                    .into_any(),
-                "tail_order" => (dh.inner.tail_order(&eid) as i64)
-                    .into_pyobject(py)?
-                    .into_any(),
-                "head_order" => (dh.inner.head_order(&eid) as i64)
-                    .into_pyobject(py)?
-                    .into_any(),
-                other => match dh
-                    .inner
-                    .edge_attrs(&eid)
-                    .and_then(|a| a.get(other))
-                    .cloned()
-                {
-                    Some(v) => json_to_py(py, &v)?,
-                    None => continue,
-                },
-            };
-            if crate::views::eval_mode(&mode_obj, &pv, &val)? {
-                ids.push(eid);
-            }
-        }
-        drop(dh);
-        Ok(self.sub(py, ids))
+        let ids = Self::id_pairs(slf);
+        let kept = crate::views::filter_by_stat(slf.as_any(), ids, stat, val, mode, false)?;
+        Ok(slf.borrow().sub(slf.py(), kept))
     }
 
-    /// `DH.edges.filterby_attr(attr, val, mode="eq", missing=None)`.
+    /// `DH.edges.filterby_attr(attr, val, mode="eq", missing=None)`; see
+    /// `NodeView.filterby_attr`.
     #[pyo3(
         signature = (attr, val, mode=None, missing=None),
         text_signature = "($self, attr, val, mode='eq', missing=None)"
     )]
-    fn filterby_attr(
-        &self,
-        py: Python<'_>,
-        attr: &str,
-        val: Bound<'_, PyAny>,
-        mode: Option<Bound<'_, PyAny>>,
-        missing: Option<Bound<'_, PyAny>>,
+    fn filterby_attr<'py>(
+        slf: &Bound<'py, Self>,
+        attr: &Bound<'py, PyAny>,
+        val: &Bound<'py, PyAny>,
+        mode: Option<Bound<'py, PyAny>>,
+        missing: Option<Bound<'py, PyAny>>,
     ) -> PyResult<PyDiEdgeView> {
-        let mode_obj = mode.unwrap_or_else(|| PyString::new(py, "eq").into_any());
-        let dh = self.dh.borrow(py);
-        let mut ids = Vec::new();
-        for eid in self.effective_ids(&dh) {
-            let v = dh.inner.edge_attrs(&eid).and_then(|a| a.get(attr)).cloned();
-            let pv = match v {
-                Some(v) => json_to_py(py, &v)?,
-                None => match &missing {
-                    Some(m) => m.clone(),
-                    None => continue,
-                },
-            };
-            if crate::views::eval_mode(&mode_obj, &pv, &val)? {
-                ids.push(eid);
-            }
-        }
-        drop(dh);
-        Ok(self.sub(py, ids))
-    }
-}
-
-/// Minimal `Stat`-like proxy for `DiHypergraph`'s `.nodes.degree` / `.edges.size` — mirrors
-/// `stats::PyNodeStat`/`PyEdgeStat`'s `.asdict()`/`.aslist()`/subscript surface, but pre-computed
-/// (not lazy) since `DiHypergraph`'s stat surface is small (Task 6 scope: just degree/size).
-/// `degree_source`, when present, lets `__call__(order=, weight=)` re-parametrize a degree stat
-/// (XGI parity: `Stat.__call__`, `stats/dinodestats.py::degree`), matching `stats::PyNodeStat`.
-/// Which per-edge quantity an edge-side `DiStat` (`size`/`order`/`tail_size`/`tail_order`/
-/// `head_size`/`head_order`) computes, so `__call__(degree=…)` (XGI parity:
-/// `stats/diedgestats.py::order`/`size`, which filter by *member node degree*) can recompute it.
-#[derive(Clone, Copy)]
-enum DiEdgeStatKind {
-    Size,
-    Order,
-    TailSize,
-    TailOrder,
-    HeadSize,
-    HeadOrder,
-}
-
-#[pyclass(name = "DiStat", module = "hypergraph_rs")]
-pub struct DiStat {
-    items: Vec<(Py<PyAny>, f64)>,
-    degree_source: Option<(Py<PyDiHypergraph>, Vec<String>)>,
-    edge_source: Option<(Py<PyDiHypergraph>, Vec<String>, DiEdgeStatKind)>,
-}
-
-#[pymethods]
-impl DiStat {
-    #[pyo3(signature = (order=None, weight=None, degree=None))]
-    fn __call__(
-        &self,
-        py: Python<'_>,
-        order: Option<usize>,
-        weight: Option<String>,
-        degree: Option<usize>,
-    ) -> PyResult<DiStat> {
-        if let Some((dh, ids, kind)) = &self.edge_source {
-            let dh_ref = dh.borrow(py);
-            let mut items = Vec::new();
-            for eid in ids {
-                let Some(obj) = dh_ref.edge_ids.get_obj(py, eid) else {
-                    continue;
-                };
-                // XGI parity: `stats/diedgestats.py::order`/`size` filter by *member node
-                // degree* (not edge order) — `degree=None` is the plain size/order.
-                let count_of = |members: Vec<String>| -> usize {
-                    match degree {
-                        None => members.len(),
-                        Some(target) => members
-                            .iter()
-                            .filter(|n| dh_ref.inner.degree(n) == target)
-                            .count(),
-                    }
-                };
-                let val = match kind {
-                    DiEdgeStatKind::Size => {
-                        count_of(dh_ref.inner.members(eid).unwrap_or_default()) as f64
-                    }
-                    DiEdgeStatKind::Order => {
-                        count_of(dh_ref.inner.members(eid).unwrap_or_default()) as f64 - 1.0
-                    }
-                    DiEdgeStatKind::TailSize => {
-                        count_of(dh_ref.inner.tail(eid).unwrap_or_default()) as f64
-                    }
-                    DiEdgeStatKind::TailOrder => {
-                        count_of(dh_ref.inner.tail(eid).unwrap_or_default()) as f64 - 1.0
-                    }
-                    DiEdgeStatKind::HeadSize => {
-                        count_of(dh_ref.inner.head(eid).unwrap_or_default()) as f64
-                    }
-                    DiEdgeStatKind::HeadOrder => {
-                        count_of(dh_ref.inner.head(eid).unwrap_or_default()) as f64 - 1.0
-                    }
-                };
-                items.push((obj.unbind(), val));
-            }
-            return Ok(DiStat {
-                items,
-                degree_source: None,
-                edge_source: Some((dh.clone_ref(py), ids.clone(), *kind)),
-            });
-        }
-        let Some((dh, ids)) = &self.degree_source else {
-            return Err(pyo3::exceptions::PyNotImplementedError::new_err(
-                "this Stat does not accept parameters",
-            ));
-        };
-        let dh_ref = dh.borrow(py);
-        let mut items = Vec::new();
-        for nid in ids {
-            let Some(obj) = dh_ref.node_ids.get_obj(py, nid) else {
-                continue;
-            };
-            let memberships = dh_ref.inner.memberships(nid).unwrap_or_default();
-            let val: f64 = match (order, &weight) {
-                (None, None) => memberships.len() as f64,
-                (None, Some(w)) => memberships
-                    .iter()
-                    .map(|e| {
-                        dh_ref
-                            .inner
-                            .edge_attrs(e)
-                            .and_then(|a| a.get(w))
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(1.0)
-                    })
-                    .sum(),
-                (Some(k), None) => memberships
-                    .iter()
-                    .filter(|e| dh_ref.inner.size(e) == k + 1)
-                    .count() as f64,
-                (Some(k), Some(w)) => memberships
-                    .iter()
-                    .filter(|e| dh_ref.inner.size(e) == k + 1)
-                    .map(|e| {
-                        dh_ref
-                            .inner
-                            .edge_attrs(e)
-                            .and_then(|a| a.get(w))
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(1.0)
-                    })
-                    .sum(),
-            };
-            items.push((obj.unbind(), val));
-        }
-        Ok(DiStat {
-            items,
-            degree_source: Some((dh.clone_ref(py), ids.clone())),
-            edge_source: None,
-        })
-    }
-
-    fn asdict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        let d = PyDict::new(py);
-        for (k, v) in &self.items {
-            d.set_item(k.clone_ref(py), numeric(py, *v)?)?;
-        }
-        Ok(d.unbind())
-    }
-
-    fn aslist(&self, py: Python<'_>) -> PyResult<Py<PyList>> {
-        let list = PyList::empty(py);
-        for (_, v) in &self.items {
-            list.append(numeric(py, *v)?)?;
-        }
-        Ok(list.unbind())
-    }
-
-    fn __getitem__(&self, py: Python<'_>, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let repr = key.repr().map(|r| r.to_string()).unwrap_or_default();
-        for (k, v) in &self.items {
-            if k.bind(py).eq(key).unwrap_or(false) {
-                return numeric(py, *v);
-            }
-        }
-        Err(id_not_found(&repr))
-    }
-}
-
-/// The values of one node attribute over a directed node view (`DH.nodes.pos`): like `DiStat`,
-/// but the values are the attribute's own Python objects, not numbers.
-#[pyclass(name = "DiNodeAttrStat", module = "hypergraph_rs")]
-pub struct DiNodeAttrStat {
-    items: Vec<(Py<PyAny>, Py<PyAny>)>,
-    /// The `TypeError` message of a stat called with arguments, raised when it is evaluated (XGI's
-    /// `pos(net, bunch)` takes none; `IDStat.__call__` only stores them).
-    error: Option<String>,
-}
-
-#[pymethods]
-impl DiNodeAttrStat {
-    #[pyo3(signature = (*args, **kwargs))]
-    fn __call__(
-        &self,
-        py: Python<'_>,
-        args: &Bound<'_, PyTuple>,
-        kwargs: Option<&Bound<'_, PyDict>>,
-    ) -> PyResult<DiNodeAttrStat> {
-        Ok(DiNodeAttrStat {
-            items: self
-                .items
-                .iter()
-                .map(|(k, v)| (k.clone_ref(py), v.clone_ref(py)))
-                .collect(),
-            error: crate::stats::pos_call_error(args, kwargs)?,
-        })
-    }
-
-    fn asdict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        self.check()?;
-        let d = PyDict::new(py);
-        for (k, v) in &self.items {
-            d.set_item(k.clone_ref(py), v.clone_ref(py))?;
-        }
-        Ok(d.unbind())
-    }
-
-    fn aslist(&self, py: Python<'_>) -> PyResult<Py<PyList>> {
-        self.check()?;
-        let list = PyList::empty(py);
-        for (_, v) in &self.items {
-            list.append(v.clone_ref(py))?;
-        }
-        Ok(list.unbind())
-    }
-
-    fn __getitem__(&self, py: Python<'_>, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let repr = key.repr().map(|r| r.to_string()).unwrap_or_default();
-        for (k, v) in &self.items {
-            if k.bind(py).eq(key).unwrap_or(false) {
-                self.check()?;
-                return Ok(v.clone_ref(py));
-            }
-        }
-        Err(id_not_found(&repr))
-    }
-}
-
-impl DiNodeAttrStat {
-    fn check(&self) -> PyResult<()> {
-        match &self.error {
-            Some(msg) => Err(pyo3::exceptions::PyTypeError::new_err(msg.clone())),
-            None => Ok(()),
-        }
-    }
-}
-
-/// `f64` -> Python `int` when integral, else `float` (mirrors `stats::PyNodeStat`'s degree
-/// numeric coercion — `H.degree()` values are ints unless `weight=` introduces a fraction).
-fn numeric(py: Python<'_>, v: f64) -> PyResult<Py<PyAny>> {
-    if v.fract() == 0.0 {
-        Ok((v as i64).into_pyobject(py)?.into_any().unbind())
-    } else {
-        Ok(v.into_pyobject(py)?.into_any().unbind())
+        let ids = Self::id_pairs(slf);
+        let kept = crate::views::filter_by_attr(slf.as_any(), ids, attr, val, mode, missing)?;
+        Ok(slf.borrow().sub(slf.py(), kept))
     }
 }
 
@@ -2536,8 +2052,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyDiHypergraph>()?;
     m.add_class::<PyDiNodeView>()?;
     m.add_class::<PyDiEdgeView>()?;
-    m.add_class::<DiStat>()?;
-    m.add_class::<DiNodeAttrStat>()?;
     let func = pyo3::wrap_pyfunction!(reconstruct_dihypergraph, m)?;
     func.setattr("__module__", "hypergraph_rs")?;
     m.add_function(func)?;
