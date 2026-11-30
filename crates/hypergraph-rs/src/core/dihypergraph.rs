@@ -144,6 +144,22 @@ impl<N, E, M> DiHypergraph<N, E, M> {
         }
     }
 
+    /// The id the next edge added without an explicit id will get.
+    /// XGI parity: `DH._edge_uid`.
+    pub fn next_edge_id(&self) -> u64 {
+        self.edge_uid_counter
+    }
+
+    /// Raise the counter past `idx`: if `next_edge_id() <= idx`, it becomes
+    /// `idx + 1`. XGI parity: `update_uid_counter`. Not a structural change,
+    /// so it is allowed on a frozen hypergraph. At `idx == u64::MAX` the
+    /// counter saturates there instead of overflowing.
+    pub fn update_uid_counter(&mut self, idx: u64) {
+        if self.edge_uid_counter <= idx {
+            self.edge_uid_counter = idx.saturating_add(1);
+        }
+    }
+
     /// Add a directed hyperedge with the given tail (senders) and head
     /// (receivers). Auto-creates member nodes. XGI parity:
     /// `DH.add_edge((tail, head), idx=)` (dihypergraph.py:525-585).
@@ -180,11 +196,11 @@ impl<N, E, M> DiHypergraph<N, E, M> {
         if let Some(id) = &idx {
             if let Ok(n) = id.parse::<u64>() {
                 if n >= self.edge_uid_counter {
-                    self.edge_uid_counter = n + 1;
+                    self.edge_uid_counter = n.saturating_add(1);
                 }
             }
         } else {
-            self.edge_uid_counter += 1;
+            self.edge_uid_counter = self.edge_uid_counter.saturating_add(1);
         }
 
         let he = self.inner.add_node(NodeKind::Hyperedge(attrs));
@@ -397,7 +413,7 @@ impl<N, E, M> DiHypergraph<N, E, M> {
             self.hyperedge_ids.insert(edge_id.to_string(), he);
             if let Ok(n) = edge_id.parse::<u64>() {
                 if n >= self.edge_uid_counter {
-                    self.edge_uid_counter = n + 1;
+                    self.edge_uid_counter = n.saturating_add(1);
                 }
             }
         }
@@ -566,7 +582,7 @@ impl<N, E, M> DiHypergraph<N, E, M> {
             self.hyperedge_ids.insert(edge_id.to_string(), he);
             if let Ok(n) = edge_id.parse::<u64>() {
                 if n >= self.edge_uid_counter {
-                    self.edge_uid_counter = n + 1;
+                    self.edge_uid_counter = n.saturating_add(1);
                 }
             }
         }

@@ -339,7 +339,7 @@ def h_links_and_triangles2():
 @pytest.fixture
 def h1():
     return xgi.Hypergraph([{1, 2, 3}, {2, 3, 4, 5}, {5, 6, 7}, {5, 6}])
-# === END VERBATIM XGI 0.10.2 conftest — repo-authored code below this line ===
+# === END VERBATIM XGI 1.1 conftest — repo-authored code below this line ===
 # tests/test_oracle_integrity.py byte-compares everything ABOVE this marker
 # against upstream's conftest.py. Do not move, reword, or duplicate it, and do
 # not add repo-authored code above it.
@@ -352,10 +352,39 @@ import pathlib
 import pytest
 from conftest_exclusions import (
     ENTRY_CLASSES,
+    ENTRY_OWNERS,
     FILE_EXCLUSIONS,
     TEST_EXCLUSIONS,
     entry_matches_name,
 )
+from oracle_guard import VIOLATIONS, is_upstream, oracle_hidden, upstream_paths
+
+from tools.import_tests import read_lock
+
+# The upstream ported files (the lock's list). While one of them is collected or run,
+# the real XGI is hidden and cannot be imported (tests/oracle_guard.py).
+_UPSTREAM_PORTED = upstream_paths(read_lock())
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    """Run setup, call and teardown of an upstream ported test with the oracle hidden."""
+    if not is_upstream(item.path, _UPSTREAM_PORTED):
+        return (yield)
+    with oracle_hidden(item.nodeid):
+        return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector):
+    """Collect an upstream ported module with the oracle hidden."""
+    if not (
+        isinstance(collector, pytest.Module)
+        and is_upstream(collector.path, _UPSTREAM_PORTED)
+    ):
+        return (yield)
+    with oracle_hidden(str(collector.path)):
+        return (yield)
 
 
 def pytest_ignore_collect(collection_path, config):
@@ -390,6 +419,11 @@ def _entry_matches(item, entry: str) -> bool:
 # into over-reporting (spec §5.1).
 _SKIP_CLASSES = frozenset({"env", "upstream-bug", "out-of-scope"})
 
+# How many collected tests each registry entry claimed in this run (`path::entry` -> count). A
+# parametrized test is one entry and several tests, so the gate report compares the run's xfail
+# count with these counts, not with the number of entries.
+ENTRY_ITEMS: dict[str, int] = {}
+
 
 def pytest_collection_modifyitems(config, items):
     for item in items:
@@ -398,7 +432,10 @@ def pytest_collection_modifyitems(config, items):
             if not _entry_matches(item, name):
                 continue
             cls = ENTRY_CLASSES.get((rel, name), "deferred-symbol")
-            tag = f"[conformance-exclusion:{cls}] {reason}"
+            ENTRY_ITEMS[f"{rel}::{name}"] = ENTRY_ITEMS.get(f"{rel}::{name}", 0) + 1
+            owner = ENTRY_OWNERS.get((rel, name))
+            owner_tag = f"[owner:{owner}] " if owner else ""
+            tag = f"{owner_tag}[conformance-exclusion:{cls}] {reason}"
             if cls in _SKIP_CLASSES:
                 item.add_marker(pytest.mark.skip(reason=tag))
             else:
@@ -412,9 +449,15 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     printed summary line: that line's wording and order are presentation, and
     pinning it would be one more guard on a proxy.
     """
+    if VIOLATIONS:
+        # A strict expected failure cannot hide an oracle import: fail the session.
+        for violation in VIOLATIONS:
+            print(f"oracle guard: {violation}")
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
     if reporter is None:  # -p no:terminal, or a non-terminal runner
         return
-    counts = {key: len(value) for key, value in reporter.stats.items() if key}
+    counts: dict = {key: len(value) for key, value in reporter.stats.items() if key}
+    counts["entry_items"] = dict(sorted(ENTRY_ITEMS.items()))
     target = pathlib.Path(session.config.rootpath) / ".gate-stats.json"
     target.write_text(json.dumps(counts, indent=2, sort_keys=True) + "\n")

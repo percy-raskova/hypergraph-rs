@@ -126,9 +126,15 @@ do not carry the value. See `cargo run -p hypergraph-rs --example membership_dat
 
 A Python package follows XGI's names. It is built from `crates/hypergraph-rs-python` with
 [maturin](https://www.maturin.rs). A conformance gate replays XGI's own test suite against it
-and checks it against a pinned XGI 0.10.2: run it with `mise run py:gate` (it needs a `.venv`
-with XGI and the test tools, as `.github/workflows/ci.yml` sets one up). Nothing is published
-to PyPI.
+and checks it against XGI, pinned at exactly 1.1: run it with `mise run py:gate` (it needs a
+`.venv` with XGI and the test tools, as `.github/workflows/ci.yml` sets one up). Nothing is
+published to PyPI.
+
+The copied tests in `tests/ported` carry XGI's license in `tests/ported/LICENSE-XGI.md`. The
+known differences from XGI are measured in `compat/divergences.toml`. Three parts of XGI 1.1
+are not mirrored yet, each the subject of a later plan: the online data loaders, user-defined
+statistics (`nodestat_func` and its siblings), and XGI's documentation examples run as tests.
+Drawing with matplotlib and `xgi.skill` are out of scope. `CHANGELOG.md` lists the rest.
 
 ## Bevy
 

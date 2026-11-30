@@ -1165,3 +1165,100 @@ fn test_add_node_existing_replaces_attrs() {
     assert_eq!(h.node_attrs("a").unwrap(), &serde_json::json!({"y": 2}));
     assert_eq!(h.num_nodes(), 1);
 }
+
+#[test]
+fn next_edge_id_follows_auto_ids_and_explicit_numeric_ids() {
+    let mut h: Hypergraph = Hypergraph::new();
+    assert_eq!(h.next_edge_id(), 0);
+    h.add_edge(vec!["a".into()], None, serde_json::Value::Null)
+        .unwrap();
+    h.add_edge(vec!["b".into()], Some("7".into()), serde_json::Value::Null)
+        .unwrap();
+    assert_eq!(h.next_edge_id(), 8);
+    h.update_uid_counter(3);
+    assert_eq!(h.next_edge_id(), 8);
+    h.update_uid_counter(10);
+    assert_eq!(h.next_edge_id(), 11);
+}
+
+#[test]
+fn update_uid_counter_is_allowed_on_a_frozen_hypergraph() {
+    let mut h: Hypergraph = Hypergraph::new();
+    h.freeze();
+    h.update_uid_counter(4);
+    assert_eq!(h.next_edge_id(), 5);
+}
+
+#[test]
+fn update_uid_counter_saturates_at_u64_max() {
+    let mut h: Hypergraph = Hypergraph::new();
+    h.update_uid_counter(u64::MAX);
+    assert_eq!(h.next_edge_id(), u64::MAX);
+}
+
+#[test]
+fn an_explicit_edge_id_of_u64_max_does_not_overflow_the_counter() {
+    let max = u64::MAX.to_string();
+    let mut h: Hypergraph = Hypergraph::new();
+    h.add_edge(vec!["a".into()], Some(max.clone()), Default::default())
+        .unwrap();
+    assert_eq!(h.next_edge_id(), u64::MAX);
+    h.add_empty_edge(Some(max), Default::default());
+    assert_eq!(h.next_edge_id(), u64::MAX);
+    let mut h: Hypergraph = Hypergraph::new();
+    h.add_node_to_edge(&u64::MAX.to_string(), "a").unwrap();
+    assert_eq!(h.next_edge_id(), u64::MAX);
+}
+
+#[test]
+fn an_explicit_id_zero_advances_the_counter() {
+    // XGI 1.x `update_uid_counter` advances for every id that parses as an integer, `0` included
+    // (XGI 0.10.2 skipped it as falsy: issue 720).
+    let mut h: Hypergraph = Hypergraph::new();
+    h.add_edge(
+        vec!["a".into(), "b".into()],
+        Some("0".into()),
+        serde_json::Value::Null,
+    )
+    .unwrap();
+    assert_eq!(
+        h.add_edge(vec!["b".into(), "c".into()], None, serde_json::Value::Null)
+            .unwrap(),
+        "1"
+    );
+    let mut g: Hypergraph = Hypergraph::new();
+    g.add_empty_edge(Some("0".into()), serde_json::Value::Null);
+    assert_eq!(g.next_edge_id(), 1);
+}
+
+#[test]
+fn cleanup_removes_empty_edges_unless_kept() {
+    use hypergraph_rs::CleanupOptions;
+    let mut h: Hypergraph = Hypergraph::new();
+    h.add_edge(
+        vec!["1".into(), "2".into()],
+        Some("0".into()),
+        serde_json::Value::Null,
+    )
+    .unwrap();
+    h.add_edge(
+        vec!["3".into(), "4".into()],
+        Some("1".into()),
+        serde_json::Value::Null,
+    )
+    .unwrap();
+    h.remove_node_from_edge("1", "3", false).unwrap();
+    h.remove_node_from_edge("1", "4", false).unwrap();
+    assert_eq!(h.members("1").unwrap().len(), 0);
+
+    let kept = h.cleaned(CleanupOptions {
+        empties: true,
+        isolates: true,
+        ..Default::default()
+    });
+    assert!(kept.has_edge("1"));
+    let mut removed = h.copy();
+    removed.cleanup(CleanupOptions::default());
+    assert!(!removed.has_edge("1"));
+    assert!(removed.has_edge("0"));
+}

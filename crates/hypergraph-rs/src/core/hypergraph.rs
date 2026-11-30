@@ -70,6 +70,19 @@ pub enum MergeRule {
     Intersection,
 }
 
+/// What `cleanup` keeps. `true` keeps that kind; the default (all false) removes all of them, as XGI's defaults do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CleanupOptions {
+    /// Keep isolated nodes.
+    pub isolates: bool,
+    /// Keep edges of size one.
+    pub singletons: bool,
+    /// Keep edges of size zero.
+    pub empties: bool,
+    /// Keep duplicate edges.
+    pub multiedges: bool,
+}
+
 impl<N, E, M> Default for Hypergraph<N, E, M> {
     fn default() -> Self {
         Self::new()
@@ -162,22 +175,16 @@ impl<N, E, M> Hypergraph<N, E, M> {
             None => self.edge_uid_counter.to_string(),
         };
 
-        // Phase 7/Task 16 execution-time fix (deviation, cited xgi/utils/utilities.py
-        // `update_uid_counter`): real XGI only advances the counter for a TRUTHY explicit
-        // `idx` (`if idx:` — Python treats the int `0` / numeric-string `"0"` as falsy, so
-        // `add_edge(members, idx=0)` never calls `update_uid_counter` and the counter is left
-        // untouched). Skip the bump when `id == "0"` to reproduce that; every other numeric
-        // idx is truthy and bumps as before.
+        // XGI 1.x `update_uid_counter` advances the counter for every explicit id that parses as an
+        // integer, `0` included (XGI 0.10.2 skipped `0` as falsy: issue 720, fixed in 1.0).
         if let Some(id) = &idx {
-            if id != "0" {
-                if let Ok(n) = id.parse::<u64>() {
-                    if n >= self.edge_uid_counter {
-                        self.edge_uid_counter = n + 1;
-                    }
+            if let Ok(n) = id.parse::<u64>() {
+                if n >= self.edge_uid_counter {
+                    self.edge_uid_counter = n.saturating_add(1);
                 }
             }
         } else {
-            self.edge_uid_counter += 1;
+            self.edge_uid_counter = self.edge_uid_counter.saturating_add(1);
         }
 
         let mut seen = std::collections::HashSet::new();
@@ -227,15 +234,13 @@ impl<N, E, M> Hypergraph<N, E, M> {
             None => self.edge_uid_counter.to_string(),
         };
         if let Some(id) = &idx {
-            if id != "0" {
-                if let Ok(n) = id.parse::<u64>() {
-                    if n >= self.edge_uid_counter {
-                        self.edge_uid_counter = n + 1;
-                    }
+            if let Ok(n) = id.parse::<u64>() {
+                if n >= self.edge_uid_counter {
+                    self.edge_uid_counter = n.saturating_add(1);
                 }
             }
         } else {
-            self.edge_uid_counter += 1;
+            self.edge_uid_counter = self.edge_uid_counter.saturating_add(1);
         }
         let he_idx = self.inner.add_node(NodeKind::Hyperedge(attrs));
         self.hyperedge_ids.insert(edge_id.clone(), he_idx);
@@ -431,6 +436,22 @@ impl<N, E, M> Hypergraph<N, E, M> {
             self.inner.remove_node(he_idx);
         }
         self.hyperedge_ids.clear();
+    }
+
+    /// The id the next edge added without an explicit id will get.
+    /// XGI parity: `H._edge_uid`.
+    pub fn next_edge_id(&self) -> u64 {
+        self.edge_uid_counter
+    }
+
+    /// Raise the counter past `idx`: if `next_edge_id() <= idx`, it becomes
+    /// `idx + 1`. XGI parity: `update_uid_counter`. Not a structural change,
+    /// so it is allowed on a frozen hypergraph. At `idx == u64::MAX` the
+    /// counter saturates there instead of overflowing.
+    pub fn update_uid_counter(&mut self, idx: u64) {
+        if self.edge_uid_counter <= idx {
+            self.edge_uid_counter = idx.saturating_add(1);
+        }
     }
 
     /// Freeze the hypergraph, preventing modification.
@@ -703,7 +724,7 @@ impl<N, E, M> Hypergraph<N, E, M> {
             self.hyperedge_ids.insert(edge_id.to_string(), he_idx);
             if let Ok(n) = edge_id.parse::<u64>() {
                 if n >= self.edge_uid_counter {
-                    self.edge_uid_counter = n + 1;
+                    self.edge_uid_counter = n.saturating_add(1);
                 }
             }
         }
@@ -1210,7 +1231,7 @@ impl Hypergraph<Value, Value, Value> {
                 }
                 MergeRename::New => {
                     let id = self.edge_uid_counter.to_string();
-                    self.edge_uid_counter += 1;
+                    self.edge_uid_counter = self.edge_uid_counter.saturating_add(1);
                     id
                 }
             };
@@ -1287,28 +1308,38 @@ impl Hypergraph<Value, Value, Value> {
     }
 
     /// Remove undesirable artifacts in place. XGI parity: `H.cleanup(...)`
-    /// (hypergraph.py:1468-1518). `connected` and `relabel` are deferred
-    /// (need Phase 3 algorithms + a utils module — deviation #6). Boolean
-    /// params mean *allow*: `isolates=false` removes isolate nodes.
-    pub fn cleanup(&mut self, isolates: bool, singletons: bool, multiedges: bool) {
+    /// (hypergraph.py). `connected` and `relabel` are not part of the core
+    /// (the Python binding does them). In order: merge duplicate edges,
+    /// remove singleton edges, remove empty edges, remove isolated nodes.
+    /// Each flag in [`CleanupOptions`] keeps that kind; the default removes
+    /// all of them.
+    pub fn cleanup(&mut self, options: CleanupOptions) {
         self.assert_not_frozen();
-        if !multiedges {
+        if !options.multiedges {
             self.merge_duplicate_edges(MergeRename::First, MergeRule::First, None);
         }
-        if !singletons {
+        if !options.singletons {
             let s = self.singleton_edge_ids();
             let _ = self.remove_edges_from(&s);
         }
-        if !isolates {
+        if !options.empties {
+            let e: Vec<String> = self
+                .edge_ids()
+                .into_iter()
+                .filter(|id| self.members(id).is_some_and(|m| m.is_empty()))
+                .collect();
+            let _ = self.remove_edges_from(&e);
+        }
+        if !options.isolates {
             let i = self.isolate_node_ids();
             let _ = self.remove_nodes_from(&i, false, true);
         }
     }
 
     /// Return a cleaned copy, leaving `self` untouched.
-    pub fn cleaned(&self, isolates: bool, singletons: bool, multiedges: bool) -> Self {
+    pub fn cleaned(&self, options: CleanupOptions) -> Self {
         let mut c = self.copy();
-        c.cleanup(isolates, singletons, multiedges);
+        c.cleanup(options);
         c
     }
 }

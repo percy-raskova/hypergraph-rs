@@ -9,7 +9,6 @@ mod algorithms; // Task 9
 mod communities; // Task 12
 mod convert; // Task 12
 mod dihypergraph; // Task 6
-mod dynamics; // Task 12
 mod errors;
 mod generators; // Task 10
 mod hypergraph;
@@ -19,6 +18,7 @@ mod pyid;
 #[cfg(feature = "cells3d")]
 mod raster; // Phase I Task 8
 mod readwrite; // Task 12
+mod seed; // Task 7
 mod simplicial; // Task 7
 mod stats; // Task 11
 mod utils; // Task 12
@@ -38,7 +38,6 @@ fn _hypergraph_rs_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     convert::register(m)?;
     readwrite::register(m)?;
     utils::register(m)?;
-    dynamics::register(m)?;
     communities::register(m)?;
     layout::register(m)?;
     #[cfg(feature = "cells3d")]
