@@ -174,6 +174,29 @@ Run these with [mise](https://mise.jdx.dev):
 
 `CONTRIBUTING.md` has more.
 
+## Versions and XGI
+
+hypergraph-rs has its own version numbers, not XGI's, and follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html): a release that breaks code written
+against the one before raises the major version, or the minor version while it is 0.x. Moving to
+a newer XGI is a breaking release whenever XGI's own change breaks code.
+
+Each release mirrors exactly one XGI release. The pin is `xgi_version` in
+`compat/upstream_tests.toml`, and the conformance gate refuses any other XGI. Every release has an
+annotated git tag whose message names it, such as `hypergraph-rs 0.3.0 (XGI 1.1)`, and its
+section in `CHANGELOG.md` opens with the same fact.
+
+| hypergraph-rs | Mirrors XGI | On crates.io |
+| --- | --- | --- |
+| 0.3.0 | 1.1 | yes |
+| 0.2.0 | 0.10.2 | no |
+| 0.1.0 | 0.10.2 | no |
+
+Where this crate or the Python package does something other than the XGI it mirrors, the
+difference is listed in `compat/divergences.toml` with an id (D1, D2, ...), what each library
+does, and why. A changelog entry that adds or removes a difference names its id. A difference
+that is not listed there is a bug: please report it.
+
 ## Security
 
 To report a vulnerability, see `SECURITY.md`.

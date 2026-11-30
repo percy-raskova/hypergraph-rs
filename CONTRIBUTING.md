@@ -117,11 +117,28 @@ Only the core crate, `hypergraph-rs`, is published. Every other crate has `publi
 Only the owner publishes; contributors and agents never run `cargo publish` and never hold a
 token.
 
-1. Date the version's section in `CHANGELOG.md`, set `version` in the root `Cargo.toml`, and merge that to `main` with every check green.
-2. Check the package: `cargo publish -p hypergraph-rs --dry-run --locked`.
-3. Tag the merge commit `vX.Y.Z` (the same version as `Cargo.toml`) and push the tag.
-   `.github/workflows/release.yml` checks that the tag matches the version, runs the dry run,
-   and publishes with a short-lived token from crates.io trusted publishing.
+The version follows Semantic Versioning on its own, not XGI's numbers; the README's
+"Versions and XGI" section has the policy and the table.
+
+1. Pick the version: a change that breaks code written against the last release raises the
+   major version (the minor while 0.x), and so does a move to a newer XGI that breaks code.
+2. Date the version's section in `CHANGELOG.md` (`## [X.Y.Z] - YYYY-MM-DD`) and open it with
+   `Mirrors XGI A.B.`, the `xgi_version` of `compat/upstream_tests.toml`. Every entry that adds
+   or removes a difference from XGI names its id in `compat/divergences.toml`. Add the row to
+   the README's table, set `version` in the root `Cargo.toml`, and merge that to `main` with
+   every check green.
+3. Check the package: `cargo publish -p hypergraph-rs --dry-run --locked`.
+4. Tag the merge commit with an annotated tag that names the XGI version, check it, and push it:
+
+   ```sh
+   git tag -a vX.Y.Z -m "hypergraph-rs X.Y.Z (XGI A.B)"
+   python3 tools/check_release.py vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+   `.github/workflows/release.yml` runs the same check, runs the dry run, and publishes with a
+   short-lived token from crates.io trusted publishing. A lightweight tag, a tag message without
+   the XGI version, or an undated changelog section stops it before anything is published.
 
 The first release is the exception. Trusted publishing can only be set up for a crate that
 already exists, so the owner runs step 2 and then `cargo publish -p hypergraph-rs --locked`

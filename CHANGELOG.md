@@ -2,9 +2,12 @@
 
 All notable changes to this project are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each version says which XGI release it
+mirrors; the README's "Versions and XGI" section has the table.
 
 ## [0.4.0] - unreleased
+
+Mirrors XGI 1.1.
 
 Call signatures now match XGI 1.1, checked by a new signature audit. Several changes break code written against
 0.3.0, in Python (parameter names) and in Rust (the edgelist, bipartite and incidence readers); they come first.
@@ -59,7 +62,9 @@ Silent differences from XGI 1.1 that the signature audit found. Each gave a wron
 - **`Hypergraph(...)` and `DiHypergraph(...)` read every `add_edges_from` format**: `Hypergraph([([1, 2], {"c":
   1})])` raised `TypeError`.
 
-## [0.3.0] - unreleased
+## [0.3.0] - 2026-11-30
+
+Mirrors XGI 1.1. The first version on crates.io.
 
 The Python package and the conformance gate now mirror XGI 1.1 instead of XGI 0.10.2. Several changes
 break code written against 0.2.0; they come first.
@@ -180,6 +185,8 @@ its siblings, `dispatch_stat`), and XGI's documentation examples run as tests. D
 
 ## [0.2.0] - unreleased
 
+Mirrors XGI 0.10.2. Never published.
+
 ### Added
 
 - A value on every membership. `Hypergraph` has `member_data`, `set_member_data`,
@@ -239,6 +246,8 @@ its siblings, `dispatch_stat`), and XGI's documentation examples run as tests. D
   floor.
 
 ## [0.1.0]
+
+Mirrors XGI 0.10.2. Never published.
 
 The port of XGI to Rust, on top of rustworkx-core.
 
