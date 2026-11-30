@@ -95,9 +95,6 @@ fn bad_numbers_are_named() {
         f.validate(3),
         Err(TopologyError::BadNumber { .. })
     ));
-    let mut f = good();
-    f.nodes[0].pin = Some((f64::INFINITY, 0.0));
-    assert!(matches!(f.validate(3), Err(TopologyError::Geometry(_))));
 }
 
 #[test]

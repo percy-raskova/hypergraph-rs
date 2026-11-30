@@ -1,43 +1,24 @@
-//! The forces Rapier does not have, and the rest that stops the simulation.
+//! The pull of each body toward its place, and the rest that stops the simulation.
+//!
+//! The layout says where each body belongs; Rapier only carries it there. Every body is pulled
+//! toward its place in proportion to its distance and its mass, so all bodies travel alike; the
+//! membership springs rest at the layout's lengths, so they carry a drag or a change from body
+//! to body and pull on nothing once bodies are home. At rest every body is set exactly on its
+//! place: what stands still on screen is the layout itself.
 
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
-use super::{PointerState, TopologyHub, TopologyNode, TopologySettled, View};
+use super::{Body, PointerState, TopologySettled, View};
 use crate::config::TopologyConfig;
-use crate::forces::{repulsion, RepulsionParams};
 
-fn plan(t: &Transform) -> (f32, f32) {
-    (t.translation.x, -t.translation.z)
-}
-
-fn write(force: &mut ExternalForce, f: (f32, f32)) {
-    let next = Vec3::new(f.0, 0.0, -f.1);
-    if force.force != next {
-        force.force = next;
-    }
-}
-
-fn cool(d: &mut Damping, to: Option<f32>) {
-    if let Some(to) = to {
-        if d.linear_damping != to {
-            d.linear_damping = to;
-        }
-    }
-}
-
-/// Pushes nodes apart from nodes and hubs from hubs, in the order they were made. Writes
-/// nothing while the view rests.
-#[allow(
-    clippy::type_complexity,
-    reason = "a Bevy system names every query it reads"
-)]
-pub(crate) fn apply_forces(
+/// Pulls every body but the one in the hand toward its place. Writes nothing while the view
+/// rests.
+pub(crate) fn pull(
     mut view: ResMut<View>,
     config: Res<TopologyConfig>,
-    nodes: Query<(&TopologyNode, &Transform, &Collider), Without<TopologyHub>>,
-    hubs: Query<(&TopologyHub, &Transform), Without<TopologyNode>>,
-    mut forces: Query<(&mut ExternalForce, &mut Damping)>,
+    pointer: Res<PointerState>,
+    mut bodies: Query<(Entity, &Body, &Transform, &mut ExternalForce)>,
     mut contexts: Query<&mut RapierConfiguration>,
 ) {
     let active = !view.resting;
@@ -49,72 +30,17 @@ pub(crate) fn apply_forces(
     if !active {
         return;
     }
-    // Cool: every eighth step, and on the first, set the damping for the time since waking.
-    let steps = view.awake_steps;
-    view.awake_steps = steps.saturating_add(1);
-    let damping = (steps.is_multiple_of(8) && steps <= config.cool_steps.saturating_add(8))
-        .then(|| config.damping_after(steps));
-    let mut ns: Vec<(u64, Entity, (f32, f32), f32)> = nodes
-        .iter()
-        .filter_map(|(n, t, c)| {
-            let e = view.nodes.get(&n.id)?;
-            let r = c.as_ball().map_or(config.node_radius, |b| b.radius());
-            // Charge follows the node's area, so a big node clears more room.
-            let q = r / config.node_radius;
-            Some((n.order, *e, plan(t), q * q))
-        })
-        .collect();
-    ns.sort_by_key(|n| n.0);
-    let mut hs: Vec<(u64, Entity, (f32, f32), String)> = hubs
-        .iter()
-        .filter_map(|(h, t)| Some((h.order, *view.hubs.get(&h.id)?, plan(t), h.id.clone())))
-        .collect();
-    hs.sort_by_key(|h| h.0);
-
-    let node_params = RepulsionParams {
-        strength: config.node_repulsion,
-        cutoff: config.cutoff,
-        max_neighbours: config.max_neighbours,
-        centering: config.centering,
-    };
-    let points: Vec<(f32, f32)> = ns.iter().map(|n| n.2).collect();
-    let charges: Vec<f32> = ns.iter().map(|n| n.3).collect();
-    for (n, f) in ns.iter().zip(repulsion(&points, &charges, &node_params)) {
-        if let Ok((mut force, mut d)) = forces.get_mut(n.1) {
-            write(&mut force, f);
-            cool(&mut d, damping);
-        }
-    }
-    let hub_params = RepulsionParams {
-        strength: config.hub_repulsion,
-        cutoff: config.hub_cutoff,
-        ..node_params
-    };
-    // A hub's charge grows with the square root of its members, so a big hyperedge claims
-    // room in proportion to the disc its members fill.
-    let sizes: std::collections::BTreeMap<&str, usize> = view
-        .frame
-        .edges
-        .iter()
-        .map(|e| {
-            (
-                e.id.as_str(),
-                e.members.iter().filter(|(_, w)| *w > 0.0).count(),
-            )
-        })
-        .collect();
-    let points: Vec<(f32, f32)> = hs.iter().map(|h| h.2).collect();
-    let charges: Vec<f32> = hs
-        .iter()
-        .map(|h| {
-            let m = sizes.get(h.3.as_str()).copied().unwrap_or(1).max(1);
-            (m as f32).sqrt() * 0.5
-        })
-        .collect();
-    for (h, f) in hs.iter().zip(repulsion(&points, &charges, &hub_params)) {
-        if let Ok((mut force, mut d)) = forces.get_mut(h.1) {
-            write(&mut force, f);
-            cool(&mut d, damping);
+    view.awake_steps = view.awake_steps.saturating_add(1);
+    let held = pointer.dragging.as_ref().map(|(_, e)| *e);
+    for (entity, body, t, mut force) in &mut bodies {
+        let next = if Some(entity) == held {
+            Vec3::ZERO
+        } else {
+            let d = body.target - t.translation;
+            Vec3::new(d.x, 0.0, d.z) * (body.mass * config.pull)
+        };
+        if force.force != next {
+            force.force = next;
         }
     }
 }
@@ -131,36 +57,45 @@ pub(crate) fn tune_solver(
     }
 }
 
-/// Counts steps in which no body moved faster than the rest speed; after enough of them the
-/// view rests and says so.
+/// Counts steps in which every body is home: near its place and slow. After enough of them,
+/// or when the motion has run its time, every body is set on its place and the view rests.
 pub(crate) fn check_rest(
     mut view: ResMut<View>,
     pointer: Res<PointerState>,
     config: Res<TopologyConfig>,
-    bodies: Query<&Velocity, super::IsBody>,
+    mut bodies: Query<(&Body, &mut Transform, &mut Velocity, &mut ExternalForce)>,
     mut settled: MessageWriter<TopologySettled>,
 ) {
     if view.resting {
         return;
     }
     view.moved = true;
-    let limit = config.rest_speed * config.rest_speed;
-    let fastest = bodies
-        .iter()
-        .map(|v| v.linear.length_squared())
-        .fold(0.0_f32, f32::max);
     if pointer.dragging.is_some() {
         view.calm_steps = 0;
         return;
     }
+    let near = config.arrive_distance * config.arrive_distance;
+    let slow = config.rest_speed * config.rest_speed;
+    let home = bodies.iter().all(|(b, t, v, _)| {
+        let d = b.target - t.translation;
+        d.x * d.x + d.z * d.z <= near && v.linear.length_squared() <= slow
+    });
+    view.calm_steps = if home { view.calm_steps + 1 } else { 0 };
     let spent = view.awake_steps >= config.max_awake_steps;
-    if fastest > limit && !spent {
-        view.calm_steps = 0;
+    if view.calm_steps < config.rest_steps && !spent {
         return;
     }
-    view.calm_steps += 1;
-    if view.calm_steps >= config.rest_steps || spent {
-        view.resting = true;
-        settled.write(TopologySettled);
+    for (b, mut t, mut v, mut f) in &mut bodies {
+        if t.translation != b.target {
+            t.translation = b.target;
+        }
+        if *v != Velocity::zero() {
+            *v = Velocity::zero();
+        }
+        if f.force != Vec3::ZERO || f.torque != Vec3::ZERO {
+            *f = ExternalForce::default();
+        }
     }
+    view.resting = true;
+    settled.write(TopologySettled);
 }

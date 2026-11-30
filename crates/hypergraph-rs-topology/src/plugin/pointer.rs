@@ -1,4 +1,6 @@
-//! Hover, click, drag and fling, through the camera marked [`TopologyCamera`].
+//! Hover, click, drag and fling, through the camera marked [`TopologyCamera`]. A body let go
+//! is drawn back to its place in the layout: the person can disturb the picture, not change
+//! the measurement.
 //!
 //! The pointer's ray meets the plane of the bodies; the nearest node under it is hit, else the
 //! nearest hub. No picking backend is needed.
@@ -8,7 +10,7 @@ use bevy::window::PrimaryWindow;
 use bevy_rapier3d::prelude::*;
 
 use super::{
-    Picked, TopologyCamera, TopologyHovered, TopologyHub, TopologyNode, TopologyPicked, View,
+    Body, Picked, TopologyCamera, TopologyHovered, TopologyHub, TopologyNode, TopologyPicked, View,
 };
 use crate::config::TopologyConfig;
 
@@ -17,10 +19,10 @@ const DRAG_START: f32 = 4.0;
 /// The fastest a flung body may leave the hand, in units per second.
 const FLING_LIMIT: f32 = 40.0;
 
-fn hit_node(at: Vec2, nodes: &Query<(&TopologyNode, &Transform, &Collider)>) -> Option<Picked> {
+fn hit_node(at: Vec2, nodes: &Query<(&TopologyNode, &Transform, &Body)>) -> Option<Picked> {
     let mut best: Option<(f32, String)> = None;
-    for (n, t, c) in nodes {
-        let r = c.as_ball().map_or(0.3, |b| b.radius()) * 1.35;
+    for (n, t, b) in nodes {
+        let r = b.radius * 1.35;
         let d = Vec2::new(t.translation.x, t.translation.z).distance(at);
         if d <= r && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
             best = Some((d, n.id.clone()));
@@ -57,7 +59,7 @@ pub(crate) fn pointer(
     mut state: ResMut<super::PointerState>,
     mut view: ResMut<View>,
     mut reads: ParamSet<(
-        Query<(&TopologyNode, &Transform, &Collider)>,
+        Query<(&TopologyNode, &Transform, &Body)>,
         Query<(&TopologyHub, &Transform), Without<TopologyNode>>,
         Query<(&mut RigidBody, &mut Transform, &mut Velocity)>,
     )>,
@@ -143,28 +145,15 @@ pub(crate) fn pointer(
 
     if buttons.just_released(MouseButton::Left) {
         if let Some((target, e)) = state.dragging.take() {
-            // Let go: the body is flung with the hand's speed. A held node stays where it fell.
-            let held = match &target {
-                Picked::Node(id) => view
-                    .frame
-                    .nodes
-                    .iter()
-                    .any(|n| &n.id == id && n.pin.is_some()),
-                Picked::Edge(_) => false,
-            };
+            // Let go: the body leaves the hand at its speed, and its place draws it back.
             let v = state.velocity.clamp_length_max(FLING_LIMIT);
-            let fling = Vec3::new(v.x, 0.0, v.y);
             flung.write(super::TopologyFlung {
                 picked: target.clone(),
-                speed: if held { 0.0 } else { v.length() },
+                speed: v.length(),
             });
             if let Ok((mut rb, _, mut vel)) = reads.p2().get_mut(e) {
-                *rb = if held {
-                    RigidBody::Fixed
-                } else {
-                    RigidBody::Dynamic
-                };
-                vel.linear = if held { Vec3::ZERO } else { fling };
+                *rb = RigidBody::Dynamic;
+                vel.linear = Vec3::new(v.x, 0.0, v.y);
             }
             view.wake();
         } else if let Some((target, _)) = state.pressed.clone() {

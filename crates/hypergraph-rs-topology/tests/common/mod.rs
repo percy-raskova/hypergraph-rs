@@ -6,8 +6,9 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use hypergraph_rs_bevy::Palette;
 use hypergraph_rs_topology::{
-    EdgeFrame, NodeFrame, ShowTopology, TopologyConfig, TopologyFrame, TopologyNode,
-    TopologyPlugin, TopologyRefused, TopologySettled, TopologySystems,
+    EdgeFrame, NodeFrame, ShowTopology, StressReport, TopologyConfig, TopologyFrame, TopologyHub,
+    TopologyNode, TopologyPlugin, TopologyRefused, TopologySettled, TopologySolved,
+    TopologySystems,
 };
 
 /// One fixed step of 64 Hz, exactly: every update runs one physics step.
@@ -18,15 +19,49 @@ pub const STEP: Duration = Duration::from_micros(15_625);
 pub struct Collected {
     pub refused: Vec<TopologyRefused>,
     pub settled: usize,
+    pub solved: Vec<StressReport>,
 }
 
 fn collect(
     mut refused: MessageReader<TopologyRefused>,
     mut settled: MessageReader<TopologySettled>,
+    mut solved: MessageReader<TopologySolved>,
     mut out: ResMut<Collected>,
 ) {
     out.refused.extend(refused.read().cloned());
     out.settled += settled.read().count();
+    out.solved.extend(solved.read().map(|s| s.0.clone()));
+}
+
+/// The default config, with each layout measured within the update that receives its frame.
+pub fn blocking() -> TopologyConfig {
+    TopologyConfig {
+        solve_in_background: false,
+        ..TopologyConfig::default()
+    }
+}
+
+/// Runs until the view says it rests, at most `limit` updates; the number of updates it took.
+pub fn until_settled(app: &mut App, limit: usize) -> usize {
+    let before = app.world().resource::<Collected>().settled;
+    for i in 0..limit {
+        app.update();
+        if app.world().resource::<Collected>().settled > before {
+            return i + 1;
+        }
+    }
+    panic!("the view did not rest in {limit} updates");
+}
+
+/// Every hub's id and plan position, by id.
+pub fn hub_places(app: &mut App) -> Vec<(String, f32, f32)> {
+    let mut q = app.world_mut().query::<(&TopologyHub, &Transform)>();
+    let mut out: Vec<(String, f32, f32)> = q
+        .iter(app.world())
+        .map(|(h, t)| (h.id.clone(), t.translation.x, -t.translation.z))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
 }
 
 pub fn palette() -> Palette {

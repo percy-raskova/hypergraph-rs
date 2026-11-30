@@ -1,8 +1,26 @@
-//! Where a new body first appears. Nothing here is random.
+//! Where a new body first appears, before it travels to its place. Nothing here is random.
 
 use hypergraph_rs::geometry::Point;
 
-use crate::forces::DIRECTIONS;
+/// Sixteen unit vectors at multiples of 22.5 degrees, as literals so no trigonometry runs.
+const DIRECTIONS: [(f32, f32); 16] = [
+    (1.0, 0.0),
+    (0.923_879_5, 0.382_683_43),
+    (0.707_106_77, 0.707_106_77),
+    (0.382_683_43, 0.923_879_5),
+    (0.0, 1.0),
+    (-0.382_683_43, 0.923_879_5),
+    (-0.707_106_77, 0.707_106_77),
+    (-0.923_879_5, 0.382_683_43),
+    (-1.0, 0.0),
+    (-0.923_879_5, -0.382_683_43),
+    (-0.707_106_77, -0.707_106_77),
+    (-0.382_683_43, -0.923_879_5),
+    (0.0, -1.0),
+    (0.382_683_43, -0.923_879_5),
+    (0.707_106_77, -0.707_106_77),
+    (0.923_879_5, -0.382_683_43),
+];
 
 /// The `k`th point of a spiral round `centre`: sixteen directions, a ring further out every
 /// sixteen points, each ring turned half a step from the last so rings do not line up.

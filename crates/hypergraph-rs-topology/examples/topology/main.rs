@@ -1,10 +1,11 @@
-//! Draws an invented world behind `TopologyPlugin`: 180 people in 28 clubs and teams, with
+//! Draws a synthetic world behind `TopologyPlugin`: 180 people in 28 clubs and teams, with
 //! people in two groups binding those groups together. Every few seconds the world moves on an
 //! era: people come and go, change their second group, run hot or cool; groups form (with a
-//! shockwave) and dissolve. With `--large` it is 2,000 people in 300 groups.
+//! shockwave) and dissolve. With `--large` it is 2,000 people in 300 groups. The numbers are
+//! made up; the layout of them is measured, and the legend in the corner says how well it fits.
 //!
 //! Point at a person or a group's ring to light it and what it touches; drag it to pull the
-//! structure apart, and let go to fling it.
+//! structure apart, and let go to fling it. Its place draws it back.
 //!
 //! Keys: `Space` moves to the next era now, `P` pauses the eras, `R` switches reduced motion,
 //! `O` turns the slow orbit on or off. The wheel zooms.
@@ -27,8 +28,8 @@ use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 use bevy::window::{PresentMode, PrimaryWindow};
 use hypergraph_rs_bevy::{FrameWindows, Motion, Palette};
 use hypergraph_rs_topology::{
-    Batch, ShowTopology, TopologyCamera, TopologyConfig, TopologyFlung, TopologyGrabbed,
-    TopologyHovered, TopologyNode, TopologyPicked, TopologyPlugin, TopologySystems,
+    Batch, ShowTopology, TopologyCamera, TopologyConfig, TopologyNode, TopologyPlugin,
+    TopologySolved, TopologySystems,
 };
 use world::Size;
 
@@ -93,7 +94,13 @@ struct Run {
     windows: FrameWindows,
     screenshot: Option<(String, f64)>,
     shot: bool,
+    unit: f64,
+    gap: f64,
 }
+
+/// The text in the corner: what the picture measures and how well.
+#[derive(Component)]
+struct Legend;
 
 fn palette() -> Palette {
     Palette {
@@ -114,6 +121,7 @@ fn main() {
     let o = options();
     let size = if o.large { Size::Large } else { Size::Small };
     let config = TopologyConfig::default();
+    let (unit, gap) = (config.unit, config.gap);
     let plugin = TopologyPlugin::new(config, palette()).expect("the example's config is valid");
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -148,12 +156,15 @@ fn main() {
             windows: FrameWindows::new(300, Duration::from_secs(2)),
             screenshot: o.screenshot.map(|p| (p, o.at)),
             shot: false,
+            unit,
+            gap,
         })
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (eras, keys, camera, told).before(TopologySystems::Install),
+            (eras, keys, camera).before(TopologySystems::Install),
         )
+        .add_systems(Update, legend.after(TopologySystems::Install))
         .add_systems(Last, (sample, screenshot))
         .run();
 }
@@ -173,6 +184,20 @@ fn setup(
         Msaa::Sample4,
         TopologyCamera,
         Transform::default(),
+    ));
+    commands.spawn((
+        Legend,
+        Text::new(""),
+        TextFont::from_font_size(13.0),
+        TextColor(Color::srgb(0.62, 0.66, 0.78)),
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(12.0),
+            top: Val::Px(12.0),
+            padding: UiRect::axes(Val::Px(10.0), Val::Px(8.0)),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.02, 0.78)),
     ));
     commands.spawn((
         DirectionalLight {
@@ -288,33 +313,32 @@ fn camera(
     }
 }
 
-fn told(
-    mut picked: MessageReader<TopologyPicked>,
-    mut hovered: MessageReader<TopologyHovered>,
-    mut grabbed: MessageReader<TopologyGrabbed>,
-    mut flung: MessageReader<TopologyFlung>,
-    mut buttons: MessageReader<bevy::input::mouse::MouseButtonInput>,
-    time: Res<Time>,
+fn legend(
+    run: Res<Run>,
+    mut solved: MessageReader<TopologySolved>,
+    mut texts: Query<&mut Text, With<Legend>>,
 ) {
-    for b in buttons.read() {
-        println!("button {:?} {:?}", b.button, b.state);
-    }
-    for g in grabbed.read() {
-        println!("grabbed {:?}", g.0);
-    }
-    for f in flung.read() {
-        println!(
-            "flung {:?} at {:.1} t={:.3}",
-            f.picked,
-            f.speed,
-            time.elapsed_secs()
-        );
-    }
-    for p in picked.read() {
-        println!("picked {:?}", p.0);
-    }
-    for h in hovered.read() {
-        println!("hovered {:?}", h.0);
+    let Some(TopologySolved(r)) = solved.read().last() else {
+        return;
+    };
+    let ended = if r.converged {
+        format!("converged in {} sweeps", r.sweeps)
+    } else {
+        format!("stopped at the cap of {} sweeps", r.sweeps)
+    };
+    let line = format!(
+        "SYNTHETIC DATA  era {}\n\
+         Distance on the plane stands for distance along memberships: a membership of weight w is {} / w long.\n\
+         Fit: drawn distances are off by {:.1}% RMS; {}. Separate parts are set {} apart, their distance means nothing.\n\
+         Sphere area in proportion to size. Line width in proportion to weight. Pulses as often as activity. Glow in 8 steps.",
+        run.era,
+        run.unit,
+        r.rms_error * 100.0,
+        ended,
+        run.gap,
+    );
+    for mut t in &mut texts {
+        t.0.clone_from(&line);
     }
 }
 

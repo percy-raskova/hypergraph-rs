@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use hypergraph_rs::geometry::{GeometryError, Point};
+use hypergraph_rs::geometry::GeometryError;
 use hypergraph_rs::Hypergraph;
 
 use crate::TopologyError;
@@ -21,13 +21,10 @@ pub struct NodeFrame {
     pub size: f32,
     /// How brightly it glows, in `[0, 1]`.
     pub glow: f32,
-    /// A place it is held at, in plan coordinates. A held node does not move by itself, but the
-    /// person can still drag it.
-    pub pin: Option<Point>,
 }
 
 impl NodeFrame {
-    /// A node of size 1, no glow, not held.
+    /// A node of size 1, no glow.
     #[must_use]
     pub fn new(id: impl Into<String>, swatch: u16) -> Self {
         Self {
@@ -35,12 +32,11 @@ impl NodeFrame {
             swatch,
             size: 1.0,
             glow: 0.0,
-            pin: None,
         }
     }
 }
 
-/// One hyperedge: a hub that holds its members on springs, and a membrane round them.
+/// One hyperedge: a hub joined to its members, and a membrane round them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EdgeFrame {
     /// The hyperedge's id, unique among hyperedges of the frame. It may equal a node's id.
@@ -50,15 +46,17 @@ pub struct EdgeFrame {
     /// How busy it is, at least zero. Pulses run from its members to its hub this many times a
     /// second (times the config's `pulse_speed`). Zero sends no pulse.
     pub activity: f32,
-    /// Its members and the number on each membership, at least zero. A member at zero is
-    /// outside: no spring, and the membrane leaves it out.
+    /// Its members and the weight of each membership, at least zero. The layout gives a
+    /// membership of weight `w` the length `unit / w` (see [`TopologyConfig`](crate::TopologyConfig)).
+    /// A member at zero is outside: no link in the layout, no line, and the membrane leaves it
+    /// out.
     pub members: Vec<(String, f64)>,
 }
 
 /// Everything the view shows at one moment.
 ///
 /// Nodes and hyperedges are matched to the previous frame by id: a node in both keeps its
-/// body and its place, and only its numbers change.
+/// body and travels from where it stands to its new place.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TopologyFrame {
     /// The nodes, in a fixed order. New bodies are made in this order.
@@ -101,11 +99,6 @@ impl TopologyFrame {
             }
             if !(0.0..=1.0).contains(&n.glow) {
                 return Err(bad(&n.id, "glow", f64::from(n.glow), "in [0, 1]"));
-            }
-            if let Some((x, y)) = n.pin {
-                if !(x.is_finite() && y.is_finite()) {
-                    return Err(GeometryError::NonFinitePosition { item: n.id.clone() }.into());
-                }
             }
         }
         let mut edges = BTreeSet::new();

@@ -4,6 +4,32 @@ All notable changes to this project are written here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - unreleased
+
+### Added
+
+- A stress layout in `geometry`: `stress_layout` (from a `Hypergraph`, with a length for each
+  membership) and `incidence_stress_layout` (from plain ids). Nodes and hyperedges are placed on
+  the plane so that the distance between any two is as close as it can be to their distance along
+  memberships, by stress majorization from a pivot MDS start. `StressLayout` carries the places
+  and a `StressReport`: the stress, the root mean square relative error of the drawn distances,
+  the largest gradient left, the sweeps, whether it converged, and the number of joined parts.
+  Parts that no chain of memberships joins are laid out alone and set in rows, `gap` apart.
+  `StressParams` holds the tolerance, the most sweeps, the gap and the most vertices a part may
+  have (`DEFAULT_TOLERANCE`, `DEFAULT_MAX_SWEEPS`, `DEFAULT_MAX_VERTICES`). The same input gives
+  the same bits on every machine. `GeometryError` gains `DuplicateId`, `UnknownNode`,
+  `DuplicateMember`, `BadLength` and `TooManyVertices`.
+- A topology crate, `hypergraph-rs-topology` (not published), with `TopologyPlugin`: each
+  frame is laid out by `geometry::stress_layout` and the fit sent as `TopologySolved`; a new
+  layout is turned to face the last by a rigid motion (`rigid_fit`); Rapier bodies are pulled to
+  their places and set exactly on them at rest; membranes, pulses, and a pointer that picks,
+  drags and flings; the `topology` and `bench` examples. `mise run rust:topology` checks it,
+  with and without its `deterministic` feature.
+
+### Rust version
+
+- The topology crate's floor is 1.97.1, like the Bevy crate's.
+
 ## [0.3.0] - unreleased
 
 The Python package and the conformance gate now mirror XGI 1.1 instead of XGI 0.10.2. Several changes
@@ -84,15 +110,10 @@ break code written against 0.2.0; they come first.
 - A Bevy crate, `hypergraph-rs-bevy` (not published), with `FieldPlugin`: a ground of regions
   that bends or rises and sinks in blocks, hatched outlines of hyperedges, particles, and marks
   that move along paths in beats; and the `field` example. `mise run rust:bevy` checks it.
-- A topology crate, `hypergraph-rs-topology` (not published), with `TopologyPlugin`: nodes as
-  Rapier bodies, hyperedges as hubs holding their members on springs, membranes, pulses, and
-  a pointer that picks, drags and flings; the `topology` and `bench` examples.
-  `mise run rust:topology` checks it, with and without its `deterministic` feature.
 
 ### Rust version
 
-- The Bevy and topology crates' floor is 1.97.1 (Bevy 0.20.1's); the rest of the workspace keeps
-  its own.
+- The Bevy crate's floor is 1.97.1 (Bevy 0.20.1's); the rest of the workspace keeps its own.
 
 ### Not yet mirrored
 

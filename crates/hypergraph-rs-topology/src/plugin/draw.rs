@@ -293,7 +293,7 @@ pub(crate) fn draw_lines(
         return;
     }
 
-    // Springs: faint at the member, bright at the hub, wider for a heavier membership.
+    // Memberships: faint at the member, bright at the hub, as wide as their weight.
     scratch.clear();
     for e in &view.frame.edges {
         let Some(hub) = place(view.hub_visuals.get(&e.id)) else {
@@ -305,7 +305,6 @@ pub(crate) fn draw_lines(
             1.0
         };
         let color = palette.swatches[usize::from(e.swatch)].to_linear();
-        let top = e.members.iter().map(|(_, w)| *w).fold(0.0_f64, f64::max);
         for (m, w) in &e.members {
             if *w <= 0.0 {
                 continue;
@@ -313,11 +312,10 @@ pub(crate) fn draw_lines(
             let Some(at) = place(view.node_visuals.get(m)) else {
                 continue;
             };
-            let share = (*w / top) as f32;
             scratch.stroke(
                 Vec3::new(at.x, h, at.z),
                 Vec3::new(hub.x, h, hub.z),
-                config.spoke_width * (0.6 + 0.9 * share),
+                config.spoke_width * *w as f32,
                 scaled(color, 0.15 * dim),
                 scaled(color, 0.9 * dim),
             );

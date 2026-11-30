@@ -1,5 +1,6 @@
-//! The plugin: it takes a [`TopologyFrame`] whenever the hypergraph changes, makes and unmakes
-//! bodies and springs, lets Rapier move them until they rest, and draws the result.
+//! The plugin: it takes a [`TopologyFrame`] whenever the hypergraph changes, measures its
+//! layout, makes and unmakes bodies and springs, lets Rapier carry each body to its place, and
+//! draws the result. At rest every body stands exactly on its place in the layout.
 //!
 //! The caller writes [`ShowTopology`] in `Update`, `.before(TopologySystems::Install)`, and puts
 //! [`TopologyCamera`] on the camera the person looks through so the pointer can reach the view.
@@ -12,7 +13,9 @@ mod pointer;
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
+use bevy::tasks::Task;
 use bevy_rapier3d::prelude::*;
+use hypergraph_rs::geometry::{GeometryError, Point, StressLayout, StressReport};
 use hypergraph_rs_bevy::{glyph_mesh, Glyph, Motion, Palette};
 
 use crate::config::TopologyConfig;
@@ -23,7 +26,7 @@ use crate::mesh::Batch;
 /// The sets of systems in `Update`, in this order.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TopologySystems {
-    /// Materials, and the check and installation of a frame.
+    /// Materials, the check of a frame, its layout, and its installation.
     Install,
     /// The pointer: hover, pick, drag and fling.
     Pointer,
@@ -35,9 +38,14 @@ pub enum TopologySystems {
 #[derive(Message, Clone, Debug)]
 pub struct ShowTopology(pub Box<TopologyFrame>);
 
-/// A frame the plugin could not draw. The view stays as it was.
+/// A frame the plugin could not draw, or could not lay out. The view stays as it was.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct TopologyRefused(pub TopologyError);
+
+/// A frame's layout was measured and the frame installed: how well drawn distances stand for
+/// distances along memberships, and how the measurement ended.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct TopologySolved(pub StressReport);
 
 /// What the pointer is on.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -60,7 +68,8 @@ pub struct TopologyHovered(pub Option<Picked>);
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct TopologyGrabbed(pub Picked);
 
-/// The person let go of what they dragged; it leaves the hand at `speed` units a second.
+/// The person let go of what they dragged; it leaves the hand at `speed` units a second, and
+/// its place in the layout draws it back.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct TopologyFlung {
     /// What was let go.
@@ -69,7 +78,8 @@ pub struct TopologyFlung {
     pub speed: f32,
 }
 
-/// Every body has come to rest. Nothing moves until the next frame or touch.
+/// Every body has come to rest on its place in the layout. Nothing moves until the next frame
+/// or touch.
 #[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TopologySettled;
 
@@ -82,7 +92,7 @@ pub struct TopologyCamera;
 pub struct TopologyNode {
     /// The node's id.
     pub id: String,
-    /// When it was made, counted across the view's life. Forces are applied in this order.
+    /// When it was made, counted across the view's life.
     pub order: u64,
 }
 
@@ -95,13 +105,23 @@ pub struct TopologyHub {
     pub order: u64,
 }
 
-/// A membership spring: a child of the member's body, joined to the hub.
+/// A membership spring: a child of the member's body, joined to the hub. It rests at the
+/// length the layout gives the membership.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct Spoke {
     /// The hyperedge.
     pub edge: String,
     /// The member.
     pub member: String,
+}
+
+/// Where a body is going, what it weighs, and how far it reaches.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Body {
+    /// Its place in the layout, in the scene.
+    pub target: Vec3,
+    pub mass: f32,
+    pub radius: f32,
 }
 
 /// What a visual entity draws: the body it follows.
@@ -139,6 +159,18 @@ pub(crate) enum Lines {
     Membranes,
 }
 
+/// A layout being measured, or measured and not yet installed.
+pub(crate) enum Work {
+    Running(Task<Result<StressLayout, GeometryError>>),
+    Done(Result<StressLayout, GeometryError>),
+}
+
+/// The frame waiting for its layout.
+pub(crate) struct Pending {
+    pub frame: TopologyFrame,
+    pub work: Work,
+}
+
 /// The view's state: bodies by id, the frame in force, and whether it rests.
 #[derive(Resource, Default)]
 pub(crate) struct View {
@@ -160,6 +192,13 @@ pub(crate) struct View {
     pub membrane_turn: u32,
     /// Each hyperedge's membrane as last drawn, in scene points.
     pub membranes: BTreeMap<String, Vec<Vec<Vec3>>>,
+    /// The next frame, while its layout is measured. A newer frame replaces it.
+    pub pending: Option<Pending>,
+    /// The places of the layout in force, as turned to face the last one, in plan coordinates.
+    pub placed_nodes: BTreeMap<String, Point>,
+    pub placed_edges: BTreeMap<String, Point>,
+    /// The fit of the layout in force.
+    pub report: Option<StressReport>,
 }
 
 impl View {
@@ -240,6 +279,7 @@ impl Plugin for TopologyPlugin {
             .init_resource::<PointerState>()
             .add_message::<ShowTopology>()
             .add_message::<TopologyRefused>()
+            .add_message::<TopologySolved>()
             .add_message::<TopologyPicked>()
             .add_message::<TopologyHovered>()
             .add_message::<TopologySettled>()
@@ -256,7 +296,11 @@ impl Plugin for TopologyPlugin {
             )
             .add_systems(
                 Update,
-                (make_assets, install::install_frame)
+                (
+                    make_assets,
+                    install::request_layout,
+                    install::install_layout,
+                )
                     .chain()
                     .in_set(TopologySystems::Install),
             )
@@ -274,7 +318,7 @@ impl Plugin for TopologyPlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (physics::tune_solver, physics::apply_forces).before(PhysicsSet::SyncBackend),
+                (physics::tune_solver, physics::pull).before(PhysicsSet::SyncBackend),
             )
             .add_systems(
                 FixedUpdate,
