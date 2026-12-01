@@ -233,11 +233,11 @@
       "xgi": "Missing faces are added by iterating a Python set of tuples of ints, so ids and labels follow CPython's set order."
     },
     {
-      "api": "Every seeded random generator (watts_strogatz_hypergraph, network_geometry_flavor, simplicial_chung_lu_hypergraph, random_nested_hypergraph, and the rest)",
+      "api": "Every seeded random generator bound from Rust (watts_strogatz_hypergraph, network_geometry_flavor, simplicial_chung_lu_hypergraph, random_nested_hypergraph, chung_lu_hypergraph, fast_random_hypergraph, uniform_erdos_renyi_model, and the rest)",
       "class": "divergence",
       "id": "D43",
       "ours": "The same seed gives the same result in the library, but not XGI's result: the draws come from a PCG64 stream, not numpy's. seed=None draws a fresh seed from os.urandom, so two unseeded calls differ, as in XGI.",
-      "reason": "Seeded parity with numpy's streams is not a goal: the library promises the same statistical properties, which tests/test_generator_statistics.py checks against XGI 1.1 over 200 seeds per parameter set. Rust and Python users of 0.3.0 also get other hypergraphs than 0.2.0 gave for watts_strogatz_hypergraph. Until the 2026-11-30 parity audit the Python layer read seed=None as seed 0, so unseeded ensembles were N copies of one sample; that half is gone. The Rust crate keeps None as seed 0.",
+      "reason": "Seeded parity with numpy's streams is not a goal for the Rust generators: the library promises the same statistical properties, which tests/test_generator_statistics.py checks against XGI 1.1 over 200 seeds per parameter set. The generators ported in Python (uniform_stochastic_block_model, uniform_planted_partition_model, degree_corrected_stochastic_block_model_hypergraph, shuffle_hyperedges and the four flag complexes) draw from numpy.random.default_rng(seed) as XGI does and give XGI's network for the same seed, D80 and D82 aside. Rust and Python users of 0.3.0 also get other hypergraphs than 0.2.0 gave for watts_strogatz_hypergraph. Until the 2026-11-30 parity audit the Python layer read seed=None as seed 0, so unseeded ensembles were N copies of one sample; that half is gone. The Rust crate keeps None as seed 0.",
       "xgi": "numpy.random.default_rng(seed): the same seed gives numpy's stream; seed=None draws fresh entropy, so two unseeded calls differ."
     },
     {
@@ -503,6 +503,62 @@
       "ours": "Any node ids, and every edge counted, duplicates included: [[0, 1], [1, 2], [1, 2]] gives {0: [0.2887], 1: [0.8660], 2: [0.5774]}. The line graph's eigenvector centrality is its Perron vector, L2-normalized as networkx normalizes it, from the Lanczos solver: a path of 31 nodes gives its middle node 0.2537.",
       "reason": "XGI's docstring takes any hypergraph, and the line graph it builds has a node for every edge, duplicates included; only the lookup that maps edges back to nodes is keyed by members. tests/ported/algorithms/test_centrality.py::test_line_vector_centrality expects string ids to raise and is excluded. Found by the 2026-12-01 linalg and centrality pass.",
       "xgi": "The ids must be 0 to n - 1, else ValueError('Nodes must be written with the Pythonic indexing (0,1,2...)'): [[1, 2], [2, 3]] raises. Edges are keyed by their member tuple, so of two equal edges only the last is counted: the example gives {0: [0.2887], 1: [0.5774], 2: [0.2887]}. networkx.eigenvector_centrality stops after 100 power iterations: a path of 31 nodes raises PowerIterationFailedConvergence."
+    },
+    {
+      "api": "uniform_stochastic_block_model(n, m, p, sizes) with an entry of p equal to 1",
+      "class": "upstream-bug",
+      "id": "D78",
+      "ours": "The block contributes every m-tuple of distinct nodes taken one from each of its communities, as the general branch does when every trial succeeds: sizes [3, 2], m = 2 and p = [[1, 0], [0, 1]] give the 6 ordered pairs of the first community and the 2 of the second, 8 edges, each pair twice.",
+      "reason": "XGI checks that the entries of p are in [0, 1], so 1 is accepted, and the general branch, which XGI runs for every other value, tends to this result as p tends to 1: p = 1 - 2**-53 draws the same 8 edges. Found by the 2026-12-01 generators pass.",
+      "xgi": "The shortcut for p == 1 takes the product over the communities' lists rather than their members and raises TypeError(\"cannot use 'list' as a set element (unhashable type: 'list')\")."
+    },
+    {
+      "api": "node_swap(H, nid1, nid2, order)",
+      "class": "upstream-bug",
+      "id": "D79",
+      "ours": "Each edge of the order that holds one of the two nodes gains the other and then loses the first, in place, so it keeps its id, its position and its attributes; order=0 swaps in the singletons only. For [[1], [2], [1, 3], [2, 4], [2, 3, 4]] with w=5 on edge 2, node_swap(H, 1, 2, order=1) keeps the edge order [0, 1, 2, 3, 4] and gives edge 2 = {2, 3} with w=5; node_swap(H, 1, 2, order=0) changes edges 0 and 1 only.",
+      "reason": "The docstring says an integer order selects the edges of that order, and 0 is one; XGI's own degree check reads it so. Swapping two node labels changes no edge's identity, so nothing calls for new positions or lost attributes; node attributes stay with the nodes in both libraries. tests/ported/generators/test_randomizing.py::test_node_swap passes up to its node-attribute check, which D33 excludes. Found by the 2026-12-01 generators pass.",
+      "xgi": "Removes every edge of the order and adds it back under its id, swapped, so those edges move to the end and lose their attributes (with order=None, every edge loses them): the order=1 call gives the edge order [0, 1, 4, 2, 3] and edge 2 without w. order=0 is read as no order (`if order:`), so the order=0 call swaps in every edge: {0: {2}, 1: {1}, 2: {2, 3}, 3: {1, 4}, 4: {1, 3, 4}}, while its check that both nodes are in an edge of the order counts singletons."
+    },
+    {
+      "api": "chung_lu_hypergraph(k1, k2, seed) and degree_corrected_stochastic_block_model_hypergraph(k1, k2, g1, g2, omega, seed)",
+      "class": "upstream-bug",
+      "id": "D80",
+      "ours": "Node u joins edge v with the model's probability: min(k1[u] * k2[v] / S, 1) for Chung-Lu, S the sum of k1, and min(k1[u] * k2[v] * omega[a, b] / (kappa1[a] * kappa2[b]), 1) for the DCSBM. Each node walks the edges in decreasing size and skips geometric(p) - 1 failures before the candidate it keeps with probability q / p. With every degree and size 5 on 20 nodes and 20 edges, the mean degree over 400 seeds is 4.996 for a target of 5 and the largest edge is joined in 399 runs. The DCSBM case of tests/ported/test_generators_differential.py averages 23.71 incidences for the model's 23.64 over 3000 seeds.",
+      "reason": "The docstrings cite the Chung-Lu model and Larremore et al.'s DCSBM, whose incidence probabilities these are. The skip of Miller and Hagberg, which XGI's walk follows, adds floor(log r / log(1 - p)) failures, which is geometric(p) - 1 with XGI's ceil. XGI's fast_random_hypergraph, uniform_erdos_renyi_model and uniform_stochastic_block_model step with geometric(p) between candidates that are all tried, and are right. XGI's code with the skip corrected gives the port's DCSBM for the same seed, id for id. The Rust crate's chung_lu_hypergraph had copied XGI's skip. Found by the 2026-12-01 generators pass.",
+      "xgi": "Steps with j += geometric(p), which skips the failures and the success, so a node never draws its first candidate (the largest edge, or the largest of the edge group) unless p is 1, nor the candidate after one it drew. The same Chung-Lu case has a mean degree of 3.84 and never joins the largest edge; the DCSBM case averages 14.59 incidences."
+    },
+    {
+      "api": "fast_random_hypergraph, uniform_erdos_renyi_model and chung_lu_hypergraph (the Rust skip sampler) for a probability below 2**-53 or more than 2**64 candidate edges",
+      "class": "upstream-bug",
+      "id": "D81",
+      "ours": "The skip is ceil(log r / log1p(-p)) in 128 bits, and the candidates are indexed exactly in 128 bits. uniform_erdos_renyi_model(1500, 8, 10, p_type='degree'), a wiring probability of 3.0e-18 over C(1500, 8) = 6.2e20 sets, gives 1901 edges for 1875 expected in 0.1 s, and the smallest member of an edge averages 165.7, the uniform model's 165.8. A count above 2**128 raises ValueError('invalid parameter: the candidate edges of size 10 on 1000000 nodes number more than 2^128').",
+      "reason": "Each candidate is an edge with probability p, so the expected number of edges is p times the candidate count, which a probability below 2**-53 does not make 0. Before this pass the library's sampler also divided by log(1 - p), but read the infinite quotient as a skip of 1 and drew every candidate (fast_random_hypergraph(30, [0, 1e-17]) gave all 4060; the call above did not finish), and it saturated counts at 2**64, so candidates past it were never drawn. Above 2**128 a refusal replaces a silently truncated sample. Found by the 2026-12-01 generators pass.",
+      "xgi": "Below p = 1.1e-16, log(1 - p) is 0 and XGI's geometric returns inf, so no edge is drawn: the same call gives 0 edges, as does fast_random_hypergraph with that probability. Python's integers index any count."
+    },
+    {
+      "api": "shuffle_hyperedges(S, order, p, seed)",
+      "class": "upstream-bug",
+      "id": "D82",
+      "ours": "A shuffled edge that repeats an edge of the network is drawn again, and members are drawn by position, so each id keeps its object: for [[0, 1], [1, 2], [2, 3], [3, 4], [0, 4], [0, 2]], order=1 and p=1, no seed from 0 to 99 repeats an edge, and [[0, 'a'], [1, 'b'], ['a', 'b']] keeps its 4 nodes. The draws are otherwise XGI's: the same seed gives XGI's hypergraph whenever XGI's draws repeat no edge and the ids are all numbers or all strings.",
+      "reason": "The redraw loop is there to keep the network free of repeated edges, and the module's docstring calls its results simple hypergraphs. The shuffle of Zhang, Lucas and Battiston (2023) moves an edge onto other nodes of the network, not onto new ones. Found by the 2026-12-01 generators pass.",
+      "xgi": "Redraws while `tuple in H._edge.values()`, a tuple tested against sets, which is never true, so it never redraws: the first case repeats an edge for 172 of 200 seeds. rng.choice over the node list builds a numpy array, which turns a mix of int and str ids into numpy strings: the second case gains the nodes '0' and '1'."
+    },
+    {
+      "api": "chung_lu_hypergraph(k1, k2) with every degree 0, no edge, or a negative, NaN or infinite degree or size",
+      "class": "upstream-bug",
+      "id": "D83",
+      "ours": "Every degree 0, or an empty k2, gives the nodes of k1 and no edge: every probability is 0. A negative, NaN or infinite value raises ValueError('invalid parameter: degrees and sizes must be finite and nonnegative, got -1').",
+      "reason": "Degrees and sizes are counts, and with every degree 0 the model joins nothing; simplicial_chung_lu_hypergraph already returned the nodes without edges there. Before this pass the library gave every node every edge for all-zero degrees: 0 / 0 is NaN, and NaN.min(1.0) is 1.0 in Rust. Found by the 2026-12-01 generators pass.",
+      "xgi": "Every degree 0 raises ZeroDivisionError, an empty k2 IndexError and a negative degree IndexError; a NaN or infinite degree gives no edge."
+    },
+    {
+      "api": "uniform_erdos_renyi_model(n, 0, p)",
+      "class": "divergence",
+      "id": "D84",
+      "ours": "ValueError('invalid parameter: the edge size m must be at least 1').",
+      "reason": "An m-uniform hypergraph's edges have m nodes, and the degree reading divides by m; m = 0 is read as a mistaken argument. Before this pass the library computed m - 1 in an unsigned integer, which panicked in debug builds. Found by the 2026-12-01 generators pass.",
+      "xgi": "With p_type='prob', the n nodes and, with probability p, one empty edge: uniform_erdos_renyi_model(10, 0, 0.5, seed=1) gives {0: set()}. With p_type='degree', a RuntimeWarning for the division by 0 and ValueError('Probability not in [0, 1].')."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -563,64 +619,16 @@
         "test": "test_equal"
       },
       {
-        "class": "deferred-symbol",
-        "path": "generators/test_random.py",
-        "reason": "deferred: degree_corrected_stochastic_block_model_hypergraph (XGI 1.0 renamed dcsbm_hypergraph; generators, \u00a7A ledger). No task of the raise to XGI 1.1 builds it.",
-        "test": "test_degree_corrected_stochastic_block_model_hypergraph"
-      },
-      {
-        "class": "deferred-symbol",
+        "class": "divergence",
         "path": "generators/test_randomizing.py",
-        "reason": "deferred: shuffle_hyperedges (generators, \u00a7A ledger).",
-        "test": "test_shuffle_hyperedges"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "generators/test_randomizing.py",
-        "reason": "deferred: node_swap (generators, \u00a7A ledger).",
+        "reason": "divergence D33: the test sets node attributes with H.nodes[n][key] = value, which the library discards, so the check that node_swap keeps them reads a missing key. The swapped edges, the unchanged original, the self-inverse swap and the errors all pass.",
         "test": "test_node_swap"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "generators/test_simplicial_complexes.py",
-        "reason": "deferred: flag_complex (generators, \u00a7A ledger).",
-        "test": "test_flag_complex"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "generators/test_simplicial_complexes.py",
-        "reason": "deferred: flag_complex_d2 (generators, \u00a7A ledger).",
-        "test": "test_flag_complex_d2"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "generators/test_simplicial_complexes.py",
-        "reason": "deferred: random_flag_complex (generators, \u00a7A ledger).",
-        "test": "test_random_flag_complex"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "generators/test_simplicial_complexes.py",
-        "reason": "deferred: random_flag_complex_d2 (generators, \u00a7A ledger).",
-        "test": "test_random_flag_complex_d2"
       },
       {
         "class": "divergence",
         "path": "generators/test_uniform.py",
         "reason": "divergence D30: core deviation, degree-sequence PARITY gap (documented in `uniform.rs::uniform_hypergraph_configuration_model`; XGI 1.0 renamed it uniform_configuration_model): remainder stubs are dropped and within-edge stub picks are deduplicated so the loop terminates deterministically (Power-of-10 rule 2) \u2014 the resulting degree sequence is close to but not always bit-exact with the requested `k`, so `dict(H.degree()) == k` does not hold in general. Documented core-level deviation from an earlier phase; not reopened here (Task 15 triage bucket 2 \u2014 not pre-approved for this pass; reviewed again at Task 19 and left as-is, exact parity with XGI's configuration model is unattainable under the bounded-loop policy, not a fixable binding bug).",
         "test": "test_uniform_configuration_model"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "generators/test_uniform.py",
-        "reason": "deferred: uniform_stochastic_block_model (XGI 1.0 renamed uniform_HSBM; generators, \u00a7A ledger). No task of the raise to XGI 1.1 builds it.",
-        "test": "test_uniform_stochastic_block_model"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "generators/test_uniform.py",
-        "reason": "deferred: uniform_planted_partition_model (XGI 1.0 renamed uniform_HPPM; generators, \u00a7A ledger). No task of the raise to XGI 1.1 builds it.",
-        "test": "test_uniform_planted_partition_model"
       },
       {
         "class": "deferred-symbol",
@@ -738,24 +746,6 @@
       },
       {
         "class": "deferred-symbol",
-        "path": "communities/test_spectral.py",
-        "reason": "deferred: uniform_stochastic_block_model (XGI 1.0 renamed uniform_HSBM; generators, \u00a7A ledger).",
-        "test": "TestSpectralClustering::test_strongly_separable_sbm"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "the random_layout seed-reproducibility assertions (the point of this test) pass; the test then also calls xgi.random_flag_complex_d2 (deferred generator, \u00a7A ledger) to build a SimplicialComplex fixture, which is unreachable \u2014 whole test excluded per protocol.",
-        "test": "test_random_layout"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "deferred: random_flag_complex_d2 (generators, \u00a7A ledger); the equivalent Hypergraph coverage (test_pairwise_spring_layout_hypergraph) stays green.",
-        "test": "test_pairwise_spring_layout_simplicial_complex"
-      },
-      {
-        "class": "deferred-symbol",
         "path": "drawing/test_layout.py",
         "reason": "deferred: barycenter_spring_layout (drawing/layout, no Phase-5 analogue, Task 13 note).",
         "test": "test_barycenter_spring_layout"
@@ -771,12 +761,6 @@
         "path": "drawing/test_layout.py",
         "reason": "deferred: pca_transform (drawing/layout, no Phase-5 analogue, Task 13 note).",
         "test": "test_pca_transform"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "circular_layout itself (center/radius kwargs, empty/single-node cases) is fixed and green (verified directly); this test's final assertion calls xgi.random_flag_complex_d2 (deferred generator, \u00a7A ledger), which is unreachable.",
-        "test": "test_circular_layout"
       },
       {
         "class": "deferred-symbol",
@@ -948,11 +932,7 @@
       "drawing.draw",
       "drawing.draw_utils",
       "drawing.layout",
-      "generators.random",
-      "generators.randomizing",
       "generators.simple",
-      "generators.simplicial_complexes",
-      "generators.uniform",
       "linalg.laplacian_matrix",
       "readwrite.ahorn_data",
       "readwrite.bigg_data",
@@ -985,6 +965,10 @@
       "generators.classic",
       "generators.growth",
       "generators.lattice",
+      "generators.random",
+      "generators.randomizing",
+      "generators.simplicial_complexes",
+      "generators.uniform",
       "linalg",
       "linalg.hodge_matrix",
       "linalg.hypergraph_matrix",
@@ -1060,7 +1044,7 @@
     "convert_labels_to_integers": "bound",
     "cut_to_order": "bound",
     "degree_assortativity": "bound-partial",
-    "degree_corrected_stochastic_block_model_hypergraph": "deferred",
+    "degree_corrected_stochastic_block_model_hypergraph": "bound",
     "degree_counts": "bound",
     "degree_histogram": "bound",
     "degree_matrix": "bound",
@@ -1094,8 +1078,8 @@
     "face_edit_simpliciality": "bound",
     "fast_random_hypergraph": "bound",
     "find_triangles": "bound",
-    "flag_complex": "deferred",
-    "flag_complex_d2": "deferred",
+    "flag_complex": "bound",
+    "flag_complex_d2": "bound",
     "from_bipartite_edgelist": "bound",
     "from_bipartite_graph": "bound",
     "from_bipartite_pandas_dataframe": "bound",
@@ -1133,7 +1117,7 @@
     "network_geometry_flavor": "bound",
     "node_connected_component": "bound",
     "node_edge_centrality": "bound",
-    "node_swap": "deferred",
+    "node_swap": "bound",
     "nodestat_func": "bound",
     "normalized_hypergraph_laplacian": "bound",
     "num_edges_order": "bound",
@@ -1145,8 +1129,8 @@
     "pca_transform": "deferred",
     "powerset": "bound",
     "pseudofractal_simplicial_complex": "bound",
-    "random_flag_complex": "deferred",
-    "random_flag_complex_d2": "deferred",
+    "random_flag_complex": "bound",
+    "random_flag_complex_d2": "bound",
     "random_hypergraph": "bound",
     "random_layout": "bound",
     "random_nested_hypergraph": "bound",
@@ -1160,7 +1144,7 @@
     "request_from_url_cached": "deferred",
     "ring_lattice": "bound",
     "shortest_path_length": "bound",
-    "shuffle_hyperedges": "deferred",
+    "shuffle_hyperedges": "bound",
     "simplicial_chung_lu_hypergraph": "bound",
     "simplicial_edit_distance": "bound",
     "simplicial_fraction": "bound",
@@ -1191,8 +1175,8 @@
     "uniform_configuration_model": "bound",
     "uniform_erdos_renyi_model": "bound",
     "uniform_h_eigenvector_centrality": "bound",
-    "uniform_planted_partition_model": "deferred",
-    "uniform_stochastic_block_model": "deferred",
+    "uniform_planted_partition_model": "bound",
+    "uniform_stochastic_block_model": "bound",
     "unique_edge_sizes": "bound",
     "update_uid_counter": "bound",
     "watts_strogatz_hypergraph": "bound",

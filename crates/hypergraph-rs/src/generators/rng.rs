@@ -47,29 +47,36 @@ pub fn choice_without_replacement(rng: &mut Pcg64Mcg, pool_len: usize, k: usize)
     out
 }
 
-/// The geometric sampler (number of trials to first success), clamped to `>= 1`.
+/// The geometric sampler: the number of Bernoulli(`p`) trials up to and including the first
+/// success, at least 1.
 ///
 /// XGI: `ceil(log(r) / log(1 - p))`, `p == 1 -> 1`, `p == 0 -> inf`
-/// (`xgi/utils/utilities.py:564`). We clamp to `max(1)` so the `index += geometric`
-/// loops in the random/uniform generators strictly advance (Power-of-10 rule 2).
-pub fn geometric(p: f64, rng: &mut Pcg64Mcg) -> u64 {
+/// (`xgi/utils/utilities.py`). The denominator here is `ln_1p(-p)`, which is `ln(1 - p)` without
+/// the rounding of `1 - p`: below `p = 2^-53` that difference is `1.0`, XGI's `log(1 - p)` is 0
+/// and it returns `inf`, so a skip-sampling generator adds no edge whatever the candidate count
+/// (register D81). The count is a `u128`, as the candidate indices are: a skip over `n^m` tuples
+/// can pass `2^64`. `p >= 1` gives 1; `p <= 0` and NaN give the `u128::MAX` "never" sentinel, and
+/// so does a count too large for `u128`. Callers advance with `saturating_add`.
+pub fn geometric(p: f64, rng: &mut Pcg64Mcg) -> u128 {
     if p >= 1.0 {
         return 1;
     }
-    if p <= 0.0 {
-        return u64::MAX; // "infinity" sentinel; callers guard p > 0
+    if p.is_nan() || p <= 0.0 {
+        return u128::MAX; // "never": callers guard p > 0 or saturate
     }
     let mut r = uniform_f64(rng);
     if r <= 0.0 {
         r = f64::MIN_POSITIVE; // avoid log(0)
     }
-    let g = (r.ln() / (1.0 - p).ln()).ceil();
-    let g = if g.is_finite() && g >= 1.0 {
-        g as u64
+    // Both logarithms are negative, so the quotient is positive (r < 1 strictly) or +inf.
+    let g = (r.ln() / (-p).ln_1p()).ceil();
+    if g >= u128::MAX as f64 {
+        u128::MAX
+    } else if g >= 1.0 {
+        g as u128
     } else {
         1
-    };
-    g.max(1)
+    }
 }
 
 /// Exact binomial coefficient `C(n, k)` (0 if `k > n`). Multiplicative form,
@@ -83,11 +90,9 @@ pub fn geometric(p: f64, rng: &mut Pcg64Mcg) -> u64 {
 /// XGI itself uses `scipy.special.comb(..., exact=True)`, i.e. Python
 /// bigints) and only narrow to `u64` once, at the end. If even the `u128`
 /// product overflows (astronomically large `n`/`k`) or the final value
-/// exceeds `u64::MAX`, we saturate to `u64::MAX` rather than panic/wrap: at
-/// that magnitude the geometric-skip callers (`fast_random_hypergraph`,
-/// `uniform_erdos_renyi_model`) would never exhaustively enumerate the
-/// combination space anyway, so a saturated `max_index` is a documented,
-/// harmless approximation, not a correctness hazard.
+/// exceeds `u64::MAX`, we saturate to `u64::MAX` rather than panic/wrap. A
+/// saturated count is not a candidate count: the skip-sampling generators use
+/// [`comb_u128`], which is exact or `None`.
 pub fn comb(n: u64, k: u64) -> u64 {
     if k > n {
         return 0;
@@ -105,19 +110,52 @@ pub fn comb(n: u64, k: u64) -> u64 {
     acc.min(u64::MAX as u128) as u64
 }
 
+/// Exact binomial coefficient `C(n, k)` in `u128`, or `None` when it does not fit (0 if `k > n`).
+///
+/// The skip-sampling generators index every candidate edge, so their candidate count must be
+/// exact: [`comb`] saturates at `u64::MAX`, which would cut the index space short and leave out
+/// every combination past it (register D81). `C(n, k)` divides each running product exactly.
+pub fn comb_u128(n: u64, k: u64) -> Option<u128> {
+    if k > n {
+        return Some(0);
+    }
+    let k = k.min(n - k);
+    let mut acc: u128 = 1;
+    // Bounded loop: exactly k iterations. After step i, acc = C(n, i + 1) = C(n, i) * (n - i) / (i + 1).
+    // With g = gcd(C(n, i), i + 1), (i + 1) / g divides n - i, so the step never forms a value
+    // above C(n, i + 1): None means C(n, k) itself exceeds u128.
+    for i in 0..k {
+        let (top, bottom) = ((n - i) as u128, (i + 1) as u128);
+        let g = gcd(acc, bottom);
+        acc = (acc / g).checked_mul(top / (bottom / g))?;
+    }
+    Some(acc)
+}
+
+fn gcd(mut a: u128, mut b: u128) -> u128 {
+    // Bounded: Euclid's algorithm takes O(log b) steps.
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
 /// Map a linear index to the `m`-combination of `0..n` at that index (sorted,
 /// strictly increasing). Port of `_index_to_edge_comb` (`uniform.py:457`).
-pub fn index_to_edge_comb(index: u64, n: u64, m: u64) -> Vec<usize> {
+///
+/// `index` must be below `C(n, m)`, and `C(n, m)` must fit in `u128` ([`comb_u128`]); every
+/// partial count is then at most `C(n, m)`.
+pub fn index_to_edge_comb(index: u128, n: u64, m: u64) -> Vec<usize> {
     let mut c: Vec<usize> = Vec::with_capacity(m as usize);
-    let mut r = index as i128 + 1; // 1-indexed internally
-    let mut j: i128 = -1;
+    let mut r = index + 1; // 1-indexed internally
+    let mut cs: u64 = 0;
     // Bounded loop: exactly m iterations.
     for s in 1..=m {
-        let mut cs = j + 1;
-        // Bounded: cs climbs within 0..n, at most n steps.
-        loop {
-            let take = comb((n as i128 - 1 - cs) as u64, m - s) as i128;
-            if r - take > 0 {
+        // Bounded: cs climbs within 0..n, at most n steps; an index past C(n, m) runs out of
+        // members and stops.
+        while let Some(rest) = n.checked_sub(1 + cs) {
+            let take = comb_u128(rest, m - s).unwrap_or(u128::MAX);
+            if r > take {
                 r -= take;
                 cs += 1;
             } else {
@@ -125,18 +163,21 @@ pub fn index_to_edge_comb(index: u64, n: u64, m: u64) -> Vec<usize> {
             }
         }
         c.push(cs as usize);
-        j = cs;
+        cs += 1;
     }
     c
 }
 
 /// Map a linear index to an `m`-tuple over `0..n` with repetition (product order,
 /// last coordinate fastest). Port of `_index_to_edge_prod` (`uniform.py:405`).
-pub fn index_to_edge_prod(index: u64, n: u64, m: u64) -> Vec<usize> {
+///
+/// `index` must be below `n^m`, and `n^m` must fit in `u128`.
+pub fn index_to_edge_prod(index: u128, n: u64, m: u64) -> Vec<usize> {
+    let n = n as u128;
     let mut out = Vec::with_capacity(m as usize);
     // Bounded loop: exactly m iterations.
     for r in (0..m).rev() {
-        let place = n.pow(r as u32);
+        let place = n.saturating_pow(r as u32);
         out.push(((index / place) % n) as usize);
     }
     out

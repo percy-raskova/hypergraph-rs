@@ -306,7 +306,8 @@ fn chung_lu_hypergraph(
             ("The sum of the degree sequence does not match the sum of the size sequence",),
         )?;
     }
-    let core = gen::chung_lu_hypergraph(&k1_map, &k2_map, seed);
+    let core = gen::chung_lu_hypergraph(&k1_map, &k2_map, seed)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     // Only the k2 entries that actually gained a member became real edges.
     let mut edge_ids = PyIdMap::new();
     for eid in core.edge_ids() {

@@ -8,8 +8,8 @@ use serde_json::Value;
 use super::classic::GeneratorError;
 use super::lattice::{ring_lattice, ring_lattice_edges};
 use super::rng::{
-    choice_without_replacement, comb, geometric, index_to_edge_comb, random_below, seeded_rng,
-    uniform_f64,
+    choice_without_replacement, comb, comb_u128, geometric, index_to_edge_comb, random_below,
+    seeded_rng, uniform_f64,
 };
 use rand_pcg::Pcg64Mcg;
 
@@ -84,15 +84,17 @@ pub fn fast_random_hypergraph(
                 let _ = h.add_edge(members, None, Value::Null);
             }
         } else if p > 0.0 {
-            let count = comb(n as u64, (d + 1) as u64);
+            // Exact candidate count (register D81); above u128 the call is refused.
+            let count = comb_u128(n as u64, (d + 1) as u64).ok_or_else(|| {
+                GeneratorError::InvalidParameter(format!(
+                    "the candidate edges of size {} on {n} nodes number more than 2^128",
+                    d + 1
+                ))
+            })?;
             // FINDING 1: when the requested edge size (d+1) exceeds n, comb == 0
             // and there is no valid combination index at all — XGI's
             // `comb(n, d+1, exact=True) - 1` is -1 (a signed bigint) so its
-            // `while index <= max_index` loop never runs. Our `max_index` is
-            // unsigned, so skip the order entirely instead of computing a
-            // saturated (wrong) max_index of 0, which would otherwise let
-            // `index_to_edge_comb` run once on an out-of-range index and drive
-            // `comb`'s accumulator into overflow (see rng.rs `comb`).
+            // `while index <= max_index` loop never runs.
             if count > 0 {
                 let max_index = count - 1;
                 // -1 for zero-indexing (geometric >= 1 here)
@@ -102,7 +104,7 @@ pub fn fast_random_hypergraph(
                     let combo = index_to_edge_comb(index, n as u64, (d + 1) as u64);
                     let members: Vec<String> = combo.iter().map(|i| i.to_string()).collect();
                     let _ = h.add_edge(members, None, Value::Null);
-                    index += geometric(p, &mut rng);
+                    index = index.saturating_add(geometric(p, &mut rng));
                 }
             }
         }
@@ -137,14 +139,34 @@ pub fn random_hypergraph(
 /// Chung–Lu hypergraph from node-degree and edge-size sequences.
 /// XGI `chung_lu_hypergraph(k1, k2)`.
 ///
-/// `k1`: node id -> degree; `k2`: edge id -> size. Determinism: nodes/edges are
-/// sorted by value descending with a stable tiebreak on the (insertion-ordered)
-/// key, so the traversal is reproducible.
+/// `k1`: node id -> degree; `k2`: edge id -> size. Node `u` joins edge `v` with probability
+/// `min(k1[u] * k2[v] / S, 1)`, `S` the sum of `k1`, by the skip sampling of Miller and Hagberg:
+/// each node walks the edges in decreasing size, skips a geometric number of failures and keeps
+/// the candidate it lands on with probability `q / p`. XGI skips the landing candidate too
+/// (`j += geometric(p)`), so its first candidate and every candidate right after a drawn one are
+/// never drawn and the degrees fall short of `k1` (register D80). An edge no node joins is not
+/// added. When every degree is 0 the nodes are returned without edges.
+///
+/// Determinism: nodes/edges are sorted by value descending with a stable tiebreak on the
+/// (insertion-ordered) key, so the traversal is reproducible.
+///
+/// # Errors
+///
+/// `GeneratorError::InvalidParameter` when a degree or size is negative, NaN or infinite.
 pub fn chung_lu_hypergraph(
     k1: &IndexMap<String, f64>,
     k2: &IndexMap<String, f64>,
     seed: Option<u64>,
-) -> Hypergraph {
+) -> Result<Hypergraph, GeneratorError> {
+    if let Some(bad) = k1
+        .values()
+        .chain(k2.values())
+        .find(|x| !(x.is_finite() && **x >= 0.0))
+    {
+        return Err(GeneratorError::InvalidParameter(format!(
+            "degrees and sizes must be finite and nonnegative, got {bad}"
+        )));
+    }
     let mut rng = seeded_rng(seed);
 
     // sort by value desc; stable tiebreak preserves IndexMap insertion order
@@ -160,31 +182,31 @@ pub fn chung_lu_hypergraph(
     for &nid in &node_labels {
         h.add_node(nid, Value::Null);
     }
+    // XGI divides by S = 0 (ZeroDivisionError) and indexes an empty k2 (IndexError).
+    if m == 0 || s <= 0.0 {
+        return Ok(h);
+    }
 
     for &u in &node_labels {
         let mut j = 0usize;
-        if m == 0 {
-            continue;
-        }
         let mut v = edge_labels[0];
         let mut p = ((k1[u] * k2[v]) / s).min(1.0);
         // Bounded: j strictly increases toward m.
         while j < m {
             if p != 1.0 {
                 if p <= 0.0 {
-                    // geometric(p<=0) returns the u64::MAX "infinity" sentinel;
-                    // XGI relies on Python float `j += inf` to end the loop for
-                    // this node. Break instead of adding the sentinel, which
-                    // would overflow `j` (a real panic risk when j > 0).
+                    // geometric(0) is "never": no later candidate has a larger probability.
                     break;
                 }
-                j += geometric(p, &mut rng) as usize;
+                // D80: skip the failures before the next success, not the success too.
+                let skip = geometric(p, &mut rng) - 1;
+                j = j.saturating_add(usize::try_from(skip).unwrap_or(usize::MAX));
             }
             if j < m {
                 v = edge_labels[j];
                 let q = ((k1[u] * k2[v]) / s).min(1.0);
                 let r = uniform_f64(&mut rng);
-                if p > 0.0 && r < q / p {
+                if r < q / p {
                     let _ = h.add_node_to_edge(v, u);
                 }
                 p = q;
@@ -192,7 +214,7 @@ pub fn chung_lu_hypergraph(
             }
         }
     }
-    h
+    Ok(h)
 }
 
 /// Total order on f64 for descending sort (NaN sinks last). Not exported.

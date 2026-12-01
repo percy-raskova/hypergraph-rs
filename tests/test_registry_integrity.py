@@ -208,6 +208,7 @@ def test_flip_entries_carry_an_owner_or_a_reason() -> None:
     data = tomllib.loads(
         (pathlib.Path(__file__).parent.parent / "compat" / "exclusions.toml").read_text()
     )
+    # The 2026-12-01 generators pass bound the three generators this set also named.
     flip_without_owner = {
         ("core/test_hypergraph.py", "test_cleanup_empties"),
         ("core/test_views.py", "test_pos_stat"),
@@ -215,9 +216,6 @@ def test_flip_entries_carry_an_owner_or_a_reason() -> None:
         ("drawing/test_layout.py", "test_spring_layouts_rng_semantics"),
         ("algorithms/test_centrality.py", "test_node_edge_centrality_xgi_data"),
         ("algorithms/test_centrality.py", "test_h_eigenvector_centrality_xgi_data"),
-        ("generators/test_random.py", "test_degree_corrected_stochastic_block_model_hypergraph"),
-        ("generators/test_uniform.py", "test_uniform_stochastic_block_model"),
-        ("generators/test_uniform.py", "test_uniform_planted_partition_model"),
     }
     reasons = {
         (e["path"], e["test"]): e["reason"]

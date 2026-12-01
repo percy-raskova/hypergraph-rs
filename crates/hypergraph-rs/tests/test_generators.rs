@@ -1,5 +1,5 @@
 use hypergraph_rs::generators::rng::{
-    choice_without_replacement, comb, geometric, index_to_edge_comb, index_to_edge_prod,
+    choice_without_replacement, comb, comb_u128, geometric, index_to_edge_comb, index_to_edge_prod,
     random_below, seeded_rng, uniform_f64,
 };
 
@@ -92,6 +92,47 @@ fn test_comb_beyond_u64_saturates_without_panicking() {
     // comb(100, 18) == 30_664_510_802_988_208_300 (oracle), which exceeds
     // u64::MAX (18_446_744_073_709_551_615). Must saturate, not panic/wrap.
     assert_eq!(comb(100, 18), u64::MAX);
+}
+
+/// D81: the skip samplers index candidates exactly in u128. Oracles from Python's math.comb.
+#[test]
+fn test_comb_u128_is_exact_or_none() {
+    assert_eq!(comb_u128(100, 18), Some(30_664_510_802_988_208_300));
+    assert_eq!(comb_u128(1500, 8), Some(623_862_919_933_625_282_625));
+    assert_eq!(comb_u128(3, 5), Some(0));
+    assert_eq!(comb_u128(7, 0), Some(1));
+    // C(128, 64) = 2.4e37 fits; its last step's naive product C(128, 63) * 65 = 1.6e39 does not.
+    assert_eq!(
+        comb_u128(128, 64),
+        Some(23_951_146_041_928_082_866_135_587_776_380_551_750)
+    );
+    assert_eq!(comb_u128(200, 100), None); // 9.05e58
+    for n in 0..40u64 {
+        for k in 0..=n {
+            assert_eq!(comb_u128(n, k), Some(u128::from(comb(n, k))), "C({n}, {k})");
+        }
+    }
+}
+
+/// D81: ln(1 - p) rounds to 0 below p = 2^-53; ln_1p(-p) does not. A tiny p is a long skip,
+/// never a success on every trial.
+#[test]
+fn test_geometric_tiny_p_is_a_long_skip() {
+    let mut rng = seeded_rng(Some(3));
+    for _ in 0..1000 {
+        assert!(geometric(1e-17, &mut rng) > 1_000_000_000);
+    }
+    // Mean 1 / p = 1e12 at p = 1e-12: the sample mean of 20_000 draws is within 3%.
+    let mean = (0..20_000)
+        .map(|_| geometric(1e-12, &mut rng) as f64)
+        .sum::<f64>()
+        / 20_000.0;
+    assert!((mean / 1e12 - 1.0).abs() < 0.03, "mean {mean}");
+    // A skip past 2^64, as over the 1500^8 tuples of uniform_erdos_renyi_model with multiedges.
+    assert!((0..100).all(|_| geometric(1e-25, &mut rng) > u128::from(u64::MAX)));
+    assert_eq!(geometric(0.0, &mut rng), u128::MAX);
+    assert_eq!(geometric(f64::NAN, &mut rng), u128::MAX);
+    assert_eq!(geometric(1e-320, &mut rng), u128::MAX); // the count overflows u128
 }
 
 #[test]
@@ -345,10 +386,61 @@ fn test_chung_lu_node_count_and_determinism() {
         k1.insert(i.to_string(), (1 + (i % 5)) as f64);
         k2.insert(i.to_string(), (1 + (i % 5)) as f64);
     }
-    let a = chung_lu_hypergraph(&k1, &k2, Some(4));
-    let b = chung_lu_hypergraph(&k1, &k2, Some(4));
+    let a = chung_lu_hypergraph(&k1, &k2, Some(4)).unwrap();
+    let b = chung_lu_hypergraph(&k1, &k2, Some(4)).unwrap();
     assert_eq!(a.num_nodes(), 20);
     assert!(a == b);
+}
+
+/// D80: each node-edge pair is drawn with probability min(k1[u] k2[v] / S, 1). With every degree
+/// and size 5 on 20 nodes and 20 edges that is 1/4, so the mean degree is 5 and the largest edge
+/// (the first candidate) is joined. XGI's skip gives a mean degree near 3.8 and never joins it.
+#[test]
+fn test_chung_lu_draws_each_pair_with_the_model_probability() {
+    let k: IndexMap<String, f64> = (0..20).map(|i| (i.to_string(), 5.0)).collect();
+    let (runs, mut incidences, mut first_joined) = (400u64, 0usize, 0usize);
+    for seed in 0..runs {
+        let h = chung_lu_hypergraph(&k, &k, Some(seed)).unwrap();
+        incidences += h
+            .edge_ids()
+            .iter()
+            .map(|e| h.edge_size(e).unwrap())
+            .sum::<usize>();
+        first_joined += usize::from(h.edge_ids().iter().any(|e| e == "0"));
+    }
+    // 400 * 400 pairs at p = 1/4: mean 40_000, sd 274; 5 sd is 1_370.
+    assert!(
+        (incidences as f64 - 40_000.0).abs() < 1_370.0,
+        "{incidences} incidences"
+    );
+    // Edge "0" is joined unless all 20 nodes miss it: P = 1 - 0.75^20 = 0.9968.
+    assert!(
+        first_joined > 380,
+        "edge 0 joined in {first_joined} of {runs} runs"
+    );
+}
+
+#[test]
+fn test_chung_lu_zero_degrees_and_invalid_values() {
+    let zeros: IndexMap<String, f64> = (0..3).map(|i| (i.to_string(), 0.0)).collect();
+    let ones: IndexMap<String, f64> = (0..3).map(|i| (i.to_string(), 1.0)).collect();
+    // All degrees 0: no node joins anything (it was every node in every edge).
+    let h = chung_lu_hypergraph(&zeros, &ones, Some(1)).unwrap();
+    assert_eq!((h.num_nodes(), h.num_edges()), (3, 0));
+    let h = chung_lu_hypergraph(&ones, &IndexMap::new(), Some(1)).unwrap();
+    assert_eq!((h.num_nodes(), h.num_edges()), (3, 0));
+    for bad in [-1.0, f64::NAN, f64::INFINITY] {
+        let mut k = ones.clone();
+        k.insert("1".into(), bad);
+        assert!(
+            chung_lu_hypergraph(&k, &ones, None).is_err(),
+            "k1 with {bad}"
+        );
+        assert!(
+            chung_lu_hypergraph(&ones, &k, None).is_err(),
+            "k2 with {bad}"
+        );
+    }
 }
 
 #[test]

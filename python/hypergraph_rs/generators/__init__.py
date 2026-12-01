@@ -12,18 +12,15 @@ for _n in _BOUND:
 
 from .classic import empty_dihypergraph, empty_simplicial_complex  # noqa: E402
 
-# not in Phase 4's built list
-node_swap = make_deferred("node_swap")
-shuffle_hyperedges = make_deferred("shuffle_hyperedges")
-flag_complex = make_deferred("flag_complex")
-flag_complex_d2 = make_deferred("flag_complex_d2")
-random_flag_complex = make_deferred("random_flag_complex")
-random_flag_complex_d2 = make_deferred("random_flag_complex_d2")
-uniform_stochastic_block_model = make_deferred("uniform_stochastic_block_model")
-uniform_planted_partition_model = make_deferred("uniform_planted_partition_model")
-degree_corrected_stochastic_block_model_hypergraph = make_deferred(
-    "degree_corrected_stochastic_block_model_hypergraph"
+from .randomizing import node_swap, shuffle_hyperedges  # noqa: E402
+from .random import degree_corrected_stochastic_block_model_hypergraph  # noqa: E402
+from .simplicial_complexes import (  # noqa: E402
+    flag_complex,
+    flag_complex_d2,
+    random_flag_complex,
+    random_flag_complex_d2,
 )
+from .uniform import uniform_planted_partition_model, uniform_stochastic_block_model  # noqa: E402
 
 __all__ = [
     "empty_hypergraph",
