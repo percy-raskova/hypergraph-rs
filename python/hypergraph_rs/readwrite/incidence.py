@@ -1,4 +1,4 @@
-"""Read from and write to incidece matrices.
+"""Read from and write to incidence matrices.
 
 XGI parity: ``xgi/readwrite/incidence.py``, at the same import path. The package binds these names
 before it imports this module, so each one here is the object the package exports.
