@@ -133,50 +133,84 @@ XGI. When the XGI pin moves, update the tag and commit it names.
 ## Releasing to crates.io
 
 Only the core crate, `hypergraph-rs`, is published. Every other crate has `publish = false`.
-Only the owner publishes; contributors and agents never run `cargo publish` and never hold a
-token.
+Contributors and agents never run `cargo publish` and never hold a token: a release is a
+commit merged to `main`, and `.github/workflows/release.yml` publishes it with a short-lived
+token from crates.io trusted publishing.
 
 The version follows Semantic Versioning on its own, not XGI's numbers; the README's
 "Versions and XGI" section has the policy and the table.
 
-1. Pick the version: a change that breaks code written against the last release raises the
-   major version (the minor while 0.x), and so does a move to a newer XGI that breaks code.
-2. Date the version's section in `CHANGELOG.md` (`## [X.Y.Z] - YYYY-MM-DD`) and open it with
-   `Mirrors XGI A.B.`, the `xgi_version` of `compat/upstream_tests.toml`. Every entry that adds
-   or removes a difference from XGI names its id in `compat/divergences.toml`. Add the row to
-   the README's table, set `version` in the root `Cargo.toml`, and merge that to `main` with
-   every check green.
-3. Check the package: `cargo publish -p hypergraph-rs --dry-run --locked`.
-4. Tag the merge commit with an annotated tag that names the XGI version, check it, and push it:
+### Between releases
 
-   ```sh
-   git tag -a vX.Y.Z -m "hypergraph-rs X.Y.Z (XGI A.B)"
-   python3 tools/check_release.py vX.Y.Z
-   git push origin vX.Y.Z
-   ```
+The version in the root `Cargo.toml` is the next release's, and its section in `CHANGELOG.md`
+is headed `## [X.Y.Z] - unreleased` and opens with `Mirrors XGI A.B.`, the `xgi_version` of
+`compat/upstream_tests.toml`. Two checks keep the version large enough on every pull request:
 
-   `.github/workflows/release.yml` runs the same check, runs the dry run, and publishes with a
-   short-lived token from crates.io trusted publishing. A lightweight tag, a tag message without
-   the XGI version, or an undated changelog section stops it before anything is published.
+- `cargo-semver-checks` (`ci.yml`) compares the public Rust API with the newest version on
+  crates.io;
+- `tools/commits.py check-version` (`commits.yml`) reads the Conventional Commits since the
+  last release tag. It catches what an API comparison cannot: a change of behaviour, or a
+  break in the Python package, marked with `!`.
 
-The first release is the exception. Trusted publishing can only be set up for a crate that
-already exists, so the owner runs step 2 and then `cargo publish -p hypergraph-rs --locked`
-from their own machine, with their own crates.io token. Then, on crates.io, under the crate's
-Settings, add a trusted publisher: repository `percy-raskova/hypergraph-rs`, workflow
-`release.yml`, environment `crates-io`. Tag that first release too, so the tags match
-crates.io; the workflow's publish step fails on a version that is already there, and that
-failure is expected once.
+A pull request that needs a larger version raises it in the same change: `version` in the root
+`Cargo.toml` and in the python crate's requirement on the core crate, `cargo update
+--workspace`, and the section heading. Cargo reads `0.x.y` as `x` being the major version, so
+while the crate is 0.x a break raises the minor version and a feature or a fix the patch.
+
+Every changelog entry is written by hand, for users, in the pull request that makes the
+change, and every entry that adds or removes a difference from XGI names its id in
+`compat/divergences.toml`. The changelog is not generated from commit messages: a commit
+subject cannot carry the XGI divergences a user of a scientific library needs to read.
+
+### Making a release
+
+1. On a branch from `main`, run `python3 -m tools.release prepare` (or `prepare X.Y.Z` for a
+   larger version than the one in `Cargo.toml`). It refuses a version smaller than the commits
+   since the last release need, dates the changelog section, adds the README table row, and
+   sets the version and `Cargo.lock`.
+2. Commit it as `chore(release): hypergraph-rs X.Y.Z (XGI A.B)`, open a pull request, and
+   merge it with every check green. Only the owner merges a release pull request.
+3. On the push to `main`, `release.yml` sees a dated section for a version crates.io does not
+   have. It makes the annotated tag `vX.Y.Z` with the message `hypergraph-rs X.Y.Z (XGI A.B)`,
+   checks it with `tools/check_release.py`, runs the core crate's tests, cargo-semver-checks
+   and the dry run, and publishes. Then it pushes the tag and makes the GitHub release, whose
+   notes are the changelog section and the attribution to XGI.
+
+The publish job runs in the `crates-io` environment. With the owner as its required reviewer
+(repository Settings, Environments), every publish waits for one click. An undated section
+never publishes, so ordinary merges do nothing. If a run fails after the publish, re-run the
+failed job: the tag and release steps skip what already exists.
+
+The crates.io trusted publisher names the repository `percy-raskova/hypergraph-rs`, the
+workflow `release.yml` and the environment `crates-io`. Renaming either stops publishing.
 
 A published version cannot be deleted, only yanked. Do not publish with a known wrong result
 in it.
 
-## Commits
+## Commit messages
 
-The history uses a short summary in the form `type(scope): what changed`, in the present tense
-and with no full stop. The types in use are `feat`, `fix`, `perf`, `refactor`, `docs`, `test`,
-`build`, `chore` and `ci`. The scope is the area, such as `core`, `deps` or `compat`. The body, when
-there is one, says what changed and why, in plain sentences. Make one commit for each unit of
-work, and make sure the checks pass for it.
+Pull request titles and every commit on a pull request into `main` follow
+[Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/), and
+`commits.yml` checks them with `tools/commits.py lint`:
+
+```text
+type(scope)!: what changed
+
+The body, when there is one: what changed and why, in plain sentences.
+
+BREAKING CHANGE: what breaks, for whom.
+```
+
+The types are `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`,
+`revert` and `style`. The scope is optional and lower case: the area, such as `core`, `stats`,
+`io`, `deps`, `compat` or `topology`. The summary is in the present tense, with no full stop,
+and the whole first line is at most 100 characters, with a blank line after it. Mark a change
+that breaks code written against the last release with `!` after the type or scope, or with a
+`BREAKING CHANGE:` footer; that includes a change of a numerical result or a break in the
+Python package. `feat` asks for a new feature version, `fix` and `perf` for a patch, and the
+other types for none. Squash `fixup!` commits before merging. Make one commit for each unit of
+work, and make sure the checks pass for it. `python3 tools/commits.py required` prints the
+smallest next version the commits since the last release allow.
 
 ## Reporting a security problem
 
