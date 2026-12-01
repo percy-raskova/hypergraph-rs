@@ -1328,10 +1328,18 @@ impl PyHypergraph {
             self.net_attr = other.net_attr.clone();
             return Ok(());
         }
-        // numpy/pandas/int → XGIError (matches pytest.raises(XGIError): xgi.Hypergraph(1),
-        // tests/core/test_hypergraph.py:41). numpy-incidence + pandas constructors are documented
-        // exclusions (no phase built from_incidence_matrix / the pandas slice).
-        Err(xgi_error("could not interpret data as a hypergraph"))
+        // Anything else goes to XGI's `to_hypergraph`, ported in Python
+        // (`convert/higher_order_network.py`): a `DiHypergraph` (each edge the union of its tail and
+        // head), a pandas DataFrame, an incidence matrix, or XGI's
+        // `XGIError("Input data has unsupported type.")`. XGI hands it this network to fill; here
+        // `__init__` holds this network mutably, so it fills a fresh one, whose contents move here.
+        let fresh = py
+            .import("hypergraph_rs.convert.higher_order_network")?
+            .getattr("to_hypergraph")?
+            .call1((data,))?;
+        let mut fresh = fresh.cast::<PyHypergraph>()?.try_borrow_mut()?;
+        *self = std::mem::replace(&mut *fresh, Self::empty());
+        Ok(())
     }
 
     /// Attempt to add ONE edge, replicating XGI's per-edge `add_edge`/`add_edges_from` duplicate-id

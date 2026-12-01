@@ -10,8 +10,9 @@ mirrors; the README's "Versions and XGI" section has the table.
 Mirrors XGI 1.1.
 
 Call signatures now match XGI 1.1, checked by a new signature audit, the stats are XGI 1.1's own stats
-package, ported over Rust kernels, `SimplicialComplex` is a subclass of `Hypergraph`, as in XGI, and HIF covers
-all three network classes. Several changes break code written against 0.3.0, in Python (parameter names,
+package, ported over Rust kernels, `SimplicialComplex` is a subclass of `Hypergraph`, as in XGI, HIF covers
+all three network classes, and XGI's `convert` module is ported whole, with the constructors reading everything it
+reads. Several changes break code written against 0.3.0, in Python (parameter names,
 the network stat methods) and in Rust (the edgelist, bipartite and incidence readers, `dual`); they come first.
 
 ### Changed
@@ -72,7 +73,17 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
 - **Missing-id errors are worded as XGI words them**, with the id as `str()` prints it: `H.nodes[x]` raises
   `IDNotFound("The ID x is not in this view")`, `members(x)` `'ID "x" not in this view'`, `H.nodes([x])`
   `"IDs {'x'} not in the hypergraph"`, `remove_node(x)` `"ID x not found"`; a `str` id was quoted with `repr()`.
-- The divergence register has 51 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- **The node and edge views are a `Mapping` and a `Set`**, as XGI's `IDView` is. `==` compares ids and
+  attributes, so `H.nodes == {1: {}, 2: {}}` holds and `H.nodes == {1, 2}` does not; it compared ids. `&`, `|`,
+  `-` and `^` return a view of the network over the ids they give, in the network's order, and raise
+  `IDNotFound` for an id the network does not hold; they returned sets. A view is unhashable.
+- **The constructors refuse what XGI refuses with XGI's message**: `Hypergraph(1)` raises
+  `XGIError("Input data has unsupported type.")` (it said `"could not interpret data as a hypergraph"`), and
+  `SimplicialComplex` of an incidence matrix XGI's `"Not implemented: ..."`.
+- **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
+  an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
+  `TypeError`, as in XGI (it raised `XGIError`).
+- The divergence register has 55 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -81,11 +92,15 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
   `remove_simplex_ids_from` checks every id first, a repeated node gives no singleton face, an empty first
   simplex is skipped) and D61 to D65 (HIF records in the network's order, `geometric` checks p and is exact for
   a small p, an unknown HIF network type raises `XGIError`, `add_edges_from` keeps the counter past every id, an
-  edge id `float()` refuses is accepted). D5 (now all three classes), D23 (NaN and infinity are stored as
-  `None`), D28 and D41 are reworded. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the
+  edge id `float()` refuses is accepted) and D66 to D69 (the `to_*` functions return what they fill, a complex
+  read from a DataFrame keeps the edge ids, `to_dihypergraph` of a list makes a `DiHypergraph`, `max_edge_order`
+  and `cut_to_order` refuse a `DiHypergraph`). D5 (now all three classes and `to_bipartite_pandas_dataframe`),
+  D23 (NaN and infinity are stored as `None`), D28, D41, D47 (now `from_incidence_matrix` and the constructors),
+  D55 (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are reworded. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the
   counter), D26, D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went
   within 0.4.0. The evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
-  `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md` and `2026-12-01-hif-and-utils-parity.md`.
+  `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md` and
+  `2026-12-01-convert-parity.md`.
 - **Dependency floors are honest.** The lowest versions `Cargo.toml` allowed did not resolve, build or pass
   the tests. The floors are now `indexmap` 2.13, `serde` 1.0.228, `serde_json` 1.0.85, `thiserror` 2.0.12 and
   `sprs` 0.11.4. With the newest versions, which Cargo picks by default, nothing changes. CI now builds and
@@ -133,6 +148,21 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
 - `tests/ported/test_hif_and_utils_differential.py` compares HIF (dicts, files, compressed files, collections),
   `update`, `update_uid_counter`, `geometric`, the view `repr`, `dual`, edge ids and the automatic ids after them,
   the edgelist readers and every missing-id error with XGI 1.1.
+- **XGI's `convert` module, which was deferred**, ported from XGI 1.1 over the network classes:
+  `to_hypergraph`, `to_dihypergraph`, `to_simplicial_complex` (D66, D68), `from_incidence_matrix` and
+  `to_incidence_matrix`, `to_line_graph`, `to_encapsulation_dag` and `empirical_subsets_filter`,
+  `from_simplex_dict`, `from_max_simplices` and `k_skeleton`, `from_bipartite_pandas_dataframe` and
+  `to_bipartite_pandas_dataframe` (D67). `from_incidence_matrix` reads the matrix by value in index order, so a
+  row of zeros is an isolated node, a zero entry is no incidence, and it inverts `incidence_matrix` (D47).
+  `empty_dihypergraph` and `empty_simplicial_complex`, which were deferred.
+- **The constructors read what the `to_*` functions read**: `Hypergraph(D)` for a `DiHypergraph` (each edge the
+  union of its tail and head), `Hypergraph(I)` for an incidence matrix (numpy or scipy.sparse), and
+  `Hypergraph(df)` and `SimplicialComplex(df)` for a pandas DataFrame.
+- **The extras `pandas` and `networkx`.** The core install is still numpy and scipy; the functions that need
+  pandas or networkx raise `XGIError` naming it when it is missing.
+- `keys`, `items`, `values`, `get`, `isdisjoint` and the set comparisons on every node and edge view.
+- `tests/ported/test_convert_differential.py` compares every conversion, every constructor input, the empty
+  constructors and the views' `Mapping` and `Set` methods with XGI 1.1.
 - `tests/ported/test_stats_differential.py` compares every built-in stat with XGI 1.1 on random hypergraphs and
   directed hypergraphs: values and their types, reductions, names, multi-stats, `filterby`.
 - A stress layout in `geometry`: `stress_layout` (from a `Hypergraph`, with a length for each
@@ -206,6 +236,13 @@ Silent differences that the HIF and utilities pass and its differential test fou
 - **A NaN id could not be found again** after it was added.
 - **`double_edge_swap`** with a node outside its edge raises XGI's `IDNotFound`, and the removal warnings print
   ids as XGI does.
+
+Silent differences that the convert pass and its differential test found:
+
+- **A view's sets of string ids iterated in another order than XGI's.** XGI's `members` and `memberships` hand
+  out a copy of the stored set, which for more than four members can iterate in another order; the library now
+  copies too. `SimplicialComplex(H)` numbers faces in that order, so for a string-id edge of five or more members
+  its face ids differed from XGI's.
 
 ### Rust version
 

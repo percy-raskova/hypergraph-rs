@@ -925,7 +925,8 @@ impl PyDiHypergraph {
             self.net_attr = other.net_attr.clone();
             return Ok(());
         }
-        Err(xgi_error("could not interpret data as a dihypergraph"))
+        // XGI 1.1 `to_dihypergraph` reads nothing else.
+        Err(xgi_error("Input data has unsupported type."))
     }
 
     /// Adds one directed edge, with the order of checks of the XGI 1.1 method that `caller` stands for.
@@ -1292,37 +1293,6 @@ impl PyDiNodeView {
             },
             _ => false,
         }
-    }
-
-    fn __eq__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let Ok(other_view) = other.extract::<PyRef<PyDiNodeView>>() else {
-            return Ok(false);
-        };
-        let dh1 = self.dh.borrow(py);
-        let dh2 = other_view.dh.borrow(py);
-        let mut a: Vec<String> = self
-            .effective_ids(&dh1)
-            .into_iter()
-            .filter_map(|c| {
-                dh1.node_ids
-                    .get_obj(py, &c)
-                    .and_then(|o| o.repr().ok())
-                    .map(|r| r.to_string())
-            })
-            .collect();
-        let mut b: Vec<String> = other_view
-            .effective_ids(&dh2)
-            .into_iter()
-            .filter_map(|c| {
-                dh2.node_ids
-                    .get_obj(py, &c)
-                    .and_then(|o| o.repr().ok())
-                    .map(|r| r.to_string())
-            })
-            .collect();
-        a.sort();
-        b.sort();
-        Ok(a == b)
     }
 
     /// `DH.nodes(bunch)` — a view scoped to `bunch`, ordered by the GLOBAL node order (see
@@ -1711,37 +1681,6 @@ impl PyDiEdgeView {
             },
             _ => false,
         }
-    }
-
-    fn __eq__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let Ok(other_view) = other.extract::<PyRef<PyDiEdgeView>>() else {
-            return Ok(false);
-        };
-        let dh1 = self.dh.borrow(py);
-        let dh2 = other_view.dh.borrow(py);
-        let mut a: Vec<String> = self
-            .effective_ids(&dh1)
-            .into_iter()
-            .filter_map(|c| {
-                dh1.edge_ids
-                    .get_obj(py, &c)
-                    .and_then(|o| o.repr().ok())
-                    .map(|r| r.to_string())
-            })
-            .collect();
-        let mut b: Vec<String> = other_view
-            .effective_ids(&dh2)
-            .into_iter()
-            .filter_map(|c| {
-                dh2.edge_ids
-                    .get_obj(py, &c)
-                    .and_then(|o| o.repr().ok())
-                    .map(|r| r.to_string())
-            })
-            .collect();
-        a.sort();
-        b.sort();
-        Ok(a == b)
     }
 
     /// `DH.edges(bunch)` — see `PyDiNodeView::__call__`.

@@ -26,30 +26,6 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 
 [[gap]]
 subject = "DiHypergraph.edges"
-name = "get"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "isdisjoint"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "items"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "keys"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.edges"
 name = "lookup"
 class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
@@ -57,12 +33,6 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 [[gap]]
 subject = "DiHypergraph.edges"
 name = "neighbors"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "values"
 class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
@@ -80,30 +50,6 @@ reason = "XGI's IDView is a dict-like view with this method; the library's view 
 
 [[gap]]
 subject = "DiHypergraph.nodes"
-name = "get"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
-name = "isdisjoint"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
-name = "items"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
-name = "keys"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
 name = "lookup"
 class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
@@ -115,52 +61,10 @@ class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
 [[gap]]
-subject = "DiHypergraph.nodes"
-name = "values"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.edges"
-name = "get"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.edges"
-name = "isdisjoint"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.edges"
-name = "items"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.edges"
-name = "keys"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
 subject = "Hypergraph.edges"
 name = "node_edge_centrality"
 class = "deferred-symbol"
 reason = "XGI's view reaches this statistic through its stat registry; the library does not bind it on the view."
-
-[[gap]]
-subject = "Hypergraph.edges"
-name = "values"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.nodes"
-name = "get"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
 [[gap]]
 subject = "Hypergraph.nodes"
@@ -170,33 +74,9 @@ reason = "XGI's view reaches this statistic through its stat registry; the libra
 
 [[gap]]
 subject = "Hypergraph.nodes"
-name = "isdisjoint"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.nodes"
-name = "items"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.nodes"
-name = "keys"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "Hypergraph.nodes"
 name = "node_edge_centrality"
 class = "deferred-symbol"
 reason = "XGI's view reaches this statistic through its stat registry; the library does not bind it on the view."
-
-[[gap]]
-subject = "Hypergraph.nodes"
-name = "values"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
 [[gap]]
 subject = "Hypergraph.nodes"
@@ -206,45 +86,9 @@ reason = "XGI's view reaches this statistic through its stat registry; the libra
 
 [[gap]]
 subject = "SimplicialComplex.edges"
-name = "get"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "SimplicialComplex.edges"
-name = "isdisjoint"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "SimplicialComplex.edges"
-name = "items"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "SimplicialComplex.edges"
-name = "keys"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "SimplicialComplex.edges"
 name = "node_edge_centrality"
 class = "deferred-symbol"
 reason = "Inherited from Hypergraph, as in XGI. XGI's view reaches this statistic through its stat registry; the library does not bind it on the view."
-
-[[gap]]
-subject = "SimplicialComplex.edges"
-name = "values"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "SimplicialComplex.nodes"
-name = "get"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
 [[gap]]
 subject = "SimplicialComplex.nodes"
@@ -254,37 +98,12 @@ reason = "Inherited from Hypergraph, as in XGI. XGI's view reaches this statisti
 
 [[gap]]
 subject = "SimplicialComplex.nodes"
-name = "isdisjoint"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "SimplicialComplex.nodes"
-name = "items"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "SimplicialComplex.nodes"
-name = "keys"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "SimplicialComplex.nodes"
 name = "node_edge_centrality"
 class = "deferred-symbol"
 reason = "Inherited from Hypergraph, as in XGI. XGI's view reaches this statistic through its stat registry; the library does not bind it on the view."
 
 [[gap]]
 subject = "SimplicialComplex.nodes"
-name = "values"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "SimplicialComplex.nodes"
 name = "z_eigenvector_centrality"
 class = "deferred-symbol"
 reason = "Inherited from Hypergraph, as in XGI. XGI's view reaches this statistic through its stat registry; the library does not bind it on the view."
-

@@ -453,10 +453,9 @@ impl PySimplicialComplex {
 
 /// The complex's operations on the hypergraph a `SimplicialComplex` extends.
 impl PyHypergraph {
-    /// Accepts a simplex list, a `{idx: members}` dict, another `SimplicialComplex`, or a
-    /// `Hypergraph` (each of the hypergraph's edges becomes a simplex, closing under faces —
-    /// XGI parity: `convert.to_simplicial_complex`). numpy/pandas inputs are a documented
-    /// exclusion (matches `PyHypergraph::ingest`'s deviation).
+    /// Accepts a simplex list, a `{idx: members}` dict, another `SimplicialComplex`, a
+    /// `Hypergraph` (each of the hypergraph's edges becomes a simplex, closing under faces) or a
+    /// pandas DataFrame — XGI parity: `convert.to_simplicial_complex`.
     fn sc_ingest(&mut self, py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<()> {
         // XGI 1.1 `to_simplicial_complex`: a list is handed whole to `add_simplices_from` (format detection
         // included); a dict is handed over as the pairs `(members, uid)`, the pair form of the list path
@@ -508,11 +507,10 @@ impl PyHypergraph {
                     Some(v @ Value::Object(_)) => json_to_py(py, v)?,
                     _ => PyDict::new(py).into_any(),
                 };
-                // XGI hands over `ee.members(e)`, a set: its order is the one the faces follow.
-                bunch.append(PyTuple::new(
-                    py,
-                    [PySet::new(py, &member_objs)?.into_any(), id_obj, attrs],
-                )?)?;
+                // XGI hands over `ee.members(e)`, a copy of the stored set: its order is the one
+                // the faces follow (`views.rs::xgi_view_copy`).
+                let members = PySet::new(py, &member_objs)?.call_method0("copy")?;
+                bunch.append(PyTuple::new(py, [members, id_obj, attrs])?)?;
             }
             self.sc_add_simplices(py, bunch.as_any(), None, None)?;
             // XGI copies the network attributes of another complex but not of a hypergraph; here
@@ -520,9 +518,18 @@ impl PyHypergraph {
             self.net_attr = hg.net_attr.clone();
             return Ok(());
         }
-        Err(xgi_error(
-            "could not interpret data as a simplicial complex",
-        ))
+        // Anything else goes to XGI's `to_simplicial_complex`, ported in Python
+        // (`convert/higher_order_network.py`): a pandas DataFrame, or XGI's `XGIError` for an
+        // incidence matrix ("Not implemented: ...") and for any other type ("Input data has
+        // unsupported type."). As in `PyHypergraph::ingest`, it fills a fresh complex, whose
+        // contents move here.
+        let fresh = py
+            .import("hypergraph_rs.convert.higher_order_network")?
+            .getattr("to_simplicial_complex")?
+            .call1((data,))?;
+        let mut fresh = fresh.cast::<PyHypergraph>()?.try_borrow_mut()?;
+        *self = std::mem::replace(&mut *fresh, PyHypergraph::empty());
+        Ok(())
     }
 
     /// XGI's `SimplicialComplex.remove_node`: the node and every simplex that holds it.
