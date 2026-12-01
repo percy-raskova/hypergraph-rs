@@ -1,0 +1,48 @@
+name: Commit messages
+
+# Every pull request into main has a Conventional Commits title, and so does
+# each of its commits (merge commits aside): the release tooling reads them to
+# work out the smallest version a release needs. A pull request whose commits
+# need a larger version than the one in Cargo.toml fails here until it raises
+# the version and opens its CHANGELOG.md section. CONTRIBUTING.md, "Commit
+# messages", has the rules.
+#
+# House rules as in ci.yml: timeouts on every job, no continue-on-error, every
+# action pinned to a full commit with its version in a comment.
+
+on:
+  pull_request:
+    branches: [main]
+    # `edited` re-runs the check when only the title changes.
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conventional:
+    name: Conventional Commits and the version they need
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The whole history and the tags: the range of the pull request, and
+          # the commits since the last release.
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: The title and the commits follow Conventional Commits
+        env:
+          # Through the environment, never spliced into the script: a title is
+          # text anyone opening a pull request writes.
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/commits.py lint --title "${TITLE}" --range "${BASE}..HEAD"
+
+      - name: The version in Cargo.toml covers every change since the last release
+        run: python3 tools/commits.py check-version
