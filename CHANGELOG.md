@@ -9,8 +9,8 @@ mirrors; the README's "Versions and XGI" section has the table.
 
 Mirrors XGI 1.1.
 
-Call signatures now match XGI 1.1, checked by a new signature audit, and the stats are XGI 1.1's own stats
-package, ported over Rust kernels. Several changes break code written against 0.3.0, in Python (parameter names,
+Call signatures now match XGI 1.1, checked by a new signature audit, the stats are XGI 1.1's own stats
+package, ported over Rust kernels, and `SimplicialComplex` is a subclass of `Hypergraph`, as in XGI. Several changes break code written against 0.3.0, in Python (parameter names,
 the network stat methods) and in Rust (the edgelist, bipartite and incidence readers); they come first.
 
 ### Changed
@@ -44,12 +44,32 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
 - In Rust, the edgelist, bipartite and incidence readers take `delimiter: Option<&str>` and
   `comments: Option<&str>` (they took `Option<char>` and `&str`), writers take `delimiter: &str`, and paths are
   `impl AsRef<Path>`. `read_incidence_matrix` takes `comments`.
-- The divergence register has 43 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
-  incidence-matrix isolated nodes and cell format) and D50 to D53 (a weighted degree is correctly rounded, Katz
+- **`SimplicialComplex` is a subclass of `Hypergraph`**, as in XGI: `isinstance(S, Hypergraph)` is `True`.
+  `S.nodes` and `S.edges` are the hypergraph views, with every stat, `attrs` and `filterby`; `SCNodeView` and
+  `SCEdgeView` are gone, and `S.edges.members(e)` is a frozenset. Every `Hypergraph` method is inherited
+  (`remove_node`, `cleanup`, `set_node_attributes`, `==` and 40-odd more), and the edge editors (`add_edge`,
+  `add_edges_from`, `add_weighted_edges_from`, `remove_edge`, `remove_edges_from`, `add_node_to_edge`,
+  `remove_node_from_edge`, `double_edge_swap`, `merge_duplicate_edges`) raise `XGIError`.
+- **Simplex and face ids are XGI's.** `add_simplices_from` and the constructor number every simplex given before
+  any face, and add the faces in the order of XGI's own set of them; `add_simplex` and `close` follow XGI's
+  order too. `SimplicialComplex([[1, 2, 3], [3, 4]])` gives `{3, 4}` the id 1 (it was 4). With string nodes the
+  face order follows `PYTHONHASHSEED`, in both libraries.
+- **`SimplicialComplex(H)`** keeps H's edge ids, edge and node attributes, isolated nodes and network attributes.
+  It renumbered the edges and dropped the rest.
+- **`dual()` maps an isolated node to an empty edge**, in Rust and Python, so the dual of the dual is the
+  hypergraph again. It dropped the node.
+- In Rust, `SimplicialComplex::add_simplices_from` numbers the simplices given before their faces, as XGI does.
+  It added each simplex's faces right after it.
+- The divergence register has 49 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+  incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
-  attribute name). D28 is reworded. D26 and D29 are retired, and D49 (stat arguments bound eagerly) came and went
-  within 0.4.0. The evidence is in `docs/superpowers/specs/evidence/2026-11-30-signature-parity.md` and
-  `2026-11-30-stats-parity.md`.
+  attribute name) and D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
+  `SimplicialComplex(H)` keeps H's network attributes, `remove_node_from_edge` and `double_edge_swap` are
+  refused on a complex, `dual`, `subhypergraph` and `largest_connected_hypergraph` of a complex work,
+  `remove_simplex_ids_from` checks every id first, a repeated node gives no singleton face, an empty first
+  simplex is skipped). D28 is reworded. D26, D29 and D38 (subclassing) are retired, and D49 (stat arguments bound
+  eagerly) came and went within 0.4.0. The evidence is in `docs/superpowers/specs/evidence/`
+  `2026-11-30-signature-parity.md`, `2026-11-30-stats-parity.md` and `2026-12-01-simplicial-parity.md`.
 - **Dependency floors are honest.** The lowest versions `Cargo.toml` allowed did not resolve, build or pass
   the tests. The floors are now `indexmap` 2.13, `serde` 1.0.228, `serde_json` 1.0.85, `thiserror` 2.0.12 and
   `sprs` 0.11.4. With the newest versions, which Cargo picks by default, nothing changes. CI now builds and
@@ -79,6 +99,17 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
 - `H.nodes.katz_centrality`; on the directed views, `attrs`, `ids`, `multi`, `filterby` on any stat and
   `filterby_attr`.
 - In Rust, `DiHypergraph::node_attrs_mut` and `edge_attrs_mut`, as `Hypergraph` has.
+- `largest_connected_hypergraph(H, in_place=False)`, which was deferred: a network of H's class with H's network
+  attributes, not frozen. In Rust, `algorithms::connected::largest_connected_hypergraph` and
+  `induced_subhypergraph` (`subhypergraph`, not frozen).
+- In Rust, the operations a simplicial complex is built from, as free functions on a plain `Hypergraph` in
+  `core::simplicialcomplex`: `subfaces`, `faces_up_to`, `has_simplex`, `add_simplex`,
+  `add_simplex_without_faces`, `add_faces`, `close`, `remove_simplex_id` and `remove_simplex_ids_from`. Each
+  keeps a hypergraph closed under faces closed and returns the ids it added or removed; they keep the members in
+  the order given, where the `SimplicialComplex` methods sort them. `SimplicialComplex::as_hypergraph` and
+  `into_hypergraph`.
+- `tests/ported/test_simplicial_differential.py` compares `SimplicialComplex` with XGI 1.1 on random complexes
+  built every way XGI allows, and subclassing, pickling and network attributes on every class.
 - `tests/ported/test_stats_differential.py` compares every built-in stat with XGI 1.1 on random hypergraphs and
   directed hypergraphs: values and their types, reductions, names, multi-stats, `filterby`.
 - A stress layout in `geometry`: `stress_layout` (from a `Hypergraph`, with a length for each
@@ -124,6 +155,19 @@ Silent differences that the stats port and its differential test found:
 - **Setting an attribute on a `DiHypergraph` edge moved the edge** to the end of `DH.edges`.
 - **Removing a node kept the ids of the edges it removed** (`strong=True`, or an edge left empty with
   `remove_empty=True`), so `has_edge` stayed `True` for them.
+
+Silent differences that the `SimplicialComplex` pass and its differential test found:
+
+- **A subclass whose `__init__` calls `super().__init__(data, **attr)`** raised `TypeError`. `copy`, `dual`,
+  `subhypergraph`, `largest_connected_hypergraph` and `convert_labels_to_integers` give the subclass, and
+  pickling keeps it, as in XGI.
+- **`Hypergraph(H)`, `Hypergraph(S)` and `DiHypergraph(D)`** dropped the source's network attributes. A keyword
+  attribute wins over a copied one.
+- **`convert_labels_to_integers(H)`** gave a plain `Hypergraph` without H's network attributes.
+- **`largest_connected_component`**, in Rust and Python, broke a tie between components of the same size toward
+  the last one; XGI's `max` keeps the first.
+- **`add_simplices_from` added an empty simplex**, and warned for a simplex already present given with a taken
+  id. XGI skips both silently.
 
 ### Rust version
 

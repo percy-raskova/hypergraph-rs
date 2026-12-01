@@ -225,66 +225,6 @@ class = "deferred-symbol"
 reason = "pandas-dataframe constructor path (SimplicialComplex(dataframe5)) — pandas integration not ported (spec §4.4), same deferral as Hypergraph's constructor."
 
 [[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_add_simplices_from_format2"
-class = "core-gap"
-reason = "deferred: auto-assigned FACE ids (from add_simplex's closure-under-faces) are minted in a different enumeration order than real XGI's `_faces`/`add_simplex` subface iteration, so `H._edge == simplices1` (which pins exact face ids like `H._edge[3] == frozenset({2,4})`) diverges even though the SET of simplices is identical. Fixing requires matching the core's face-closure generation order to XGI's exactly — not a binding-level fix."
-
-[[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_add_simplices_from_format3"
-class = "core-gap"
-reason = "deferred: same face-id-ordering core gap as test_add_simplices_from_format2."
-
-[[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_add_simplices_from_format4"
-class = "core-gap"
-reason = "deferred: same face-id-ordering core gap as test_add_simplices_from_format2."
-
-[[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_add_edges_from_dict"
-class = "core-gap"
-reason = "deferred: same face-id-ordering core gap as test_add_simplices_from_format2."
-
-[[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_add_simplices_from"
-class = "binding-gap"
-reason = "max_order is built (D44 for max_order below len - 2, which this test does not reach) and the rest of the test passes when run by hand; it stops at its first assertion, S1.nodes == S2.nodes, because SCNodeView has no __eq__, and its next one calls max_edge_order(S), which takes only a Hypergraph."
-
-[[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_freeze"
-class = "core-gap"
-reason = "deferred: exercises SC.remove_node, which has no core primitive (see test_remove_node)."
-
-[[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_cleanup"
-class = "core-gap"
-reason = "deferred: SimplicialComplex has no isolate_node_ids/node-removal primitive in the core (unlike Hypergraph/DiHypergraph); cleanup(isolates=...) cannot be implemented at the binding level without one."
-
-[[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_remove_node"
-class = "core-gap"
-reason = "deferred: hypergraph_rs::SimplicialComplex has no method to physically remove a node from the underlying bipartite graph (no `memberships`/node-delete primitive exists, unlike Hypergraph::remove_node) — real XGI implements it via direct `_node`/`_edge` dict surgery the Rust core has no equivalent internal access path for. Genuine core gap per the Task 15 triage protocol category 2 — not a binding fix; escalate for a future phase."
-
-[[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_issue_445"
-class = "core-gap"
-reason = "deferred: same core-gap as test_remove_node (also calls SC.remove_node)."
-
-[[test_exclusion]]
-path = "stats/test_core_stats_functions.py"
-test = "test_sc_filterby_wrong_stat"
-class = "binding-gap"
-reason = "SimplicialComplex views have no stats yet, so S.nodes.filterby on a stat name does not raise AttributeError; the SimplicialComplex batch builds them (2026-11-30 stats pass)."
-
-[[test_exclusion]]
 path = "core/test_views.py"
 test = "test_stat_caching"
 class = "binding-gap"
@@ -337,12 +277,6 @@ path = "algorithms/test_assortativity.py"
 test = "test_degree_assortativity"
 class = "core-gap"
 reason = "deferred (documented deviation, algorithms.rs module doc): degree_assortativity(exact=False) (random-sampling path) awaits the Phase-4 rand_pcg pin; raises NotImplementedError."
-
-[[test_exclusion]]
-path = "algorithms/test_connected.py"
-test = "test_largest_connected_hypergraph"
-class = "deferred-symbol"
-reason = "deferred: largest_connected_hypergraph (Phase 3 'Deferred', §A ledger)."
 
 [[test_exclusion]]
 path = "algorithms/test_simpliciality.py"
@@ -521,12 +455,6 @@ path = "core/test_hypergraph.py"
 test = "test_cleanup_empties"
 class = "binding-gap"
 reason = "the test mutates H._edge live (a binding returns snapshot copies, as in test_iddict); no task of the raise changes that. Task 14 adds cleanup(empties=) and tests it in test_xgi_1_1_additions.py."
-
-[[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_add_weighted_simplices_from"
-class = "binding-gap"
-reason = "SCEdgeView has no attrs stat; no task of the raise adds it (test_xgi_1_1_additions.py reads the weights through S.edges[e])."
 
 [[test_exclusion]]
 path = "core/test_views.py"

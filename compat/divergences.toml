@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 43 entries. First measured against XGI 0.10.2
+# both libraries. 49 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -12,7 +12,10 @@
 # D34, reworded D43 and added D44. The signature-parity pass
 # (docs/superpowers/specs/evidence/2026-11-30-signature-parity.md) added D45-D49;
 # the stats pass (docs/superpowers/specs/evidence/2026-11-30-stats-parity.md)
-# retired D26, D29 and D49, reworded D28 and added D50-D53.
+# retired D26, D29 and D49, reworded D28 and added D50-D53. The
+# SimplicialComplex pass
+# (docs/superpowers/specs/evidence/2026-12-01-simplicial-parity.md) retired D38
+# and added D54-D60.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -228,13 +231,6 @@ xgi = "numpy ndarray positions; numpy.float64 centralities; csc_array."
 class = "divergence"
 reason = "Same family as D24/D25 — the value is right, the container or scalar type is not. Enumerated sites verified individually; other members of this family may exist and should be swept before T1 closes."
 [[divergence]]
-id = "D38"
-api = "class MyGraph(hypergraph_rs.Hypergraph) — subclassing any core class"
-ours = "TypeError: type 'hypergraph_rs.Hypergraph' is not an acceptable base type; Py_TPFLAGS_BASETYPE is False."
-xgi = "Subclasses normally; Py_TPFLAGS_BASETYPE is True."
-class = "binding-gap"
-reason = "PyO3 classes are not subclassable unless declared #[pyclass(subclass)]. Import-fatal at class-definition time, so a consumer that subclasses cannot even load. Found during the method-layer sweep, absent from the 34-entry register."
-[[divergence]]
 id = "D39"
 api = "draw / draw_nodes / draw_hyperedges"
 ours = "draw_nodes and draw_hyperedges are literal aliases of draw (`_require_mpl(lambda *a, **k: draw(*a, **k))`): all three render the whole scene identically (measured on the same fixture, each on its own Axes: 0 patches, 4 lines) and return a bare `Axes`. `ax, collections = hrs.draw(H)` raises `TypeError: cannot unpack non-iterable Axes object`. All three carry the wrapper's `(*args, **kwargs)` signature — draw_nodes/draw_hyperedges expose none of their own per-element styling kwargs."
@@ -338,3 +334,52 @@ ours = "The weight names an edge attribute like any other, and an edge without i
 xgi = "The stat function tests weight for truth, falls through its if-chain and returns None, so evaluating the stat raises TypeError: 'NoneType' object is not subscriptable."
 class = "upstream-bug"
 reason = "XGI's chain treats weight as an attribute name whenever it is not None, except for the falsy values it drops; the library treats every non-None weight alike. Found by the 2026-11-30 stats pass."
+[[divergence]]
+id = "D54"
+api = "SimplicialComplex.add_simplices_from / add_weighted_simplices_from (and the constructor) when a simplex of the bunch raises part-way"
+ours = "The simplices read before the bad one are added with their faces, then the error is raised: add_weighted_simplices_from([(0, 1, 2, 0.1), (3, 4, 0.2), ()]) leaves {0, 1, 2}, {3, 4}, {0, 1}, {0, 2}, {1, 2}, _edge_uid 5."
+xgi = "The same simplices without their faces, since XGI adds the faces after its loop: {0, 1, 2} and {3, 4} only, _edge_uid 2, a complex that is not closed under faces."
+class = "upstream-bug"
+reason = "A simplicial complex holds the faces of its simplices; XGI's partial result is not one. Both raise the same error and keep the simplices read so far. Found by the 2026-12-01 SimplicialComplex pass."
+[[divergence]]
+id = "D55"
+api = "SimplicialComplex(H) for a Hypergraph H with network attributes"
+ours = "The complex gets H's network attributes, as Hypergraph(H), Hypergraph(S), DiHypergraph(D) and SimplicialComplex(S) get theirs in both libraries: SimplicialComplex(Hypergraph([[1, 2]], name='h'))['name'] is 'h'."
+xgi = "No network attribute: to_simplicial_complex copies _net_attr from another complex but not from a hypergraph, so the same lookup raises XGIError('This attribute has not been set.')."
+class = "divergence"
+reason = "The one conversion of the five that leaves the attributes behind; the library keeps them in all five. A keyword attribute wins over a copied one in both. Found by the 2026-12-01 SimplicialComplex pass."
+[[divergence]]
+id = "D56"
+api = "SimplicialComplex.remove_node_from_edge and SimplicialComplex.double_edge_swap"
+ours = "XGIError before any argument is read: 'remove_node_from_edge is not implemented in SimplicialComplex.' and 'double_edge_swap is not implemented in SimplicialComplex.', as XGI refuses add_node_to_edge."
+xgi = "The methods inherited from Hypergraph fail with AttributeError: 'frozenset' object has no attribute 'remove', after their own checks."
+class = "upstream-bug"
+reason = "Both would break the complex: a simplex less one node is a face it already holds, and swapped simplices lack faces. XGI refuses them by accident, the library on purpose; neither changes the complex. Found by the 2026-12-01 SimplicialComplex pass."
+[[divergence]]
+id = "D57"
+api = "S.dual(), subhypergraph(S, ...) and largest_connected_hypergraph(S, in_place=False) for a SimplicialComplex S"
+ours = "dual and subhypergraph give a plain Hypergraph (subhypergraph frozen, as for any network); largest_connected_hypergraph gives a SimplicialComplex, the largest component, which is closed under faces."
+xgi = "XGIError('add_edges_from is not available for SimplicialComplex. Use add_simplices_from instead.'): all three build S.__class__() and fill it with add_edges_from, which the complex refuses."
+class = "upstream-bug"
+reason = "The dual of a complex is not a complex in general, and a sub-hypergraph chosen by edges need not be one, so the library gives them as hypergraphs. For any other subclass the three keep the class, as in XGI. Found by the 2026-12-01 SimplicialComplex pass."
+[[divergence]]
+id = "D58"
+api = "SimplicialComplex.remove_simplex_ids_from(ebunch) with an id not in the complex"
+ours = "IDNotFound, as XGI's docstring says, and nothing removed, since every id is checked first: on SimplicialComplex([[1, 2, 3], [3, 4]]), remove_simplex_ids_from([1, 99]) leaves simplex 1 in place."
+xgi = "XGIError('Simplex 99 is not in the Simplicialcomplex') from remove_simplex_id, after simplex 1 is removed."
+class = "upstream-bug"
+reason = "XGI's docstring (Raises: xgi.exception.IDNotFound) and its code disagree; the library follows the docstring and does not leave the request half done. remove_simplex_id(99) raises XGI's XGIError in both. Found by the 2026-12-01 SimplicialComplex pass."
+[[divergence]]
+id = "D59"
+api = "SimplicialComplex.add_simplices_from with a node repeated in a simplex, e.g. [[1, 1, 2]]"
+ours = "The simplex {1, 2} alone, _edge_uid 1: a repeated node counts once."
+xgi = "{1, 2} and the singleton {1} as a face, _edge_uid 2: _subfaces runs on the list with the repeat, and the pair (1, 1) becomes frozenset({1})."
+class = "upstream-bug"
+reason = "The faces a complex holds for a simplex are its subsets of two or more nodes; XGI's add_simplex, which casts the members to a frozenset first, agrees with the library on [1, 1, 2]. Found by the 2026-12-01 SimplicialComplex pass."
+[[divergence]]
+id = "D60"
+api = "SimplicialComplex.add_simplices_from and SimplicialComplex(list) with an empty simplex in FIRST position"
+ours = "Skipped, as both libraries skip an empty simplex in any other position: add_simplices_from([[], [1, 2]]) adds {1, 2} with the id 0."
+xgi = "IndexError from format sniffing (list(first_edge)[0] on an empty list)."
+class = "upstream-bug"
+reason = "Position-dependent in XGI: with the empty simplex second both skip it. The SimplicialComplex counterpart of D32. Found by the 2026-12-01 SimplicialComplex pass."

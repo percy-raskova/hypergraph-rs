@@ -35,47 +35,6 @@ fn parse_mode(mode: &str) -> PyResult<FilterMode> {
     }
 }
 
-/// `IDView.filterby`/`filterby_attr`'s `mode` — a string (`"eq"`/`"neq"`/`"lt"`/`"gt"`/`"leq"`/
-/// `"geq"`/`"between"`) or an arbitrary callable `mode(value, val) -> bool` (views.py:289-364).
-pub(crate) fn eval_mode(
-    mode: &Bound<'_, PyAny>,
-    value: &Bound<'_, PyAny>,
-    target: &Bound<'_, PyAny>,
-) -> PyResult<bool> {
-    use pyo3::basic::CompareOp;
-    if let Ok(s) = mode.cast::<PyString>() {
-        let s = s.to_string_lossy();
-        let op = match s.as_ref() {
-            "eq" => CompareOp::Eq,
-            "neq" => CompareOp::Ne,
-            "lt" => CompareOp::Lt,
-            "gt" => CompareOp::Gt,
-            "leq" => CompareOp::Le,
-            "geq" => CompareOp::Ge,
-            "between" => {
-                let lo = target.get_item(0)?;
-                let hi = target.get_item(1)?;
-                let ge_lo = value.rich_compare(&lo, CompareOp::Ge)?.is_truthy()?;
-                let le_hi = value.rich_compare(&hi, CompareOp::Le)?.is_truthy()?;
-                return Ok(ge_lo && le_hi);
-            }
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "Unrecognized mode {other}. mode must be one of 'eq', 'neq', 'lt', 'gt', \
-                     'leq', 'geq', or 'between'."
-                )))
-            }
-        };
-        return value.rich_compare(target, op)?.is_truthy();
-    }
-    if mode.is_callable() {
-        return mode.call1((value, target))?.is_truthy();
-    }
-    Err(PyValueError::new_err(
-        "mode must be a string or a callable mode(value, val) -> bool",
-    ))
-}
-
 // ---------------------------------------------------------------------------------------------
 // Stats on views: the Python port of XGI's stats package (`hypergraph_rs.stats`) does the work
 // ---------------------------------------------------------------------------------------------
@@ -1080,6 +1039,7 @@ impl PyEdgeView {
         e: Option<&Bound<'_, PyAny>>,
         dtype: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Py<PyAny>> {
+        let frozen = crate::hypergraph::is_complex(self.hg.bind(py).as_any());
         let hg = self.hg.borrow(py);
         match e {
             Some(e) => {
@@ -1088,13 +1048,7 @@ impl PyEdgeView {
                 if !self.effective_ids(&hg).contains(&core) {
                     return Err(id_not_found(&repr));
                 }
-                let set = PySet::empty(py)?;
-                for n in hg.inner.members(&core).unwrap_or_default() {
-                    if let Some(o) = hg.node_ids.get_obj(py, &n) {
-                        set.add(o)?;
-                    }
-                }
-                Ok(set.into_any().unbind())
+                Ok(hg.member_set(py, &core, frozen)?.unbind())
             }
             None => {
                 let is_dict = Self::dtype_is_valid(py, dtype)?;
@@ -1104,25 +1058,13 @@ impl PyEdgeView {
                         let Some(obj) = hg.edge_ids.get_obj(py, &eid) else {
                             continue;
                         };
-                        let set = PySet::empty(py)?;
-                        for n in hg.inner.members(&eid).unwrap_or_default() {
-                            if let Some(o) = hg.node_ids.get_obj(py, &n) {
-                                set.add(o)?;
-                            }
-                        }
-                        d.set_item(obj, set)?;
+                        d.set_item(obj, hg.member_set(py, &eid, frozen)?)?;
                     }
                     Ok(d.into_any().unbind())
                 } else {
                     let list = PyList::empty(py);
                     for eid in self.effective_ids(&hg) {
-                        let set = PySet::empty(py)?;
-                        for n in hg.inner.members(&eid).unwrap_or_default() {
-                            if let Some(o) = hg.node_ids.get_obj(py, &n) {
-                                set.add(o)?;
-                            }
-                        }
-                        list.append(set)?;
+                        list.append(hg.member_set(py, &eid, frozen)?)?;
                     }
                     Ok(list.into_any().unbind())
                 }

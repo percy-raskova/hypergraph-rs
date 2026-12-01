@@ -144,7 +144,8 @@ fn convert_labels_to_integers(
     label_attribute: &str,
     in_place: bool,
 ) -> PyResult<Py<PyAny>> {
-    let mut h: PyRefMut<'_, PyHypergraph> = net.extract()?;
+    let net = net.cast::<PyHypergraph>()?;
+    let mut h: PyRefMut<'_, PyHypergraph> = net.borrow_mut();
     // Old-id enumeration order matches `core_utils::convert_labels_to_integers`'s own
     // `h.node_ids()`/`h.edge_ids()` enumeration exactly (new int id `i` <-> old id at index `i`).
     let old_node_ids = h.inner.node_ids();
@@ -175,7 +176,10 @@ fn convert_labels_to_integers(
         h.edge_ids = new_hg.edge_ids;
         Ok(py.None())
     } else {
-        Ok(Py::new(py, new_hg)?.into_any())
+        // XGI relabels `net.copy()`: the result has the network's class.
+        new_hg.net_attr = h.net_attr.clone();
+        drop(h);
+        Ok(crate::hypergraph::new_of_class(net, new_hg)?.unbind())
     }
 }
 

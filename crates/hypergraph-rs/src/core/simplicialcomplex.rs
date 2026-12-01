@@ -5,6 +5,13 @@
 //! lazily-computed [`FaceLattice`] caches the immediate-face relation; it is
 //! invalidated on every mutation. XGI parity: `xgi.SimplicialComplex`
 //! (simplicialcomplex.py).
+//!
+//! The free functions of this module ([`add_simplex`], [`close`],
+//! [`remove_simplex_id`] and the rest) are the operations a complex is built
+//! from, applied to a plain [`Hypergraph`]: each keeps a hypergraph that is
+//! closed under faces closed. `SimplicialComplex` calls them on the hypergraph
+//! it holds. They are public for the Python bindings, whose `SimplicialComplex`
+//! is a subclass of `Hypergraph`, as in XGI, and so holds a plain hypergraph.
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,22 +39,53 @@ fn as_sorted_set(items: &[String]) -> Vec<String> {
     set.into_iter().collect()
 }
 
-/// All subsets of `set` of sizes from `set.len()-1` down to 2 (never
-/// singletons). XGI parity: `_subfaces` (simplicialcomplex.py:334-361).
-fn subfaces(set: &[String]) -> Vec<Vec<String>> {
+/// `items` without repeats, each kept where it first appears.
+fn unique_in_order(items: &[String]) -> Vec<String> {
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    items
+        .iter()
+        .filter(|i| seen.insert(i.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// The faces of the simplex `members` that a complex holds besides the
+/// simplex itself: its subsets of sizes from `len - 1` down to 2 (never
+/// singletons), each size in the lexicographic order of the positions of
+/// `members`. A repeated member counts once. XGI parity: `_subfaces`
+/// (simplicialcomplex.py:334-361), which enumerates them in this order.
+pub fn subfaces(members: &[String]) -> Vec<Vec<String>> {
+    let set = unique_in_order(members);
     let k = set.len();
     let mut out: Vec<Vec<String>> = Vec::new();
     // sizes k-1, k-2, ..., 2
     let mut size = k.saturating_sub(1);
     while size >= 2 {
-        combinations(set, size, &mut out);
+        combinations(&set, size, &mut out);
         size -= 1;
     }
     out
 }
 
-/// Push every `choose`-sized combination of `set` (sorted input -> sorted
-/// combos) into `out`. Bounded by `total = n_choose_k(set.len(), choose)`,
+/// The faces of the simplex `members` of sizes from 2 up to `max_size`
+/// (capped at `len - 1`), each size in the lexicographic order of the
+/// positions of `members`; a repeated member counts once. This is what
+/// `add_simplices_from(..., max_order=k)` adds for a simplex it drops, with
+/// `max_size = k + 1`. XGI enumerates the same sizes in the same order
+/// (`powerset(members, include_singletons=False)`) but up to `len - 1`
+/// whatever `k` is (D44).
+pub fn faces_up_to(members: &[String], max_size: usize) -> Vec<Vec<String>> {
+    let set = unique_in_order(members);
+    let top = max_size.min(set.len().saturating_sub(1));
+    let mut out: Vec<Vec<String>> = Vec::new();
+    for size in 2..=top {
+        combinations(&set, size, &mut out);
+    }
+    out
+}
+
+/// Push every `choose`-sized combination of `set` into `out`, in the
+/// lexicographic order of positions, each keeping the order of `set`. Bounded by `total = n_choose_k(set.len(), choose)`,
 /// computed BEFORE the loop (Power-of-10 rule 2 — 2026-07-19 preflight
 /// correction, defect P2-D2: the prior `loop { ... }` form terminated via an
 /// internal `return` after C(n,k) iterations, which is provably-but-not
@@ -98,6 +136,193 @@ fn n_choose_k(n: usize, k: usize) -> usize {
     result
 }
 
+/// Whether `h` has an edge whose member set is exactly `members`, by
+/// members, not id. XGI parity: `S.has_simplex(simplex)`
+/// (simplicialcomplex.py:790-813).
+pub fn has_simplex<N, E, M>(h: &Hypergraph<N, E, M>, members: &[String]) -> bool {
+    let want: BTreeSet<&str> = members.iter().map(String::as_str).collect();
+    h.edge_ids().iter().any(|e| {
+        let got = h.members(e).unwrap_or_default();
+        got.len() == want.len() && got.iter().all(|m| want.contains(m.as_str()))
+    })
+}
+
+/// Add the simplex `members` to `h` and then every missing subface of two or
+/// more nodes, in the order of [`subfaces`], without attributes and with the
+/// next free ids. Returns the ids added, the simplex's first; empty when the call
+/// is a no-op: a simplex with these members is already in `h`, or `idx` is
+/// taken. The members are stored in the order given, a repeat dropped; the
+/// faces are numbered in that order too, so the same simplex given in another
+/// order can number its faces differently. [`SimplicialComplex::add_simplex`]
+/// sorts the members first, so its numbering does not depend on the order.
+/// XGI parity: `S.add_simplex(members, idx, **attr)`
+/// (simplicialcomplex.py:256-338), except that XGI puts the faces through a
+/// Python `set` first, so its order follows their hashes; the Python bindings
+/// hand the faces over in that order.
+pub fn add_simplex<N, E, M>(
+    h: &mut Hypergraph<N, E, M>,
+    members: Vec<String>,
+    idx: Option<String>,
+    attrs: E,
+) -> Vec<String>
+where
+    N: Default,
+    E: Default,
+    M: Default + Clone,
+{
+    let faces = subfaces(&members);
+    let mut added = add_simplex_without_faces(h, members, idx, attrs);
+    if !added.is_empty() {
+        added.extend(add_faces(h, faces));
+    }
+    added
+}
+
+/// Add only the simplex `members`, none of its subfaces: `h` is not closed
+/// until they are added, by [`add_faces`] with its [`subfaces`] or by
+/// [`close`]. XGI's `add_simplices_from` adds every simplex of its input this
+/// way first and their faces after, which numbers the simplices given before
+/// any face. Returns the id added, or nothing for a no-op, by the rules of
+/// [`add_simplex`]; the members are stored in the order given, a repeat
+/// dropped.
+pub fn add_simplex_without_faces<N, E, M>(
+    h: &mut Hypergraph<N, E, M>,
+    members: Vec<String>,
+    idx: Option<String>,
+    attrs: E,
+) -> Vec<String>
+where
+    N: Default,
+    E: Default,
+    M: Default + Clone,
+{
+    let set = unique_in_order(&members);
+    // D1: XGI's docstring claims empty simplices cannot be added; the
+    // runtime CREATES one. A repeat empty add is a no-op via the
+    // has_simplex check below (an empty set is a member of itself).
+    if has_simplex(h, &set) {
+        return Vec::new();
+    }
+    if let Some(id) = &idx {
+        if h.has_edge(id) {
+            return Vec::new(); // duplicate idx -> no-op (XGI warns+returns)
+        }
+    }
+    // `add_edge` accepts an empty member list as it accepts any other (the
+    // documentation-defect fix on `Hypergraph::add_empty_edge`, D1).
+    h.add_edge(set, idx, attrs).into_iter().collect()
+}
+
+/// Add each of `faces` in turn, unless it is empty or its member set is
+/// already in `h` (a repeat in `faces` included), without attributes and with
+/// the next free ids, which it returns in the order added. A face's members
+/// are stored in the order given, a repeat dropped. The faces of the simplices
+/// that [`add_simplex_without_faces`] added are [`subfaces`] of each, in turn;
+/// XGI's `add_simplices_from` collects the same list and adds it after its
+/// loop, through a Python `set` whose order follows the hashes; the Python
+/// bindings hand the faces over in that order.
+pub fn add_faces<N, E, M>(
+    h: &mut Hypergraph<N, E, M>,
+    faces: impl IntoIterator<Item = Vec<String>>,
+) -> Vec<String>
+where
+    N: Default,
+    E: Default,
+    M: Default + Clone,
+{
+    // The member sets of `h`, kept current as faces are added: one pass over
+    // the edges instead of one per face.
+    let mut present: std::collections::HashSet<BTreeSet<String>> = h
+        .edge_ids()
+        .iter()
+        .filter_map(|e| h.members(e))
+        .map(|m| m.into_iter().collect())
+        .collect();
+    let mut added = Vec::new();
+    for face in faces {
+        let face = unique_in_order(&face);
+        if face.is_empty() {
+            continue;
+        }
+        let key: BTreeSet<String> = face.iter().cloned().collect();
+        if present.contains(&key) {
+            continue;
+        }
+        if let Ok(id) = h.add_edge(face, None, E::default()) {
+            present.insert(key);
+            added.push(id);
+        }
+    }
+    added
+}
+
+/// Add every missing subface of size >= 2 of every edge of `h`: the
+/// [`subfaces`] of each edge, the edges in id order, without attributes and
+/// with the next free ids, which it returns in the order added. XGI parity:
+/// `S.close()` (simplicialcomplex.py:645-669), which goes through the edges in
+/// the same order and adds each one's `_subfaces` in order, the members in
+/// the iteration order of its frozenset.
+pub fn close<N, E, M>(h: &mut Hypergraph<N, E, M>) -> Vec<String>
+where
+    N: Default,
+    E: Default,
+    M: Default + Clone,
+{
+    let faces: Vec<Vec<String>> = h
+        .edge_ids()
+        .iter()
+        .filter_map(|e| h.members(e))
+        .flat_map(|members| subfaces(&members))
+        .collect();
+    add_faces(h, faces)
+}
+
+/// Remove the edge `idx` of `h` and every edge whose member set strictly
+/// contains its own (its supfaces), which keeps a closed hypergraph closed.
+/// Returns the ids removed, the supfaces in id order and `idx` last. XGI
+/// parity: `S.remove_simplex_id(idx)` (simplicialcomplex.py:733-763).
+pub fn remove_simplex_id<N, E, M>(
+    h: &mut Hypergraph<N, E, M>,
+    idx: &str,
+) -> Result<Vec<String>, SimplexError> {
+    let Some(target) = h.members(idx) else {
+        return Err(SimplexError::NotFound {
+            idx: idx.to_string(),
+        });
+    };
+    let target: BTreeSet<String> = target.into_iter().collect();
+    let mut removed: Vec<String> = h
+        .edge_ids()
+        .into_iter()
+        .filter(|e| {
+            let m = h.members(e).unwrap_or_default();
+            m.len() > target.len() && target.iter().all(|t| m.contains(t))
+        })
+        .collect();
+    for s in &removed {
+        let _ = h.remove_edge(s);
+    }
+    let _ = h.remove_edge(idx);
+    removed.push(idx.to_string());
+    Ok(removed)
+}
+
+/// Remove several edges of `h` by id, each with its supfaces; an id that is
+/// not (or no longer) in `h` is skipped. Returns every id removed.
+pub fn remove_simplex_ids_from<N, E, M>(
+    h: &mut Hypergraph<N, E, M>,
+    ids: &[String],
+) -> Vec<String> {
+    let mut removed = Vec::new();
+    for idx in ids {
+        // A supface removal earlier may already have removed this id.
+        if let Ok(mut r) = remove_simplex_id(h, idx) {
+            removed.append(&mut r);
+        }
+    }
+    removed
+}
+
 impl<N, E, M> Default for SimplicialComplex<N, E, M> {
     fn default() -> Self {
         Self::new()
@@ -133,7 +358,8 @@ impl<N, E, M> SimplicialComplex<N, E, M> {
     /// taken or when its member set is already in the complex: the two cases
     /// in which `add_simplex` is a no-op. No complex built by `add_simplex`
     /// can list such an entry, so a state pickled from a real complex never
-    /// loses one here; only a hand-made list can.
+    /// loses one here; only a hand-made list can. Each simplex keeps its
+    /// members in the order given, a repeat dropped.
     pub fn from_closed_simplices(
         nodes: Vec<(String, N)>,
         simplices: Vec<(String, Vec<String>, E)>,
@@ -164,10 +390,10 @@ impl<N, E, M> SimplicialComplex<N, E, M> {
             if added.contains(&set) || complex.inner.has_edge(&id) {
                 continue;
             }
-            added.insert(set.clone());
+            added.insert(set);
             complex
                 .inner
-                .add_edge(set, Some(id), attrs)
+                .add_edge(unique_in_order(&members), Some(id), attrs)
                 .expect("the id was checked free just above");
         }
         Ok(complex)
@@ -256,23 +482,18 @@ impl<N, E, M> SimplicialComplex<N, E, M> {
     }
 
     /// Whether a simplex with exactly these members is present (by member-set,
-    /// not id). XGI parity: `S.has_simplex(simplex)` (simplicialcomplex.py:783-806).
+    /// not id). XGI parity: `S.has_simplex(simplex)` (simplicialcomplex.py:790-813).
     pub fn has_simplex(&self, members: &[String]) -> bool {
-        let want: BTreeSet<String> = members.iter().cloned().collect();
-        self.inner.edge_ids().iter().any(|e| {
-            let got: BTreeSet<String> = self
-                .inner
-                .members(e)
-                .unwrap_or_default()
-                .into_iter()
-                .collect();
-            got == want
-        })
+        has_simplex(&self.inner, members)
     }
 
     /// Add a simplex and all its missing subfaces (size >= 2). XGI parity:
-    /// `S.add_simplex(members, idx, **attr)` (simplicialcomplex.py:252-332).
+    /// `S.add_simplex(members, idx, **attr)` (simplicialcomplex.py:256-338).
     /// Duplicate members or a duplicate `idx` are silent no-ops (deviation #5).
+    /// The members are sorted first, so the simplex and its faces are stored
+    /// sorted and the faces numbered in an order that does not depend on the
+    /// order the members were given in. See the free function
+    /// [`add_simplex`], which keeps the order given and reports the ids added.
     pub fn add_simplex(
         &mut self,
         members: Vec<String>,
@@ -284,27 +505,15 @@ impl<N, E, M> SimplicialComplex<N, E, M> {
         E: Default,
         M: Default + Clone,
     {
-        let set = as_sorted_set(&members);
-        // A no-op add (duplicate members or duplicate idx) adds no faces either.
-        if !self.add_top_simplex(members, idx, attrs) {
-            return Ok(());
+        if !add_simplex(&mut self.inner, as_sorted_set(&members), idx, attrs).is_empty() {
+            self.invalidate();
         }
-        // Missing subfaces (size >= 2), attribute-free.
-        for face in subfaces(&set) {
-            if face.is_empty() || self.has_simplex(&face) {
-                continue;
-            }
-            let _ = self.inner.add_edge(face, None, E::default());
-        }
-        self.invalidate();
         Ok(())
     }
 
-    /// Add only the top simplex, leaving its subfaces out: the complex is not closed until
-    /// [`close`](Self::close) runs. XGI does this by accident: `add_simplices_from` collects the
-    /// subfaces and adds them after its loop, so an error inside the loop leaves the simplices read
-    /// so far without their faces; the Python bindings mirror that state. Same no-op rules as
-    /// [`add_simplex`](Self::add_simplex).
+    /// Add only the top simplex, its members sorted, leaving its subfaces out: the complex is
+    /// not closed until [`close`](Self::close) runs. See the free function
+    /// [`add_simplex_without_faces`].
     pub fn add_simplex_without_faces(
         &mut self,
         members: Vec<String>,
@@ -316,37 +525,12 @@ impl<N, E, M> SimplicialComplex<N, E, M> {
         E: Default,
         M: Default + Clone,
     {
-        self.add_top_simplex(members, idx, attrs);
+        if !add_simplex_without_faces(&mut self.inner, as_sorted_set(&members), idx, attrs)
+            .is_empty()
+        {
+            self.invalidate();
+        }
         Ok(())
-    }
-
-    /// Adds the top simplex; returns whether it was added (false for a no-op).
-    fn add_top_simplex(&mut self, members: Vec<String>, idx: Option<String>, attrs: E) -> bool
-    where
-        N: Default,
-        E: Default,
-        M: Default + Clone,
-    {
-        let set = as_sorted_set(&members);
-        // D1: XGI's docstring claims empty simplices cannot be added; the
-        // runtime CREATES one. A repeat empty add is a no-op via the
-        // has_simplex check below (an empty set is a member of itself).
-        if self.has_simplex(&set) {
-            return false;
-        }
-        if let Some(id) = &idx {
-            if self.inner.has_edge(id) {
-                return false; // duplicate idx -> no-op (XGI warns+returns)
-            }
-        }
-        // Top simplex. `add_edge` has no member-count floor to pass — it
-        // accepts an empty member list exactly as it accepts any other (see
-        // the documentation-defect fix on `Hypergraph::add_empty_edge`,
-        // same D1 register entry this function's own comment above cites);
-        // an empty `set` here (the empty-simplex case) succeeds the same way.
-        let _ = self.inner.add_edge(set, idx, attrs);
-        self.invalidate();
-        true
     }
 
     /// `add_edge` is not available on a simplicial complex.
@@ -412,90 +596,70 @@ impl<N, E, M> SimplicialComplex<N, E, M> {
         self.face_lattice = OnceCell::new();
     }
 
-    /// Add many simplices (each via `add_simplex`, so each closes under faces).
-    /// XGI parity: `S.add_simplices_from(ebunch)` — 3-tuple form
-    /// (simplicialcomplex.py:373-636).
+    /// Add many simplices, each with its members sorted, and then their
+    /// missing subfaces: the simplices given are numbered before any face, as
+    /// in XGI. XGI parity: `S.add_simplices_from(ebunch)` — 3-tuple form
+    /// (simplicialcomplex.py:373-636); XGI orders the faces by their hashes,
+    /// this by [`subfaces`] of each simplex in turn.
     pub fn add_simplices_from(&mut self, simplices: Vec<(Vec<String>, Option<String>, E)>)
     where
         N: Default,
         E: Default,
         M: Default + Clone,
     {
+        let mut faces = Vec::new();
+        let mut changed = false;
         for (members, idx, attrs) in simplices {
-            let _ = self.add_simplex(members, idx, attrs);
+            let set = as_sorted_set(&members);
+            if !add_simplex_without_faces(&mut self.inner, set.clone(), idx, attrs).is_empty() {
+                changed = true;
+                faces.extend(subfaces(&set));
+            }
+        }
+        changed |= !add_faces(&mut self.inner, faces).is_empty();
+        if changed {
+            self.invalidate();
         }
     }
 
     /// Add all missing subfaces of every existing simplex.
-    /// XGI parity: `S.close()` (simplicialcomplex.py:638-662).
+    /// XGI parity: `S.close()` (simplicialcomplex.py:645-669).
     pub fn close(&mut self)
     where
         N: Default,
         E: Default,
         M: Default + Clone,
     {
-        let existing: Vec<Vec<String>> = self
-            .inner
-            .edge_ids()
-            .iter()
-            .filter_map(|e| self.inner.members(e))
-            .collect();
-        for members in existing {
-            for face in subfaces(&as_sorted_set(&members)) {
-                if !face.is_empty() && !self.has_simplex(&face) {
-                    let _ = self.inner.add_edge(face, None, E::default());
-                }
-            }
+        if !close(&mut self.inner).is_empty() {
+            self.invalidate();
         }
-        self.invalidate();
     }
 
     /// Remove a simplex AND every simplex that strictly contains it (its
     /// supfaces), preserving closure. XGI parity: `S.remove_simplex_id(idx)`
-    /// (simplicialcomplex.py:726-756).
+    /// (simplicialcomplex.py:733-763).
     pub fn remove_simplex_id(&mut self, idx: &str) -> Result<(), SimplexError> {
-        if !self.inner.has_edge(idx) {
-            return Err(SimplexError::NotFound {
-                idx: idx.to_string(),
-            });
-        }
-        let target: BTreeSet<String> = self
-            .inner
-            .members(idx)
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        // Supfaces: simplices whose member-set is a strict superset of target.
-        let supfaces: Vec<String> = self
-            .inner
-            .edge_ids()
-            .into_iter()
-            .filter(|e| {
-                let m: BTreeSet<String> = self
-                    .inner
-                    .members(e)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .collect();
-                m.len() > target.len() && target.is_subset(&m)
-            })
-            .collect();
-        for s in supfaces {
-            let _ = self.inner.remove_edge(&s);
-        }
-        let _ = self.inner.remove_edge(idx);
+        remove_simplex_id(&mut self.inner, idx)?;
         self.invalidate();
         Ok(())
     }
 
     /// Remove several simplices by id (each with its supfaces).
     pub fn remove_simplex_ids_from(&mut self, ids: &[String]) {
-        for idx in ids {
-            // A supface removal earlier may already have removed this id; skip.
-            if self.inner.has_edge(idx) {
-                let _ = self.remove_simplex_id(idx);
-            }
+        if !remove_simplex_ids_from(&mut self.inner, ids).is_empty() {
+            self.invalidate();
         }
+    }
+
+    /// The hypergraph the complex holds, closed under faces.
+    pub fn as_hypergraph(&self) -> &Hypergraph<N, E, M> {
+        &self.inner
+    }
+
+    /// The hypergraph the complex holds, closed under faces, giving up the
+    /// guarantee: nothing keeps it closed after this.
+    pub fn into_hypergraph(self) -> Hypergraph<N, E, M> {
+        self.inner
     }
 
     /// An independent deep copy (face lattice recomputed lazily).

@@ -5,7 +5,7 @@
 //! ids via the `PyHypergraph::node_ids` bimap. Deferred (Phase 3 "Deferred", `make_deferred`
 //! Python-side stubs — see `python/hypergraph_rs/algorithms/__init__.py`):
 //! `h_eigenvector_centrality`, `z_eigenvector_centrality`, `uniform_h_eigenvector_centrality`,
-//! `node_edge_centrality`, `line_vector_centrality`, `largest_connected_hypergraph`.
+//! `node_edge_centrality`, `line_vector_centrality`.
 //!
 //! **Deviations (documented):**
 //! - `degree_assortativity(H, kind="uniform", exact=False, ...)`: the core only implements the
@@ -237,6 +237,70 @@ fn largest_connected_component<'py>(
     node_set(py, &c, &H.node_ids)
 }
 
+/// `xgi.largest_connected_hypergraph(H, in_place=False)`. In place, the nodes outside the largest
+/// component go through `H.remove_nodes_from`, as in XGI, so a `SimplicialComplex` removes every
+/// simplex holding one. Otherwise the result is a new, mutable network of `H`'s class, the
+/// sub-hypergraph induced on the component with its ids and attributes (XGI copies
+/// `subhypergraph(H, nodes=...)`). A network without nodes raises the `ValueError` of XGI's
+/// `max()` over no component.
+#[pyfunction]
+#[allow(non_snake_case)]
+#[pyo3(signature = (H, in_place=false))]
+fn largest_connected_hypergraph<'py>(
+    H: &Bound<'py, PyHypergraph>,
+    in_place: bool,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let py = H.py();
+    if H.borrow().inner.num_nodes() == 0 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "max() iterable argument is empty",
+        ));
+    }
+    if in_place {
+        let outside = {
+            let h = H.borrow();
+            let keep: std::collections::HashSet<String> =
+                hypergraph_rs::algorithms::connected::largest_connected_component(&h.inner)
+                    .into_iter()
+                    .collect();
+            let outside = PyList::empty(py);
+            for n in h.inner.node_ids() {
+                if !keep.contains(&n) {
+                    if let Some(o) = h.node_ids.get_obj(py, &n) {
+                        outside.append(o)?;
+                    }
+                }
+            }
+            outside
+        };
+        H.call_method1("remove_nodes_from", (outside,))?;
+        return Ok(None);
+    }
+    let data = {
+        let h = H.borrow();
+        let inner = hypergraph_rs::algorithms::connected::largest_connected_hypergraph(&h.inner);
+        let mut node_ids = crate::pyid::PyIdMap::new();
+        for n in inner.node_ids() {
+            if let Some(o) = h.node_ids.get_obj(py, &n) {
+                node_ids.bind(&o, n)?;
+            }
+        }
+        let mut edge_ids = crate::pyid::PyIdMap::new();
+        for e in inner.edge_ids() {
+            if let Some(o) = h.edge_ids.get_obj(py, &e) {
+                edge_ids.bind(&o, e)?;
+            }
+        }
+        PyHypergraph {
+            inner,
+            node_ids,
+            edge_ids,
+            net_attr: h.net_attr.clone(),
+        }
+    };
+    Ok(Some(crate::hypergraph::new_of_class(H, data)?))
+}
+
 /// `xgi.number_connected_components(H)`.
 #[pyfunction]
 #[allow(non_snake_case)]
@@ -369,26 +433,12 @@ fn equal(
     true
 }
 
-/// `xgi.num_edges_order(H, d=None)`: `H` a `Hypergraph` or a `SimplicialComplex`.
+/// `xgi.num_edges_order(H, d=None)`: `H` a `Hypergraph`, a `SimplicialComplex` among them.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, d=None))]
-fn num_edges_order(H: &Bound<'_, PyAny>, d: Option<usize>) -> PyResult<usize> {
-    if let Ok(sc) = H.cast::<crate::simplicial::PySimplicialComplex>() {
-        let sc = sc.borrow();
-        let ids = sc.inner.edge_ids();
-        return Ok(match d {
-            None => ids.len(),
-            Some(order) => ids
-                .iter()
-                .filter(|e| sc.inner.members(e).map(|m| m.len()) == Some(order + 1))
-                .count(),
-        });
-    }
-    let H: PyRef<'_, PyHypergraph> = H.extract()?;
-    Ok(hypergraph_rs::algorithms::properties::num_edges_order(
-        &H.inner, d,
-    ))
+fn num_edges_order(H: PyRef<'_, PyHypergraph>, d: Option<usize>) -> usize {
+    hypergraph_rs::algorithms::properties::num_edges_order(&H.inner, d)
 }
 
 /// `xgi.max_edge_order(H)`.
@@ -663,6 +713,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(is_connected, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(connected_components, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(largest_connected_component, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(largest_connected_hypergraph, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(number_connected_components, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(node_connected_component, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(equal, m)?)?;

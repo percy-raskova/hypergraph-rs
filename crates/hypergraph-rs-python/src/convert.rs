@@ -195,7 +195,7 @@ fn from_bipartite_edgelist(py: Python<'_>, edges: Bound<'_, PyAny>) -> PyResult<
         .into_any());
     }
     if width == 3 {
-        let mut dh = crate::dihypergraph::PyDiHypergraph::new(py, None, None)?;
+        let mut dh = crate::dihypergraph::PyDiHypergraph::empty();
         for row in &rows {
             let node = row.get_item(0)?;
             let edge = row.get_item(1)?;
@@ -418,7 +418,7 @@ fn from_bipartite_graph(py: Python<'_>, G: Bound<'_, PyAny>, dual: bool) -> PyRe
                 _ => return Err(xgi_error("Invalid type specifier")),
             }
         }
-        let mut dh = crate::dihypergraph::PyDiHypergraph::new(py, None, None)?;
+        let mut dh = crate::dihypergraph::PyDiHypergraph::empty();
         for n in &node_objs {
             dh.add_node(n, None)?;
         }

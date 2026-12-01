@@ -253,6 +253,40 @@ fn test_largest_and_node_component() {
     assert!(node_connected_component(&h, "zzz").is_none());
 }
 
+/// Of components as large, the first listed wins, as Python's `max(..., key=len)` in XGI.
+/// `Iterator::max_by_key` keeps the last, which gave `{5, 6}` for three pairs.
+#[test]
+fn test_largest_component_tie_goes_to_the_first() {
+    let mut h: Hypergraph = Hypergraph::new();
+    for pair in [["1", "2"], ["3", "4"], ["5", "6"]] {
+        h.add_edge(
+            pair.map(String::from).to_vec(),
+            None,
+            serde_json::Value::Null,
+        )
+        .unwrap();
+    }
+    assert_eq!(largest_connected_component(&h), vec!["1", "2"]);
+    assert!(largest_connected_component(&Hypergraph::<serde_json::Value>::new()).is_empty());
+}
+
+/// The induced sub-hypergraph on the largest component is a new, mutable hypergraph that keeps
+/// ids and attributes; `subhypergraph` is the same, frozen.
+#[test]
+fn test_largest_connected_hypergraph() {
+    use hypergraph_rs::algorithms::connected::largest_connected_hypergraph;
+    let mut h = two_components();
+    h.freeze();
+    let mut g = largest_connected_hypergraph(&h);
+    assert!(!g.is_frozen());
+    assert_eq!(g.node_ids(), vec!["c", "d", "e"]);
+    assert_eq!(g.edge_ids(), vec!["e1"]);
+    g.add_node("f", serde_json::Value::Null);
+    let s = hypergraph_rs::subhypergraph(&h, Some(&["a".to_string(), "b".to_string()]), None, true);
+    assert!(s.is_frozen());
+    assert_eq!(s.edge_ids(), vec!["e0"]);
+}
+
 #[test]
 fn test_rustworkx_delegated_count_matches_handrolled() {
     let h = two_components();

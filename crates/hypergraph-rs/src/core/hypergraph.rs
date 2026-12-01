@@ -1162,10 +1162,11 @@ impl<M> Hypergraph<serde_json::Value, serde_json::Value, M> {
 }
 
 impl Hypergraph<Value, Value, Value> {
-    /// The dual: nodes become edges and edges become nodes.
-    /// XGI parity: `H.dual()` (hypergraph.py:1446-1466). Isolate nodes are
-    /// dropped (they would map to empty dual-edges, which our strict add_edge
-    /// cannot represent — deviation #8).
+    /// The dual: nodes become edges and edges become nodes. An isolated node
+    /// becomes an empty edge, so the dual of the dual is the hypergraph again.
+    /// XGI parity: `H.dual()` (hypergraph.py:1446-1466). Before 0.4.0 an
+    /// isolated node was dropped (deviation #8, from when an edge could not be
+    /// empty).
     pub fn dual(&self) -> Self {
         let mut d = Self::new();
 
@@ -1176,12 +1177,10 @@ impl Hypergraph<Value, Value, Value> {
             d.add_node(&eid, attrs);
         }
 
-        // Original nodes -> dual edges (id = node id, members = memberships).
+        // Original nodes -> dual edges (id = node id, members = memberships),
+        // an isolated node -> an empty dual edge.
         for nid in self.node_ids() {
             let memberships = self.memberships(&nid).unwrap_or_default();
-            if memberships.is_empty() {
-                continue; // isolate node -> empty dual-edge -> skipped
-            }
             let attrs = self.node_attrs(&nid).cloned().unwrap_or(Value::Null);
             let _ = d.add_edge(memberships, Some(nid.clone()), attrs);
         }
