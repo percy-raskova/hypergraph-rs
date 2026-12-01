@@ -9,6 +9,10 @@ private helpers of ``hypergraph_rs.algorithms.simpliciality``, as in XGI.
 """
 
 # This Trie implementation comes from user Ajay Rawat, https://stackoverflow.com/questions/11015320/how-to-create-a-trie-in-python
+#
+# Attribution, kept from XGI: code posted on Stack Overflow is licensed by its author under CC BY-SA (the
+# version depends on the date of the post), which asks that the author and the source be credited. The line
+# above does that; keep it with the code, and in any copy of this file.
 
 __all__ = ["Trie"]
 
