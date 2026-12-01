@@ -1,7 +1,5 @@
-# Deferred symbols (20/165 not built by any phase)
+# Deferred symbols (14/165 not built by any phase)
 
-- `barycenter_kamada_kawai_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `barycenter_spring_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `download_xgi_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_bipartite` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_directed_dyads` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -10,16 +8,12 @@
 - `draw_node_labels` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_simplices` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_undirected_dyads` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `edge_positions_from_barycenters` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_ahorn_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_bigg_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_hypergraphx_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_xgi_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `pca_transform` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `request_from_url` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `request_from_url_cached` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `spiral_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `weighted_barycenter_spring_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 
 # Bound-partial symbols (4/165)
 
@@ -30,7 +24,7 @@ These are bound, but some argument shapes or environments raise. See `compat/par
 - `draw_hyperedges`
 - `draw_nodes`
 
-# Bound symbols (141/165)
+# Bound symbols (147/165)
 
 Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed through the `_deferred` stub factory. Absence from the partial list above is not evidence a symbol never raises — it may simply be unmeasured.
 
@@ -40,6 +34,8 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `adjacency_matrix`
 - `adjacency_tensor`
 - `apollonian_complex`
+- `barycenter_kamada_kawai_layout`
+- `barycenter_spring_layout`
 - `binomial_sequence`
 - `bipartite_spring_layout`
 - `boundary_matrix`
@@ -65,6 +61,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `dual_dict`
 - `dynamical_assortativity`
 - `edge_neighborhood`
+- `edge_positions_from_barycenters`
 - `edgestat_func`
 - `edit_simpliciality`
 - `empirical_subsets_filter`
@@ -119,6 +116,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `pairwise_spring_layout`
 - `parse_bipartite_edgelist`
 - `parse_edgelist`
+- `pca_transform`
 - `powerset`
 - `pseudofractal_simplicial_complex`
 - `random_flag_complex`
@@ -140,6 +138,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `simplicial_fraction`
 - `single_source_shortest_path_length`
 - `spectral_clustering`
+- `spiral_layout`
 - `star_clique`
 - `subfaces`
 - `subhypergraph`
@@ -169,6 +168,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `unique_edge_sizes`
 - `update_uid_counter`
 - `watts_strogatz_hypergraph`
+- `weighted_barycenter_spring_layout`
 - `write_bipartite_edgelist`
 - `write_edgelist`
 - `write_hif`

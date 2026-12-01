@@ -209,11 +209,10 @@ def test_flip_entries_carry_an_owner_or_a_reason() -> None:
         (pathlib.Path(__file__).parent.parent / "compat" / "exclusions.toml").read_text()
     )
     # The 2026-12-01 generators pass bound the three generators this set also named; the
-    # attribute-store pass made test_pos_stat pass (tuples stay tuples).
+    # attribute-store pass made test_pos_stat pass (tuples stay tuples); the layout pass made the two
+    # test_spring_layouts_* tests pass (XGI's layouts, which take a Generator as XGI does).
     flip_without_owner = {
         ("core/test_hypergraph.py", "test_cleanup_empties"),
-        ("drawing/test_layout.py", "test_spring_layouts_accept_rng"),
-        ("drawing/test_layout.py", "test_spring_layouts_rng_semantics"),
         ("algorithms/test_centrality.py", "test_node_edge_centrality_xgi_data"),
         ("algorithms/test_centrality.py", "test_h_eigenvector_centrality_xgi_data"),
     }

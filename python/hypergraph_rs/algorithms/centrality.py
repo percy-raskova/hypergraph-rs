@@ -307,3 +307,32 @@ def uniform_h_eigenvector_centrality(H, max_iter=100, tol=1e-6, seed=None):
         return c  # empty or disconnected: XGI's plain NaN floats
     _warn_unless(converged)
     return {n: np.float64(v) for n, v in c.items()}
+
+
+def apply(H, x, g=lambda v, e: np.sum(v[list(e)])):
+    """Apply a vector to the hypergraph given a function.
+
+    XGI parity: ``xgi/algorithms/centrality.py::apply``, a public helper outside ``__all__``,
+    ported as is. Node ids index ``x`` and the result, so they must be ``0, ..., n - 1``.
+
+    Parameters
+    ----------
+    H : Hypergraph
+        Hypergraph of interest.
+    x : 1D numpy array
+        1D vector
+    g : lambda function, optional
+        function to apply. By default, sum.
+
+    Returns
+    -------
+    1D numpy array
+        vector post application
+    """
+    new_x = np.zeros(H.num_nodes)
+    for edge in H.edges.members(dtype=list):
+        edge = list(edge)
+        # ordered permutations
+        for shift in range(len(edge)):
+            new_x[edge[shift]] += g(x, edge[shift + 1 :] + edge[:shift])
+    return new_x

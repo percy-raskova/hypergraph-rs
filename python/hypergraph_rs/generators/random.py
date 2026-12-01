@@ -16,9 +16,23 @@ from collections import defaultdict
 import numpy as np
 
 from ..utils import geometric
+from . import (  # bound from the Rust core by the package
+    chung_lu_hypergraph,
+    fast_random_hypergraph,
+    random_hypergraph,
+    random_nested_hypergraph,
+    simplicial_chung_lu_hypergraph,
+    watts_strogatz_hypergraph,
+)
 
 __all__ = [
+    "fast_random_hypergraph",
+    "random_hypergraph",
+    "chung_lu_hypergraph",
+    "simplicial_chung_lu_hypergraph",
     "degree_corrected_stochastic_block_model_hypergraph",
+    "watts_strogatz_hypergraph",
+    "random_nested_hypergraph",
 ]
 
 

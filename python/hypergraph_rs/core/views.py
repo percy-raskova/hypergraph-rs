@@ -17,11 +17,24 @@ The same methods, the standard library's own, are set on the Rust classes here, 
 behave as XGI's in every case the standard library defines.
 """
 
+from abc import ABC
 from collections.abc import Mapping, Set
 
 from .. import _hypergraph_rs_core as _core
 
 __all__ = ["NodeView", "EdgeView", "DiNodeView", "DiEdgeView"]
+
+
+class IDView(Mapping, Set, ABC):
+    """The base of the views (XGI's ``IDView``, a ``Mapping`` and a ``Set``).
+
+    The views are Rust classes, so they cannot inherit from a Python class; each is registered
+    here, so ``isinstance(H.nodes, IDView)`` and ``issubclass(EdgeView, IDView)`` hold as in XGI.
+    XGI's ``IDView`` is never used on its own (its methods read state that only its subclasses
+    set), and this one is abstract: the views are its only instances.
+    """
+
+    __slots__ = ()
 
 NodeView = _core.NodeView
 EdgeView = _core.EdgeView
@@ -70,5 +83,6 @@ for _cls in (NodeView, EdgeView, DiNodeView, DiEdgeView):
         setattr(_cls, _name, _method)
     Mapping.register(_cls)
     Set.register(_cls)
+    IDView.register(_cls)
 
 del _cls, _name, _method

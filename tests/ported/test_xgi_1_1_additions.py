@@ -290,6 +290,9 @@ SEEDED = [
     lambda s: xgi.spectral_clustering(xgi.random_hypergraph(40, [0.2, 0.1], seed=3), 3, seed=s),
     lambda s: xgi.random_layout(_BIG, seed=s),
     lambda s: xgi.pairwise_spring_layout(_BIG, seed=s),
+    lambda s: xgi.bipartite_spring_layout(_BIG, seed=s),
+    lambda s: xgi.barycenter_spring_layout(_BIG, seed=s),
+    lambda s: xgi.weighted_barycenter_spring_layout(_BIG, seed=s),
     _shuffled,
 ]
 
@@ -315,12 +318,13 @@ def test_generator_seed_is_consumed(run):
     assert rng.bit_generator.state != before
 
 
-def test_bipartite_spring_layout_consumes_a_generator_and_ignores_the_seed():
+def test_bipartite_spring_layout_consumes_a_generator():
+    """D21 is retired: the layout is XGI's force-directed one, so the seed is used (SEEDED checks that
+    different seeds give different layouts) and a Generator gives up one draw, as in XGI."""
     rng = np.random.default_rng(5)
     before = rng.bit_generator.state
-    a = xgi.bipartite_spring_layout(_H3, seed=rng)
+    xgi.bipartite_spring_layout(_H3, seed=rng)
     assert rng.bit_generator.state != before
-    assert_equal_results(a, xgi.bipartite_spring_layout(_H3, seed=7))
 
 
 @pytest.mark.parametrize("run", SEEDED)

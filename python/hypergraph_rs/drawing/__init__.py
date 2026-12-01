@@ -3,33 +3,22 @@
 OPTIONAL FEATURE: requires ``pip install 'hypergraph-rs[mpl]'``.
 Primary viz pathway is the scene-graph via ``H.render()`` (matplotlib-free).
 
-Layout functions (``random_layout``, ``pairwise_spring_layout``, ``bipartite_spring_layout``,
-``circular_layout``) are bound in Rust (Task 13, ``crates/hypergraph-rs-python/src/layout.rs``).
-Names with no Phase-5 analogue (``barycenter_spring_layout``,
-``weighted_barycenter_spring_layout``, ``pca_transform``, ``spiral_layout``,
-``barycenter_kamada_kawai_layout``, ``edge_positions_from_barycenters``) fall back to
-``make_deferred`` below.
+The layout functions are XGI's code (``drawing/layout.py``); the force-directed ones need networkx
+(``pip install 'hypergraph-rs[networkx]'``), as in XGI.
 """
 from .._deferred import make_deferred
-
-_LAYOUT_NAMES = [
-    "random_layout",
-    "pairwise_spring_layout",
-    "barycenter_spring_layout",
-    "weighted_barycenter_spring_layout",
-    "pca_transform",
-    "circular_layout",
-    "spiral_layout",
-    "barycenter_kamada_kawai_layout",
-    "bipartite_spring_layout",
-    "edge_positions_from_barycenters",
-]
-for _n in _LAYOUT_NAMES:
-    try:
-        globals()[_n] = getattr(__import__("hypergraph_rs._hypergraph_rs_core", fromlist=[_n]), _n)
-    except (ImportError, AttributeError):
-        globals()[_n] = make_deferred(_n)
-del _n
+from .layout import (
+    barycenter_kamada_kawai_layout,
+    barycenter_spring_layout,
+    bipartite_spring_layout,
+    circular_layout,
+    edge_positions_from_barycenters,
+    pairwise_spring_layout,
+    pca_transform,
+    random_layout,
+    spiral_layout,
+    weighted_barycenter_spring_layout,
+)
 
 try:
     import matplotlib.pyplot as plt  # noqa: F401
@@ -102,3 +91,17 @@ __all__ = [
     "draw_undirected_dyads",
     "draw_directed_dyads",
 ]
+
+# XGI's submodules, at XGI's import paths (``xgi.drawing.<module>``). Each re-exports the names
+# above, so it is imported last. Importing ``drawing.draw`` binds the package's ``draw`` to that
+# module; XGI's package then star-imports the module, so ``xgi.drawing.draw`` is the function, and
+# so it is here.
+# (``from . import draw`` would find the function and load nothing, hence ``import_module``.)
+from importlib import import_module as _import_module  # noqa: E402
+
+from . import draw_utils  # noqa: E402,F401
+
+_draw = draw
+_import_module(".draw", __name__)
+draw = _draw
+del _draw, _import_module

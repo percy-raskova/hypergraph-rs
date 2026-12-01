@@ -39,31 +39,3 @@ name = "*"
 kind = "missing"
 class = "divergence"
 reason = "D39: draw_hyperedges is an alias of draw with the signature (*args, **kwargs); none of XGI's named styling parameters is its own."
-
-[[gap]]
-subject = "pairwise_spring_layout"
-name = "k"
-kind = "missing"
-class = "binding-gap"
-reason = "XGI passes k (the optimal node distance) to networkx.spring_layout. The core's Fruchterman-Reingold uses k = 1/sqrt(n) and takes no override."
-
-[[gap]]
-subject = "pairwise_spring_layout"
-name = "**kwargs"
-kind = "missing"
-class = "binding-gap"
-reason = "XGI forwards **kwargs to networkx.spring_layout (iterations, scale, center, fixed, ...). The core layout takes only iterations and seed, so the binding does not accept them rather than ignore them."
-
-[[gap]]
-subject = "bipartite_spring_layout"
-name = "k"
-kind = "missing"
-class = "divergence"
-reason = "D21: the library's layout is the deterministic two-column bipartite_layout, not force-directed, so a spring constant has nothing to act on."
-
-[[gap]]
-subject = "bipartite_spring_layout"
-name = "**kwargs"
-kind = "missing"
-class = "divergence"
-reason = "Same as k: XGI forwards **kwargs to networkx.spring_layout; the library's two-column layout has no such options."
