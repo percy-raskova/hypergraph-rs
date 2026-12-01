@@ -32,7 +32,7 @@ fn parse_direction(direction: &str) -> PyResult<DiRole> {
     }
 }
 
-#[pyclass(name = "DiHypergraph", module = "hypergraph_rs")]
+#[pyclass(name = "DiHypergraph", module = "hypergraph_rs", subclass)]
 pub struct PyDiHypergraph {
     pub inner: CoreDiHg<Value, Value, Value>,
     pub node_ids: PyIdMap,
@@ -56,29 +56,34 @@ impl PyDiHypergraph {
         }
         Ok(())
     }
+    /// As `Hypergraph`: `__new__` takes any arguments and makes an empty network, `__init__`
+    /// fills it, so a subclass's own `__init__` can call `super().__init__(data, **attr)`.
     #[new]
+    #[pyo3(signature = (*_args, **_kwargs), text_signature = "(incoming_data=None, **attr)")]
+    fn new(_args: &Bound<'_, PyTuple>, _kwargs: Option<&Bound<'_, PyDict>>) -> Self {
+        Self::empty()
+    }
+
+    /// `DiHypergraph(incoming_data=None, **attr)`. XGI 1.1: start empty, read the data, then set
+    /// the keyword attributes, which win over any the data brings.
     #[pyo3(signature = (incoming_data=None, **attr))]
-    pub(crate) fn new(
+    fn __init__(
+        &mut self,
         py: Python<'_>,
         incoming_data: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
-    ) -> PyResult<Self> {
-        let mut dh = Self {
-            inner: CoreDiHg::new(),
-            node_ids: PyIdMap::new(),
-            edge_ids: PyIdMap::new(),
-            net_attr: serde_json::Map::new(),
-        };
+    ) -> PyResult<()> {
+        *self = Self::empty();
+        if let Some(data) = incoming_data {
+            self.ingest(py, &data)?;
+        }
         if let Some(a) = attr {
             for (k, v) in a.iter() {
-                dh.net_attr
+                self.net_attr
                     .insert(k.str()?.to_string(), py_any_to_json(&v)?);
             }
         }
-        if let Some(data) = incoming_data {
-            dh.ingest(py, &data)?;
-        }
-        Ok(dh)
+        Ok(())
     }
 
     /// `DH["name"]` — network-level attr; missing -> XGIError.
@@ -99,22 +104,17 @@ impl PyDiHypergraph {
         self.inner.num_nodes()
     }
 
-    fn __str__(&self, py: Python<'_>) -> PyResult<String> {
-        let cls = "DiHypergraph";
-        match self.net_attr.get("name") {
+    fn __str__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        let py = slf.py();
+        let cls = slf.get_type().name()?;
+        let this = slf.borrow();
+        let (n, m) = (this.inner.num_nodes(), this.inner.num_edges());
+        match this.net_attr.get("name") {
             Some(v) => {
                 let s = json_to_py(py, v)?.str()?.to_string();
-                Ok(format!(
-                    "{cls} named {s} with {} nodes and {} hyperedges",
-                    self.inner.num_nodes(),
-                    self.inner.num_edges()
-                ))
+                Ok(format!("{cls} named {s} with {n} nodes and {m} hyperedges"))
             }
-            None => Ok(format!(
-                "Unnamed {cls} with {} nodes and {} hyperedges",
-                self.inner.num_nodes(),
-                self.inner.num_edges()
-            )),
+            None => Ok(format!("Unnamed {cls} with {n} nodes and {m} hyperedges")),
         }
     }
 
@@ -637,23 +637,37 @@ impl PyDiHypergraph {
         self.set_attrs_impl(py, false, values, name)
     }
 
-    /// `DH.copy()`.
-    fn copy(&self, py: Python<'_>) -> PyDiHypergraph {
-        PyDiHypergraph {
-            inner: self.inner.copy(),
-            node_ids: self.node_ids.clone_via_py(py),
-            edge_ids: self.edge_ids.clone_via_py(py),
-            net_attr: self.net_attr.clone(),
+    /// `DH.copy()`: a deep copy of the same class (dihypergraph.py:1082-1110: `self.__class__()`,
+    /// filled). A subclass is made by calling it with no argument; its network is then replaced.
+    fn copy<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        let py = slf.py();
+        let this = slf.borrow();
+        let data = PyDiHypergraph {
+            inner: this.inner.copy(),
+            node_ids: this.node_ids.clone_via_py(py),
+            edge_ids: this.edge_ids.clone_via_py(py),
+            net_attr: this.net_attr.clone(),
+        };
+        let cls = slf.get_type();
+        if cls.is(py.get_type::<PyDiHypergraph>()) {
+            return Ok(Bound::new(py, data)?.into_any());
         }
+        let new = cls.call0()?;
+        *new.cast::<PyDiHypergraph>()?.borrow_mut() = data;
+        Ok(new)
     }
 
-    fn __copy__(&self, py: Python<'_>) -> PyDiHypergraph {
-        self.copy(py)
+    /// XGI: `return self.copy()`.
+    fn __copy__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        slf.call_method0("copy")
     }
 
     #[pyo3(signature = (_memo=None))]
-    fn __deepcopy__(&self, py: Python<'_>, _memo: Option<Bound<'_, PyAny>>) -> PyDiHypergraph {
-        self.copy(py)
+    fn __deepcopy__<'py>(
+        slf: &Bound<'py, Self>,
+        _memo: Option<Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        slf.call_method0("copy")
     }
 
     /// `DH.cleanup(isolates=False, empties=False, relabel=True, in_place=True)` (XGI 1.1).
@@ -740,38 +754,41 @@ impl PyDiHypergraph {
         PyDiEdgeView { dh: slf, ids: None }
     }
 
-    /// Pickle support (OQ-4).
-    fn __reduce__(&self, py: Python<'_>) -> PyResult<Py<PyTuple>> {
+    /// Pickle support (OQ-4): the data and the class, as XGI pickles it.
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyTuple>> {
+        let py = slf.py();
+        let this = slf.borrow();
+        let this = &*this;
         let nodes = PyDict::new(py);
-        for nid in self.inner.node_ids() {
-            let Some(obj) = self.node_ids.get_obj(py, &nid) else {
+        for nid in this.inner.node_ids() {
+            let Some(obj) = this.node_ids.get_obj(py, &nid) else {
                 continue;
             };
-            let attrs = match self.inner.node_attrs(&nid).cloned() {
+            let attrs = match this.inner.node_attrs(&nid).cloned() {
                 Some(Value::Object(m)) => Value::Object(m),
                 _ => Value::Object(serde_json::Map::new()),
             };
             nodes.set_item(obj, json_to_py(py, &attrs)?)?;
         }
         let edges = PyList::empty(py);
-        for eid in self.inner.edge_ids() {
-            let Some(obj) = self.edge_ids.get_obj(py, &eid) else {
+        for eid in this.inner.edge_ids() {
+            let Some(obj) = this.edge_ids.get_obj(py, &eid) else {
                 continue;
             };
-            let (tail, head) = self.inner.dimembers(&eid).unwrap_or_default();
+            let (tail, head) = this.inner.dimembers(&eid).unwrap_or_default();
             let tail_list = PyList::empty(py);
             for n in tail {
-                if let Some(o) = self.node_ids.get_obj(py, &n) {
+                if let Some(o) = this.node_ids.get_obj(py, &n) {
                     tail_list.append(o)?;
                 }
             }
             let head_list = PyList::empty(py);
             for n in head {
-                if let Some(o) = self.node_ids.get_obj(py, &n) {
+                if let Some(o) = this.node_ids.get_obj(py, &n) {
                     head_list.append(o)?;
                 }
             }
-            let attrs = match self.inner.edge_attrs(&eid).cloned() {
+            let attrs = match this.inner.edge_attrs(&eid).cloned() {
                 Some(Value::Object(m)) => Value::Object(m),
                 _ => Value::Object(serde_json::Map::new()),
             };
@@ -786,19 +803,33 @@ impl PyDiHypergraph {
             )?)?;
         }
         let net = PyDict::new(py);
-        for (k, v) in &self.net_attr {
+        for (k, v) in &this.net_attr {
             net.set_item(k, json_to_py(py, v)?)?;
         }
         let state = PyDict::new(py);
         state.set_item("nodes", nodes)?;
         state.set_item("edges", edges)?;
         state.set_item("net_attr", net)?;
-        state.set_item("edge_uid", self.inner.next_edge_id())?;
+        state.set_item("edge_uid", this.inner.next_edge_id())?;
 
-        let func = py
-            .import("hypergraph_rs")?
-            .getattr("_reconstruct_dihypergraph")?;
-        Ok(PyTuple::new(py, [func.into_any(), PyTuple::new(py, [state])?.into_any()])?.unbind())
+        crate::hypergraph::reduce_with_class(
+            slf.as_any(),
+            state,
+            "_reconstruct_dihypergraph",
+            &py.get_type::<PyDiHypergraph>(),
+        )
+    }
+}
+
+impl PyDiHypergraph {
+    /// An empty dihypergraph, with no network attribute.
+    pub(crate) fn empty() -> Self {
+        Self {
+            inner: CoreDiHg::new(),
+            node_ids: PyIdMap::new(),
+            edge_ids: PyIdMap::new(),
+            net_attr: serde_json::Map::new(),
+        }
     }
 }
 
@@ -885,10 +916,12 @@ impl PyDiHypergraph {
         if data.is_instance_of::<PyList>() || data.is_instance_of::<PyDict>() {
             return self.add_edges_from(py, data.clone(), None);
         }
+        // XGI 1.1 `to_dihypergraph` copies the network attributes too.
         if let Ok(other) = data.extract::<PyRef<PyDiHypergraph>>() {
             self.inner = other.inner.copy();
             self.node_ids = other.node_ids.clone_via_py(py);
             self.edge_ids = other.edge_ids.clone_via_py(py);
+            self.net_attr = other.net_attr.clone();
             return Ok(());
         }
         Err(xgi_error("could not interpret data as a dihypergraph"))
@@ -1120,8 +1153,25 @@ fn int_or_str_pyobj<'py>(py: Python<'py>, core_id: &str) -> PyResult<Bound<'py, 
 }
 
 /// `hypergraph_rs._reconstruct_dihypergraph(state)` — pickle `__reduce__` reconstruction hook.
+/// `cls`, given for a subclass, is the class the network is rebuilt as.
 #[pyfunction(name = "_reconstruct_dihypergraph")]
-fn reconstruct_dihypergraph(py: Python<'_>, state: Bound<'_, PyDict>) -> PyResult<PyDiHypergraph> {
+#[pyo3(signature = (state, cls=None))]
+fn reconstruct_dihypergraph<'py>(
+    py: Python<'py>,
+    state: Bound<'py, PyDict>,
+    cls: Option<Bound<'py, pyo3::types::PyType>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let dh = reconstruct_dihypergraph_data(py, state)?;
+    match cls {
+        Some(cls) => crate::hypergraph::unpickled_instance(&cls, dh),
+        None => Ok(Bound::new(py, dh)?.into_any()),
+    }
+}
+
+fn reconstruct_dihypergraph_data(
+    py: Python<'_>,
+    state: Bound<'_, PyDict>,
+) -> PyResult<PyDiHypergraph> {
     let mut dh = PyDiHypergraph {
         inner: CoreDiHg::new(),
         node_ids: PyIdMap::new(),

@@ -1,26 +1,36 @@
-//! PyO3 binding for the core `SimplicialComplex` (Task 7) + the `subhypergraph` global view.
+//! PyO3 binding of `SimplicialComplex` + the `subhypergraph` global view.
 //!
-//! XGI parity: `xgi.SimplicialComplex` (simplicialcomplex.py) — a `Hypergraph` variant closed
-//! under faces; `add_edge`/`add_edges_from`/`remove_edge`/`remove_edges_from` are blocked (raise
-//! `XGIError`); `add_simplex`/`add_simplices_from`/`close` are the mutators. `xgi.subhypergraph`
-//! (globalviews.py:19) wraps `core::globalviews::subhypergraph`.
+//! XGI parity: `xgi.SimplicialComplex` (simplicialcomplex.py) is a subclass of `Hypergraph`, and
+//! so is this one (`extends = PyHypergraph`): it holds its data in the `Hypergraph` it extends and
+//! inherits the views, the stats, the attribute methods and every function that takes a
+//! hypergraph. It adds what XGI's class adds: `add_simplex`, `add_simplices_from`,
+//! `add_weighted_simplices_from`, `close`, `remove_simplex_id(s_from)` and `has_simplex`, which
+//! keep the hypergraph closed under faces through the core's free functions
+//! (`hypergraph_rs::core::simplicialcomplex`); `remove_node` and `remove_nodes_from`, which remove
+//! every simplex holding the node; its own `copy`, `cleanup` and `__str__`; the six methods XGI
+//! refuses with `XGIError` (`add_edge`, `add_edges_from`, `add_weighted_edges_from`,
+//! `remove_edge`, `remove_edges_from`, `add_node_to_edge`), and `merge_duplicate_edges`, which
+//! XGI's inherited version always fails with `remove_edges_from`'s refusal. It also refuses
+//! `remove_node_from_edge` and `double_edge_swap`, which would break the complex; XGI's inherited
+//! versions fail with `AttributeError` (D56). `xgi.subhypergraph` (globalviews.py:19) wraps
+//! `core::globalviews::subhypergraph`.
 //!
-//! Node/edge id auto-assignment for simplices closes over faces inside the core (`add_simplex`,
-//! `close`) and does not report which ids it minted. The binding recovers the full post-call edge
-//! id set (`self.inner.edge_ids()`) and registers any id not yet known to `self.edge_ids` — this
-//! covers both the requested top simplex id (already interned before the call) and every
-//! auto-assigned face id the core created underneath it.
+//! The core functions return the ids they add or remove, so the Python id maps follow them
+//! exactly: an auto-assigned face id is registered as a Python `int`, and a removed id is
+//! forgotten.
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyTuple};
+use pyo3::PyClassInitializer;
 use serde_json::Value;
 
+use hypergraph_rs::core::simplicialcomplex as closure;
 use hypergraph_rs::SimplicialComplex as CoreSC;
 
 use crate::errors::{id_not_found, xgi_error};
 use crate::hypergraph::PyHypergraph;
-use crate::pyid::{json_to_py, node_items, py_any_to_json, split_node_item, PyIdMap};
+use crate::pyid::{json_to_py, py_any_to_json, PyIdMap};
 
 /// Auto-assigned core ids are numeric strings ("0", "1", …) — register them as Python `int`
 /// (XGI auto-ids are ints), falling back to `str` for the (unreachable in practice) non-numeric case.
@@ -31,352 +41,266 @@ fn int_or_str_pyobj<'py>(py: Python<'py>, core_id: &str) -> PyResult<Bound<'py, 
     Ok(core_id.into_pyobject(py)?.into_any())
 }
 
-// `unsendable`: the core `SimplicialComplex` caches its face lattice in a `std::cell::OnceCell`
-// (interior mutability, not `Sync`) — pyo3 pyclasses are already GIL-single-threaded per instance,
-// so this only opts out of pyo3's stricter (unneeded) cross-thread-Send guarantee.
-#[pyclass(name = "SimplicialComplex", module = "hypergraph_rs", unsendable)]
-pub struct PySimplicialComplex {
-    pub inner: CoreSC<Value, Value, Value>,
-    pub node_ids: PyIdMap,
-    pub edge_ids: PyIdMap,
-    pub net_attr: serde_json::Map<String, Value>,
+/// The `XGIError` XGI's `SimplicialComplex` raises for a `Hypergraph` method it refuses.
+fn not_available(method: &str, instead: &str) -> PyErr {
+    xgi_error(format!(
+        "{method} is not available for SimplicialComplex. Use {instead} instead."
+    ))
 }
+
+#[pyclass(name = "SimplicialComplex", module = "hypergraph_rs", extends = PyHypergraph, subclass)]
+pub struct PySimplicialComplex {}
 
 #[pymethods]
 impl PySimplicialComplex {
+    /// As `Hypergraph`: `__new__` takes any arguments and makes an empty complex, `__init__`
+    /// fills it, so a subclass's own `__init__` can call `super().__init__(data, **attr)`.
     #[new]
-    #[pyo3(signature = (incoming_data=None, **attr))]
+    #[pyo3(signature = (*_args, **_kwargs), text_signature = "(incoming_data=None, **attr)")]
     fn new(
+        _args: &Bound<'_, PyTuple>,
+        _kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyClassInitializer<Self> {
+        PyClassInitializer::from(PyHypergraph::empty()).add_subclass(PySimplicialComplex {})
+    }
+
+    /// `SimplicialComplex(incoming_data=None, **attr)`. XGI fills the complex from
+    /// `incoming_data` first and sets the network attributes after, so a keyword attribute wins
+    /// over one the data brings.
+    #[pyo3(signature = (incoming_data=None, **attr))]
+    fn __init__(
+        mut slf: PyRefMut<'_, Self>,
         py: Python<'_>,
         incoming_data: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
-    ) -> PyResult<Self> {
-        let mut sc = Self {
-            inner: CoreSC::new(),
-            node_ids: PyIdMap::new(),
-            edge_ids: PyIdMap::new(),
-            net_attr: serde_json::Map::new(),
-        };
+    ) -> PyResult<()> {
+        let base = slf.as_super();
+        **base = PyHypergraph::empty();
+        if let Some(data) = incoming_data {
+            base.sc_ingest(py, &data)?;
+        }
         if let Some(a) = attr {
             for (k, v) in a.iter() {
-                sc.net_attr
+                base.net_attr
                     .insert(k.str()?.to_string(), py_any_to_json(&v)?);
             }
         }
-        if let Some(data) = incoming_data {
-            sc.ingest(py, &data)?;
-        }
-        Ok(sc)
-    }
-
-    #[getter]
-    fn num_nodes(&self) -> usize {
-        self.inner.num_nodes()
-    }
-    #[getter]
-    fn num_edges(&self) -> usize {
-        self.inner.num_edges()
-    }
-
-    fn has_node(&self, n: &Bound<'_, PyAny>) -> bool {
-        matches!(self.node_ids.get_key(n), Ok(Some(_)))
-    }
-
-    fn __contains__(&self, n: &Bound<'_, PyAny>) -> bool {
-        self.has_node(n)
-    }
-
-    fn __len__(&self) -> usize {
-        self.inner.num_nodes()
-    }
-
-    /// `for n in S` iterates NODES (XGI parity: `Hypergraph.__iter__`, inherited unchanged).
-    fn __iter__(&self, py: Python<'_>) -> PyResult<Py<pyo3::types::PyIterator>> {
-        let items: Vec<Py<PyAny>> = self
-            .inner
-            .node_ids()
-            .iter()
-            .filter_map(|c| self.node_ids.get_obj(py, c).map(|o| o.unbind()))
-            .collect();
-        Ok(PyList::new(py, items)?.into_any().try_iter()?.unbind())
-    }
-
-    /// `S["name"]` — network-level attr; missing -> XGIError.
-    fn __getitem__(&self, py: Python<'_>, key: &str) -> PyResult<Py<PyAny>> {
-        match self.net_attr.get(key) {
-            Some(v) => Ok(json_to_py(py, v)?.unbind()),
-            None => Err(xgi_error(format!("{key} is not a network attribute"))),
-        }
-    }
-
-    fn __setitem__(&mut self, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.net_attr
-            .insert(key.to_string(), py_any_to_json(value)?);
         Ok(())
     }
 
-    #[getter]
-    fn _net_attr(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        let d = PyDict::new(py);
-        for (k, v) in &self.net_attr {
-            d.set_item(k, json_to_py(py, v)?)?;
-        }
-        Ok(d.unbind())
-    }
-
-    /// `S._edge` — `{edge_id: {member_ids...}}` (XGI's `_edge` values are `frozenset`s; a plain
-    /// `set` compares equal to a `frozenset` with the same elements, so a `set` suffices here).
-    #[getter]
-    fn _edge(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        let d = PyDict::new(py);
-        for eid in self.inner.edge_ids() {
-            let Some(obj) = self.edge_ids.get_obj(py, &eid) else {
-                continue;
-            };
-            let set = PySet::empty(py)?;
-            for nid in self.inner.members(&eid).unwrap_or_default() {
-                if let Some(o) = self.node_ids.get_obj(py, &nid) {
-                    set.add(o)?;
-                }
-            }
-            d.set_item(obj, set)?;
-        }
-        Ok(d.unbind())
-    }
-
-    fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
-        let py = slf.py();
-        let edges = PySCEdgeView {
-            sc: slf.clone().unbind(),
-            ids: None,
-        };
-        let members = edges.members(py, None, None)?;
-        Ok(format!(
-            "{}({})",
-            slf.get_type().name()?,
-            members.bind(py).repr()?
-        ))
-    }
-
-    fn __str__(&self, py: Python<'_>) -> PyResult<String> {
-        let cls = "SimplicialComplex";
-        match self.net_attr.get("name") {
+    fn __str__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        let cls = slf.get_type().name()?;
+        let base = slf.as_super().borrow();
+        let (n, m) = (base.inner.num_nodes(), base.inner.num_edges());
+        match base.net_attr.get("name") {
             Some(v) => {
-                let s = json_to_py(py, v)?.str()?.to_string();
+                let s = crate::pyid::json_to_py(slf.py(), v)?.str()?.to_string();
                 Ok(format!(
-                    "{cls} named '{s}' with {} nodes and {} simplices",
-                    self.inner.num_nodes(),
-                    self.inner.num_edges()
+                    "{cls} named '{s}' with {n} nodes and {m} simplices"
                 ))
             }
-            None => Ok(format!(
-                "Unnamed {cls} with {} nodes and {} simplices",
-                self.inner.num_nodes(),
-                self.inner.num_edges()
-            )),
+            None => Ok(format!("Unnamed {cls} with {n} nodes and {m} simplices")),
         }
     }
 
-    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
-        let Ok(o) = other.extract::<PyRef<PySimplicialComplex>>() else {
-            return false;
-        };
-        let mut n1 = self.inner.node_ids();
-        n1.sort();
-        let mut n2 = o.inner.node_ids();
-        n2.sort();
-        if n1 != n2 {
-            return false;
-        }
-        let mut e1 = self.inner.edge_ids();
-        e1.sort();
-        let mut e2 = o.inner.edge_ids();
-        e2.sort();
-        if e1 != e2 {
-            return false;
-        }
-        for eid in &e1 {
-            let mut m1 = self.inner.members(eid).unwrap_or_default();
-            m1.sort();
-            let mut m2 = o.inner.members(eid).unwrap_or_default();
-            m2.sort();
-            if m1 != m2 {
-                return false;
-            }
-        }
-        self.net_attr == o.net_attr
-    }
-
-    /// `S._edge_uid` — the id the next simplex added without an id will get (read-only here).
-    #[getter]
-    fn _edge_uid(&self) -> u64 {
-        self.inner.next_edge_id()
-    }
-
-    #[getter]
-    fn is_frozen(&self) -> bool {
-        self.inner.is_frozen()
-    }
-
-    fn freeze(&mut self) {
-        self.inner.freeze();
-    }
-
-    fn copy(&self, py: Python<'_>) -> PySimplicialComplex {
-        PySimplicialComplex {
-            inner: self.inner.copy(),
-            node_ids: self.node_ids.clone_via_py(py),
-            edge_ids: self.edge_ids.clone_via_py(py),
-            net_attr: self.net_attr.clone(),
-        }
-    }
-
-    fn __copy__(&self, py: Python<'_>) -> PySimplicialComplex {
-        self.copy(py)
-    }
-
-    #[pyo3(signature = (_memo=None))]
-    fn __deepcopy__(&self, py: Python<'_>, _memo: Option<Bound<'_, PyAny>>) -> PySimplicialComplex {
-        self.copy(py)
-    }
-
-    /// `S.add_node(n, **attr)` — merges the incoming dict into any existing attrs (Task 4 D6
-    /// pattern, mirrored from `PyHypergraph::add_node`).
-    #[pyo3(signature = (node, **attr))]
-    fn add_node(
-        &mut self,
-        node: &Bound<'_, PyAny>,
-        attr: Option<Bound<'_, PyDict>>,
-    ) -> PyResult<()> {
-        self.frozen_check()?;
-        let core_id = self.node_ids.intern(node)?;
-        let mut merged = match self.inner.node_attrs(&core_id) {
-            Some(Value::Object(m)) => m.clone(),
-            _ => serde_json::Map::new(),
-        };
-        if let Some(a) = attr {
-            for (k, v) in a.iter() {
-                merged.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-            }
-        }
-        self.inner.add_node(&core_id, Value::Object(merged));
-        Ok(())
-    }
-
-    /// `S.add_nodes_from(nodes_for_adding, **attr)`.
-    #[pyo3(signature = (nodes_for_adding, **attr))]
-    fn add_nodes_from(
-        &mut self,
-        nodes_for_adding: Bound<'_, PyAny>,
-        attr: Option<Bound<'_, PyDict>>,
-    ) -> PyResult<()> {
-        self.frozen_check()?;
-        for item in node_items(&nodes_for_adding)? {
-            let (id_obj, item_attr) = split_node_item(item?)?;
-            let core_id = self.node_ids.intern(&id_obj)?;
-            let mut merged = match self.inner.node_attrs(&core_id) {
-                Some(Value::Object(m)) => m.clone(),
-                _ => serde_json::Map::new(),
-            };
-            if let Some(a) = &attr {
-                for (k, v) in a.iter() {
-                    merged.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-                }
-            }
-            if let Some(a) = &item_attr {
-                for (k, v) in a.iter() {
-                    merged.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-                }
-            }
-            self.inner.add_node(&core_id, Value::Object(merged));
-        }
-        Ok(())
-    }
-
-    /// `S.remove_simplex_id(idx)`.
-    fn remove_simplex_id(&mut self, idx: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.frozen_check()?;
-        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = self
-            .edge_ids
-            .get_key(idx)?
-            .ok_or_else(|| id_not_found(&repr))?;
-        self.inner
-            .remove_simplex_id(&core)
-            .map_err(|e| xgi_error(format!("{e:?}")))?;
-        self.edge_ids.forget(&core);
-        Ok(())
-    }
-
-    /// `S.remove_simplex_ids_from(ids)`.
-    fn remove_simplex_ids_from(&mut self, ebunch: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.frozen_check()?;
-        let mut cores = Vec::new();
-        for id in ebunch.try_iter()? {
-            let id = id?;
-            let repr = id.repr().map(|r| r.to_string()).unwrap_or_default();
-            cores.push(
-                self.edge_ids
-                    .get_key(&id)?
-                    .ok_or_else(|| id_not_found(&repr))?,
-            );
-        }
-        self.inner.remove_simplex_ids_from(&cores);
-        for c in &cores {
-            self.edge_ids.forget(c);
-        }
-        Ok(())
-    }
-
-    /// `S.add_edge(...)` is not available on a simplicial complex.
-    /// XGI parity: raises `XGIError` (simplicialcomplex.py:135-139).
     #[pyo3(signature = (*_args, **_kwargs))]
     fn add_edge(
         &self,
         _args: &Bound<'_, PyTuple>,
         _kwargs: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<()> {
-        Err(xgi_error(
-            "Cannot add_edge to a SimplicialComplex; use add_simplex/add_simplices_from",
+        Err(not_available("add_edge", "add_simplex"))
+    }
+
+    #[pyo3(signature = (*_args, **_kwargs))]
+    fn add_edges_from(
+        &self,
+        _args: &Bound<'_, PyTuple>,
+        _kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
+        Err(not_available("add_edges_from", "add_simplices_from"))
+    }
+
+    #[pyo3(signature = (*_args, **_kwargs))]
+    fn add_weighted_edges_from(
+        &self,
+        _args: &Bound<'_, PyTuple>,
+        _kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
+        Err(not_available(
+            "add_weighted_edges_from",
+            "add_weighted_simplices_from",
         ))
     }
 
-    /// `S.remove_edge(...)` is not available on a simplicial complex.
-    /// XGI parity: raises `XGIError` (simplicialcomplex.py:153-157).
     #[pyo3(signature = (*_args, **_kwargs))]
     fn remove_edge(
         &self,
         _args: &Bound<'_, PyTuple>,
         _kwargs: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<()> {
-        Err(xgi_error(
-            "Cannot remove_edge from a SimplicialComplex; use remove_simplex_id",
+        Err(not_available("remove_edge", "remove_simplex_id"))
+    }
+
+    #[pyo3(signature = (*_args, **_kwargs))]
+    fn remove_edges_from(
+        &self,
+        _args: &Bound<'_, PyTuple>,
+        _kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
+        Err(not_available(
+            "remove_edges_from",
+            "remove_simplex_ids_from",
         ))
     }
 
-    /// `S.has_simplex(members)` — unknown members (never interned) cannot match, so this is a
-    /// read-only lookup (`get_key`, not `intern`).
-    fn has_simplex(&self, simplex: Bound<'_, PyAny>) -> PyResult<bool> {
+    /// `add_node_to_edge is not implemented in SimplicialComplex.`
+    fn add_node_to_edge(&self, edge: &Bound<'_, PyAny>, node: &Bound<'_, PyAny>) -> PyResult<()> {
+        let _ = (edge, node);
+        Err(xgi_error(
+            "add_node_to_edge is not implemented in SimplicialComplex.",
+        ))
+    }
+
+    /// Refused, as `add_node_to_edge` is: a simplex without one of its nodes is one of its own
+    /// faces, which the complex already holds, so it would hold that face twice. XGI inherits the
+    /// method, which fails with `AttributeError` (a frozenset has no `remove`) and changes
+    /// nothing (D56).
+    #[pyo3(signature = (edge, node, remove_empty=true))]
+    fn remove_node_from_edge(
+        &self,
+        edge: &Bound<'_, PyAny>,
+        node: &Bound<'_, PyAny>,
+        remove_empty: bool,
+    ) -> PyResult<()> {
+        let _ = (edge, node, remove_empty);
+        Err(xgi_error(
+            "remove_node_from_edge is not implemented in SimplicialComplex.",
+        ))
+    }
+
+    /// Refused: swapping nodes between two simplices gives simplices whose faces the complex
+    /// lacks. XGI inherits the method, which fails with `AttributeError` and changes nothing
+    /// (D56).
+    fn double_edge_swap(
+        &self,
+        n_id1: &Bound<'_, PyAny>,
+        n_id2: &Bound<'_, PyAny>,
+        e_id1: &Bound<'_, PyAny>,
+        e_id2: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        let _ = (n_id1, n_id2, e_id1, e_id2);
+        Err(xgi_error(
+            "double_edge_swap is not implemented in SimplicialComplex.",
+        ))
+    }
+
+    /// XGI 1.1 inherits `merge_duplicate_edges`, which ends by calling `remove_edges_from`, so on a
+    /// complex it always raises that method's refusal. A complex holds no two simplices with the
+    /// same members, so there is never anything to merge.
+    #[pyo3(signature = (rename="first".to_string(), merge_rule="first".to_string(), multiplicity=None))]
+    fn merge_duplicate_edges(
+        &self,
+        rename: String,
+        merge_rule: String,
+        multiplicity: Option<String>,
+    ) -> PyResult<()> {
+        let _ = (rename, merge_rule, multiplicity);
+        Err(not_available(
+            "remove_edges_from",
+            "remove_simplex_ids_from",
+        ))
+    }
+
+    /// `S.remove_node(n)`: removes the node and every simplex that holds it, which keeps the
+    /// complex closed. XGI's `del self._node[n]` raises `KeyError` for a node not in the complex;
+    /// `IDNotFound` is a `KeyError`.
+    fn remove_node(mut slf: PyRefMut<'_, Self>, n: &Bound<'_, PyAny>) -> PyResult<()> {
+        slf.as_super().sc_remove_node(n)
+    }
+
+    /// `S.remove_nodes_from(nodes)`: warns `Node {n} not in simplicial complex` for a node not in
+    /// it and goes on. `nodes` may be a view of this complex, so it is read whole first.
+    fn remove_nodes_from(slf: &Bound<'_, Self>, nodes: &Bound<'_, PyAny>) -> PyResult<()> {
+        let py = slf.py();
+        let base = slf.as_super();
+        base.borrow().frozen_check()?;
+        let items: Vec<Bound<'_, PyAny>> = nodes.try_iter()?.collect::<PyResult<_>>()?;
+        for n in items {
+            let present = base.borrow().node_ids.get_key(&n)?.is_some();
+            if present {
+                base.borrow_mut().sc_remove_node(&n)?;
+            } else {
+                crate::hypergraph::warn_user(
+                    py,
+                    &format!("Node {} not in simplicial complex", n.str()?),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `S.remove_simplex_id(idx)`: removes the simplex and every simplex that contains it.
+    fn remove_simplex_id(mut slf: PyRefMut<'_, Self>, idx: &Bound<'_, PyAny>) -> PyResult<()> {
+        let base = slf.as_super();
+        base.frozen_check()?;
+        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
+        let core = base
+            .edge_ids
+            .get_key(idx)?
+            .ok_or_else(|| xgi_error(format!("Simplex {repr} is not in the Simplicialcomplex")))?;
+        let removed = closure::remove_simplex_id(&mut base.inner, &core)
+            .map_err(|_| xgi_error(format!("Simplex {repr} is not in the Simplicialcomplex")))?;
+        base.forget_removed_edges(&removed);
+        Ok(())
+    }
+
+    /// `S.remove_simplex_ids_from(ebunch)`. Every id is checked before anything is removed, and
+    /// one not in the complex raises `IDNotFound`, as XGI's docstring says; XGI's code removes the
+    /// ids before it and raises `XGIError` from `remove_simplex_id` (D58).
+    fn remove_simplex_ids_from(slf: &Bound<'_, Self>, ebunch: &Bound<'_, PyAny>) -> PyResult<()> {
+        let base = slf.as_super();
+        base.borrow().frozen_check()?;
+        let items: Vec<Bound<'_, PyAny>> = ebunch.try_iter()?.collect::<PyResult<_>>()?;
+        let mut base = base.borrow_mut();
+        let mut cores = Vec::with_capacity(items.len());
+        for id in &items {
+            let repr = id.repr().map(|r| r.to_string()).unwrap_or_default();
+            cores.push(
+                base.edge_ids
+                    .get_key(id)?
+                    .ok_or_else(|| id_not_found(&repr))?,
+            );
+        }
+        let removed = closure::remove_simplex_ids_from(&mut base.inner, &cores);
+        base.forget_removed_edges(&removed);
+        Ok(())
+    }
+
+    /// `S.has_simplex(simplex)`: unknown members cannot match, so this never interns.
+    fn has_simplex(slf: PyRef<'_, Self>, simplex: Bound<'_, PyAny>) -> PyResult<bool> {
+        let base = slf.as_super();
         let mut core_members = Vec::new();
         for m in simplex.try_iter()? {
-            match self.node_ids.get_key(&m?)? {
+            match base.node_ids.get_key(&m?)? {
                 Some(c) => core_members.push(c),
                 None => return Ok(false),
             }
         }
-        Ok(self.inner.has_simplex(&core_members))
+        Ok(closure::has_simplex(&base.inner, &core_members))
     }
 
-    /// `S.add_simplex(members, idx=None, **attr)` — closes under faces (core `add_simplex`).
+    /// `S.add_simplex(members, idx=None, **attr)`: adds the simplex and its missing faces.
     #[pyo3(signature = (members, idx=None, **attr))]
     fn add_simplex(
-        &mut self,
+        mut slf: PyRefMut<'_, Self>,
         py: Python<'_>,
         members: Bound<'_, PyAny>,
         idx: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
-        self.add_simplex_impl(py, &members, idx.as_ref(), attr.as_ref())
+        slf.as_super()
+            .sc_add_simplex(py, &members, idx.as_ref(), attr.as_ref())
     }
 
     /// `S.add_weighted_simplices_from(ebunch_to_add, max_order=None, weight="weight", **attr)`:
@@ -394,192 +318,190 @@ impl PySimplicialComplex {
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
         let py = slf.py();
+        let base = slf.as_super();
         let max_order = max_order_arg(max_order)?;
         let weight = match weight {
             Some(w) => w,
             None => pyo3::types::PyString::new(py, "weight").into_any(),
         };
         // XGI's frozen complex replaces the method itself: the refusal comes before the bunch is read.
-        slf.borrow().frozen_check()?;
-        let (bunch, stopped) = crate::hypergraph::weighted_bunch(
-            py,
-            &ebunch_to_add,
-            &weight,
-            "Empty or invalid simplices specified.",
-        )?;
-        let Some(stopped) = stopped else {
-            return slf
-                .borrow_mut()
-                .add_simplices_impl(py, bunch.as_any(), attr.as_ref(), true, max_order)
-                .map_err(|e| {
-                    crate::hypergraph::index_key_to_value_error(
-                        py,
-                        e,
-                        "Empty or invalid simplices specified.",
-                    )
-                });
-        };
-        // XGI feeds a generator to `add_simplices_from`, which adds the subfaces only after its loop:
-        // an error inside the loop leaves the simplices read so far WITHOUT their faces, then raises.
-        slf.borrow_mut()
-            .add_simplices_impl(py, bunch.as_any(), attr.as_ref(), false, max_order)
-            .map_err(|e| {
-                crate::hypergraph::index_key_to_value_error(
-                    py,
-                    e,
-                    "Empty or invalid simplices specified.",
-                )
-            })?;
-        Err(stopped)
+        base.borrow().frozen_check()?;
+        let msg = "Empty or invalid simplices specified.";
+        let (bunch, stopped) = crate::hypergraph::weighted_bunch(py, &ebunch_to_add, &weight, msg)?;
+        // XGI feeds a generator to `add_simplices_from`, so a bad simplex stops it part-way. The
+        // simplices read before it are added with their faces, then the error is raised (D54).
+        base.borrow_mut()
+            .sc_add_simplices(py, bunch.as_any(), attr.as_ref(), max_order)
+            .map_err(|e| crate::hypergraph::index_key_to_value_error(py, e, msg))?;
+        match stopped {
+            None => Ok(()),
+            Some(err) => Err(err),
+        }
     }
 
     /// `S.add_simplices_from(ebunch, max_order=None, **attr)` — Formats 1-5, mirroring
-    /// `PyHypergraph::add_edges_from`'s format-detection exactly (a simplex's `members` are a flat
-    /// node set, same shape as an undirected edge's). A simplex larger than `max_order` is replaced
-    /// by its faces up to `max_order` (D44, compat/divergences.toml).
+    /// `Hypergraph.add_edges_from`'s format detection (a simplex's `members` are a flat node set,
+    /// same shape as an undirected edge's). A simplex larger than `max_order` is replaced by its
+    /// faces up to `max_order` (D44, compat/divergences.toml).
     #[pyo3(signature = (ebunch_to_add, max_order=None, **attr))]
     fn add_simplices_from(
-        &mut self,
+        mut slf: PyRefMut<'_, Self>,
         py: Python<'_>,
         ebunch_to_add: Bound<'_, PyAny>,
         max_order: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
         let max_order = max_order_arg(max_order)?;
-        self.add_simplices_impl(py, &ebunch_to_add, attr.as_ref(), true, max_order)
+        slf.as_super()
+            .sc_add_simplices(py, &ebunch_to_add, attr.as_ref(), max_order)
     }
 
-    /// `S.close()` — adds every missing subface of every existing simplex.
-    fn close(&mut self, py: Python<'_>) -> PyResult<()> {
-        self.inner.close();
-        self.register_new_edge_ids(py)?;
-        Ok(())
+    /// `S.close()` — adds every missing subface of every existing simplex. XGI goes through the
+    /// simplices in id order and adds each one's `_subfaces` in order, its members in the order
+    /// of its frozenset, and so does this.
+    fn close(mut slf: PyRefMut<'_, Self>, py: Python<'_>) -> PyResult<()> {
+        let base = slf.as_super();
+        base.frozen_check()?;
+        let mut faces = Vec::new();
+        for eid in base.inner.edge_ids() {
+            let mut keys = Vec::new();
+            for n in base.member_set(py, &eid, true)?.try_iter()? {
+                if let Some(k) = base.node_ids.get_key(&n?)? {
+                    keys.push(k);
+                }
+            }
+            faces.extend(closure::subfaces(&keys));
+        }
+        let added = closure::add_faces(&mut base.inner, faces);
+        base.sc_register(py, &added)
+    }
+
+    /// `S.copy()`: a deep copy of the same class (XGI: `self.__class__()`, filled).
+    fn copy<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        crate::hypergraph::copy_into_new(slf.as_super())
+    }
+
+    /// `S.cleanup(isolates=False, empties=False, connected=True, relabel=True, in_place=True)`,
+    /// XGI's own steps through the complex's own methods: drop the empty simplices, then the
+    /// isolated nodes, keep the largest connected part, relabel with integers.
+    #[pyo3(signature = (isolates=false, empties=false, connected=true, relabel=true, in_place=true))]
+    fn cleanup<'py>(
+        slf: &Bound<'py, Self>,
+        isolates: bool,
+        empties: bool,
+        connected: bool,
+        relabel: bool,
+        in_place: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let py = slf.py();
+        let s = if in_place {
+            slf.clone().into_any()
+        } else {
+            slf.call_method0("copy")?
+        };
+        if !empties {
+            let empty = s.getattr("edges")?.call_method0("empty")?;
+            s.call_method1("remove_simplex_ids_from", (empty,))?;
+        }
+        if !isolates {
+            let lonely = s.getattr("nodes")?.call_method0("isolates")?;
+            s.call_method1("remove_nodes_from", (lonely,))?;
+        }
+        let xgi = py.import("hypergraph_rs")?;
+        let kwargs = PyDict::new(py);
+        kwargs.set_item("in_place", true)?;
+        if connected {
+            xgi.getattr("largest_connected_hypergraph")?
+                .call((&s,), Some(&kwargs))?;
+        }
+        if relabel {
+            xgi.getattr("convert_labels_to_integers")?
+                .call((&s,), Some(&kwargs))?;
+        }
+        Ok(s)
     }
 
     /// Pickle support: nodes, simplices in id order (faces included, so the rebuild adds none),
-    /// network attributes and the edge-id counter.
-    fn __reduce__(&self, py: Python<'_>) -> PyResult<Py<PyTuple>> {
-        let nodes = PyDict::new(py);
-        for nid in self.inner.node_ids() {
-            let Some(obj) = self.node_ids.get_obj(py, &nid) else {
-                continue;
-            };
-            let attrs = match self.inner.node_attrs(&nid).cloned() {
-                Some(Value::Object(m)) => Value::Object(m),
-                _ => Value::Object(serde_json::Map::new()),
-            };
-            nodes.set_item(obj, json_to_py(py, &attrs)?)?;
-        }
-        let edges = PyList::empty(py);
-        for eid in self.inner.edge_ids() {
-            let Some(obj) = self.edge_ids.get_obj(py, &eid) else {
-                continue;
-            };
-            let members_list = PyList::empty(py);
-            for nid in self.inner.members(&eid).unwrap_or_default() {
-                if let Some(o) = self.node_ids.get_obj(py, &nid) {
-                    members_list.append(o)?;
-                }
-            }
-            let attrs = match self.inner.edge_attrs(&eid).cloned() {
-                Some(Value::Object(m)) => Value::Object(m),
-                _ => Value::Object(serde_json::Map::new()),
-            };
-            edges.append(PyTuple::new(
-                py,
-                [obj, members_list.into_any(), json_to_py(py, &attrs)?],
-            )?)?;
-        }
-        let net = PyDict::new(py);
-        for (k, v) in &self.net_attr {
-            net.set_item(k, json_to_py(py, v)?)?;
-        }
-        let state = PyDict::new(py);
-        state.set_item("nodes", nodes)?;
-        state.set_item("edges", edges)?;
-        state.set_item("net_attr", net)?;
-        state.set_item("edge_uid", self.inner.next_edge_id())?;
-
-        let func = py
-            .import("hypergraph_rs")?
-            .getattr("_reconstruct_simplicial_complex")?;
-        Ok(PyTuple::new(py, [func.into_any(), PyTuple::new(py, [state])?.into_any()])?.unbind())
-    }
-
-    /// `S.nodes` — the `NodeView` proxy (mirrors Task 5's `PyNodeView`, scoped to this complex).
-    #[getter]
-    fn nodes(slf: Py<Self>) -> PySCNodeView {
-        PySCNodeView { sc: slf, ids: None }
-    }
-
-    /// `S.edges` — the `EdgeView` proxy (mirrors Task 5's `PyEdgeView`, scoped to this complex).
-    #[getter]
-    fn edges(slf: Py<Self>) -> PySCEdgeView {
-        PySCEdgeView { sc: slf, ids: None }
+    /// network attributes and the edge-id counter, rebuilt by `_reconstruct_simplicial_complex`.
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyTuple>> {
+        let state = slf.as_super().borrow().pickle_state(slf.py())?;
+        crate::hypergraph::reduce_with_class(
+            slf.as_any(),
+            state,
+            "_reconstruct_simplicial_complex",
+            &slf.py().get_type::<PySimplicialComplex>(),
+        )
     }
 }
 
 impl PySimplicialComplex {
-    /// The core's `assert_not_frozen()` PANICS rather than returning a `Result` — check here
-    /// first so a frozen-complex mutation raises `XGIError` instead of crashing the process
-    /// (same pattern as `PyHypergraph::frozen_check`).
-    fn frozen_check(&self) -> PyResult<()> {
-        if self.inner.is_frozen() {
-            Err(xgi_error("Frozen higher-order network can't be modified"))
-        } else {
-            Ok(())
-        }
-    }
-
-    /// Build a `PySimplicialComplex` from a core complex whose String node/edge keys are
-    /// decimal integers (as produced by `random_simplicial_complex` — Task 10) — registers
-    /// them as Python `int`s, preserving insertion order.
+    /// A new complex around the hypergraph of a core complex whose node and simplex ids are
+    /// decimal integers (as `random_simplicial_complex` makes them): registers them as Python
+    /// `int`s, in order.
     pub fn from_core_with_int_ids(
         py: Python<'_>,
         core: CoreSC<Value, Value, Value>,
-    ) -> PyResult<Self> {
-        let mut node_ids = PyIdMap::new();
-        for nid in core.node_ids() {
-            node_ids.intern(&int_or_str_pyobj(py, &nid)?)?;
+    ) -> PyResult<Py<PySimplicialComplex>> {
+        let mut base = PyHypergraph::empty();
+        let inner = core.into_hypergraph();
+        for nid in inner.node_ids() {
+            base.node_ids
+                .bind(&int_or_str_pyobj(py, &nid)?, nid.clone())?;
         }
-        let mut edge_ids = PyIdMap::new();
-        for eid in core.edge_ids() {
-            edge_ids.intern(&int_or_str_pyobj(py, &eid)?)?;
+        for eid in inner.edge_ids() {
+            base.edge_ids
+                .bind(&int_or_str_pyobj(py, &eid)?, eid.clone())?;
         }
-        Ok(Self {
-            inner: core,
-            node_ids,
-            edge_ids,
-            net_attr: serde_json::Map::new(),
-        })
+        base.inner = inner;
+        Py::new(
+            py,
+            PyClassInitializer::from(base).add_subclass(PySimplicialComplex {}),
+        )
     }
+}
 
+/// The complex's operations on the hypergraph a `SimplicialComplex` extends.
+impl PyHypergraph {
     /// Accepts a simplex list, a `{idx: members}` dict, another `SimplicialComplex`, or a
     /// `Hypergraph` (each of the hypergraph's edges becomes a simplex, closing under faces —
     /// XGI parity: `convert.to_simplicial_complex`). numpy/pandas inputs are a documented
     /// exclusion (matches `PyHypergraph::ingest`'s deviation).
-    fn ingest(&mut self, py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<()> {
+    fn sc_ingest(&mut self, py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<()> {
         // XGI 1.1 `to_simplicial_complex`: a list is handed whole to `add_simplices_from` (format detection
         // included); a dict is handed over as the pairs `(members, uid)`, the pair form of the list path
         // (`from_simplex_dict`), not the dict form.
         if let Ok(list) = data.cast::<PyList>() {
-            return self.add_simplices_impl(py, list.as_any(), None, true, None);
+            return self.sc_add_simplices(py, list.as_any(), None, None);
         }
         if let Ok(dict) = data.cast::<PyDict>() {
             let pairs = PyList::empty(py);
             for (idx, members) in dict.iter() {
                 pairs.append(PyTuple::new(py, [members, idx])?)?;
             }
-            return self.add_simplices_impl(py, pairs.as_any(), None, true, None);
+            return self.sc_add_simplices(py, pairs.as_any(), None, None);
         }
-        if let Ok(other) = data.extract::<PyRef<PySimplicialComplex>>() {
-            self.inner = other.inner.copy();
-            self.node_ids = other.node_ids.clone_via_py(py);
-            self.edge_ids = other.edge_ids.clone_via_py(py);
-            self.net_attr = other.net_attr.clone();
+        if data.is_instance_of::<PySimplicialComplex>() {
+            let other = data.cast::<PyHypergraph>()?.borrow();
+            *self = other.clone_data(py);
             return Ok(());
         }
         if let Ok(hg) = data.extract::<PyRef<PyHypergraph>>() {
+            // XGI 1.1 `to_simplicial_complex`: the nodes with their attributes first, then
+            // `add_simplices_from((members, id, attrs) for each edge)`, so the edges keep their ids
+            // and attributes and are numbered before any face they lack.
+            for nid in hg.inner.node_ids() {
+                let Some(obj) = hg.node_ids.get_obj(py, &nid) else {
+                    continue;
+                };
+                let key = self.node_ids.intern(&obj)?;
+                let attrs = hg
+                    .inner
+                    .node_attrs(&nid)
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+                self.inner.add_node(&key, attrs);
+            }
+            let bunch = PyList::empty(py);
             for eid in hg.inner.edge_ids() {
                 let member_objs: Vec<Bound<PyAny>> = hg
                     .inner
@@ -588,16 +510,22 @@ impl PySimplicialComplex {
                     .iter()
                     .filter_map(|nid| hg.node_ids.get_obj(py, nid))
                     .collect();
-                let members_list = PyList::new(py, &member_objs)?;
-                self.add_simplex_impl_attrs(
+                let Some(id_obj) = hg.edge_ids.get_obj(py, &eid) else {
+                    continue;
+                };
+                let attrs = match hg.inner.edge_attrs(&eid) {
+                    Some(v @ Value::Object(_)) => json_to_py(py, v)?,
+                    _ => PyDict::new(py).into_any(),
+                };
+                // XGI hands over `ee.members(e)`, a set: its order is the one the faces follow.
+                bunch.append(PyTuple::new(
                     py,
-                    members_list.as_any(),
-                    None,
-                    serde_json::Map::new(),
-                    true,
-                    false,
-                )?;
+                    [PySet::new(py, &member_objs)?.into_any(), id_obj, attrs],
+                )?)?;
             }
+            self.sc_add_simplices(py, bunch.as_any(), None, None)?;
+            // XGI copies the network attributes of another complex but not of a hypergraph; here
+            // both are copied, as `Hypergraph(H)` copies them (D55).
             self.net_attr = hg.net_attr.clone();
             return Ok(());
         }
@@ -606,130 +534,208 @@ impl PySimplicialComplex {
         ))
     }
 
-    fn add_simplex_impl(
+    /// XGI's `SimplicialComplex.remove_node`: the node and every simplex that holds it.
+    fn sc_remove_node(&mut self, n: &Bound<'_, PyAny>) -> PyResult<()> {
+        self.frozen_check()?;
+        let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
+        let core = self
+            .node_ids
+            .get_key(n)?
+            .ok_or_else(|| id_not_found(&repr))?;
+        let edges = self.inner.memberships(&core).unwrap_or_default();
+        self.inner
+            .remove_node(&core, true, true)
+            .map_err(|_| id_not_found(&repr))?;
+        self.node_ids.forget(&core);
+        self.forget_removed_edges(&edges);
+        Ok(())
+    }
+
+    /// Register the ids a core function added: an auto-assigned id as a Python `int` bound to
+    /// exactly that core id; an id the caller interned before the call is already known.
+    fn sc_register(&mut self, py: Python<'_>, added: &[String]) -> PyResult<()> {
+        for eid in added {
+            if self.edge_ids.get_obj(py, eid).is_none() {
+                self.edge_ids
+                    .bind(&int_or_str_pyobj(py, eid)?, eid.clone())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `add_simplex`, as XGI 1.1 writes it: the members become a frozenset first, whose order
+    /// the new nodes are added in; then the simplex, then its missing faces in XGI's order.
+    fn sc_add_simplex(
         &mut self,
         py: Python<'_>,
         members: &Bound<'_, PyAny>,
         idx: Option<&Bound<'_, PyAny>>,
         attr: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<()> {
+        self.frozen_check()?;
+        let fs = py
+            .import("builtins")?
+            .getattr("frozenset")?
+            .call1((members,))
+            .map_err(|_| PyTypeError::new_err("The simplex cannot be cast to a frozenset."))?;
+        let objs: Vec<Bound<PyAny>> = fs.try_iter()?.collect::<PyResult<_>>()?;
         let mut e_attrs = serde_json::Map::new();
         if let Some(a) = attr {
             for (k, v) in a.iter() {
                 e_attrs.insert(k.str()?.to_string(), py_any_to_json(&v)?);
             }
         }
-        self.add_simplex_impl_attrs2(py, members, idx, e_attrs, false, true, true)
+        if self.sc_add_top(py, &objs, &fs, idx, e_attrs, false, true)? {
+            let faces = PyList::empty(py);
+            push_subfaces(py, &faces, &objs)?;
+            self.sc_add_collected_faces(py, &faces, None)?;
+        }
+        Ok(())
     }
 
-    /// `add_simplices_from`'s per-item entry point: `attr` is already a merged JSON map (base
-    /// kwargs + per-item attrs), and the duplicate-uid warning gets the trailing period XGI's
-    /// `add_simplices_from` uses (vs. `add_simplex`'s, which omits it).
-    fn add_simplex_impl_attrs(
-        &mut self,
-        py: Python<'_>,
-        members: &Bound<'_, PyAny>,
-        idx: Option<&Bound<'_, PyAny>>,
-        attr: serde_json::Map<String, Value>,
-        with_faces: bool,
-        none_check: bool,
-    ) -> PyResult<()> {
-        self.add_simplex_impl_attrs2(py, members, idx, attr, true, with_faces, none_check)
-    }
-
-    /// `none_check` is true for the two XGI paths that go through `_add_simplex` (`add_simplex` and the dict
-    /// form of `add_simplices_from`): they refuse `None` as a new node. The list forms add nodes inline
-    /// and accept it.
+    /// Add one simplex, `objs` (in the order its new nodes are added), without its faces.
+    /// Returns whether it was added. In XGI's order: a simplex already in the complex is skipped
+    /// silently; a taken `idx` warns, `shown` giving the members as the warning prints them (the
+    /// period at its end is `add_simplices_from`'s, `add_simplex` has none); `none_check` refuses
+    /// `None` as a new node, as XGI's `_add_simplex` does (`add_simplex` and the dict form of
+    /// `add_simplices_from`; the list forms add their nodes inline and accept it).
     #[allow(clippy::too_many_arguments)]
-    fn add_simplex_impl_attrs2(
+    fn sc_add_top(
         &mut self,
         py: Python<'_>,
-        members: &Bound<'_, PyAny>,
+        objs: &[Bound<'_, PyAny>],
+        shown: &Bound<'_, PyAny>,
         idx: Option<&Bound<'_, PyAny>>,
         e_attrs: serde_json::Map<String, Value>,
-        warn_with_period: bool,
-        with_faces: bool,
+        with_period: bool,
         none_check: bool,
-    ) -> PyResult<()> {
+    ) -> PyResult<bool> {
         self.frozen_check()?;
-        let mut member_objs: Vec<Bound<PyAny>> = Vec::new();
-        match members.try_iter() {
-            Ok(it) => {
-                for m in it {
-                    member_objs.push(m?);
-                }
+        let mut known = Vec::with_capacity(objs.len());
+        for o in objs {
+            match self.node_ids.get_key(o)? {
+                Some(k) => known.push(k),
+                None => break,
             }
-            // XGI 1.1: `add_simplex` cannot cast the members to a frozenset (TypeError);
-            // `add_simplices_from` finds them not iterable (ValueError). Both before any change.
-            Err(_) if warn_with_period => {
-                return Err(PyValueError::new_err("Invalid ebunch format"))
-            }
-            Err(_) => {
-                return Err(PyTypeError::new_err(
-                    "The simplex cannot be cast to a frozenset.",
-                ))
-            }
+        }
+        if known.len() == objs.len() && closure::has_simplex(&self.inner, &known) {
+            return Ok(false);
         }
         if let Some(o) = idx {
             if self.edge_ids.get_key(o)?.is_some() {
                 // XGI parity: duplicate simplex uid -> warn + no-op
                 // (simplicialcomplex.py:314: "uid {idx} already exists, cannot add simplex {members}").
-                let set = PySet::new(py, &member_objs)?;
-                let dot = if warn_with_period { "." } else { "" };
+                let dot = if with_period { "." } else { "" };
                 let msg = format!(
                     "uid {} already exists, cannot add simplex {}{dot}",
                     o.str()?,
-                    set.repr()?
+                    shown.repr()?
                 );
                 let warnings = py.import("warnings")?;
                 warnings.call_method1(
                     "warn",
                     (msg, py.get_type::<pyo3::exceptions::PyUserWarning>()),
                 )?;
-                return Ok(());
+                return Ok(false);
             }
         }
 
         // XGI's `_add_simplex` raises when None is a member and not yet a node, after the duplicate
         // checks. XGI leaves an edge id with an empty set behind; here nothing is added.
         if none_check
-            && member_objs.iter().any(|m| m.is_none())
+            && objs.iter().any(|m| m.is_none())
             && self.node_ids.get_key(&py.None().into_bound(py))?.is_none()
         {
             return Err(PyValueError::new_err("None cannot be a node"));
         }
-        let mut core_members = Vec::new();
-        for m in &member_objs {
+        let mut core_members = Vec::with_capacity(objs.len());
+        for m in objs {
             core_members.push(self.node_ids.intern(m)?);
         }
         let requested_core = match idx {
             Some(o) => Some(self.edge_ids.intern(o)?),
             None => None,
         };
-
-        let added = if with_faces {
-            self.inner
-                .add_simplex(core_members, requested_core, Value::Object(e_attrs))
-        } else {
-            self.inner.add_simplex_without_faces(
-                core_members,
-                requested_core,
-                Value::Object(e_attrs),
-            )
-        };
-        added.map_err(|e| xgi_error(format!("{e:?}")))?;
-        self.register_new_edge_ids(py)
+        let added = closure::add_simplex_without_faces(
+            &mut self.inner,
+            core_members,
+            requested_core.clone(),
+            Value::Object(e_attrs),
+        );
+        // Not added after all: the id interned for it above names nothing.
+        if let Some(id) = requested_core {
+            if !self.inner.has_edge(&id) {
+                self.edge_ids.forget(&id);
+            }
+        }
+        if added.is_empty() {
+            return Ok(false);
+        }
+        self.sc_register(py, &added)?;
+        Ok(true)
     }
 
-    /// The body of `add_simplices_from`. `with_faces` is false only for a weighted bunch that ended in
-    /// an error: XGI adds the subfaces after its loop, so the simplices read so far are left without them.
-    fn add_simplices_impl(
+    /// Add the faces XGI collected in `faces` (a list of tuples of nodes), as XGI does after its
+    /// loop: through a Python `set`, in that set's order, each one not yet in the complex with the
+    /// next free id. That order follows the hashes of the faces: for integer nodes it is the same
+    /// in every run; for strings it depends on `PYTHONHASHSEED`, as in XGI. Two departures: a
+    /// face with fewer than two distinct nodes (from a simplex given with a repeated node) is not
+    /// added (D59), and with `max_size` (`max_order + 1`) a larger face is not added (D44).
+    fn sc_add_collected_faces(
+        &mut self,
+        py: Python<'_>,
+        faces: &Bound<'_, PyList>,
+        max_size: Option<usize>,
+    ) -> PyResult<()> {
+        if faces.is_empty() {
+            return Ok(());
+        }
+        let unique = py.import("builtins")?.getattr("set")?.call1((faces,))?;
+        let mut ordered: Vec<Vec<String>> = Vec::new();
+        for face in unique.try_iter()? {
+            let face = face?;
+            let distinct = PySet::new(py, face.try_iter()?.collect::<PyResult<Vec<_>>>()?)?.len();
+            if distinct < 2 || max_size.is_some_and(|m| distinct > m) {
+                continue;
+            }
+            let mut keys = Vec::with_capacity(distinct);
+            for n in face.try_iter()? {
+                keys.push(self.node_ids.intern(&n?)?);
+            }
+            ordered.push(keys);
+        }
+        let added = closure::add_faces(&mut self.inner, ordered);
+        self.sc_register(py, &added)
+    }
+
+    /// The body of `add_simplices_from`. XGI adds every simplex of the bunch first, collecting
+    /// their faces, and adds the faces after its loop, so the simplices given are numbered before
+    /// any face. When the bunch stops part-way with an error, the faces of the simplices added so
+    /// far are still added before it is raised, so the complex stays closed; XGI leaves them out
+    /// (D54).
+    fn sc_add_simplices(
         &mut self,
         py: Python<'_>,
         ebunch_to_add: &Bound<'_, PyAny>,
         attr: Option<&Bound<'_, PyDict>>,
-        with_faces: bool,
         max_order: Option<i64>,
+    ) -> PyResult<()> {
+        let faces = PyList::empty(py);
+        let read = self.sc_read_simplices(py, ebunch_to_add, attr, max_order, &faces);
+        let max_size = max_order.map(|k| k.saturating_add(1).max(0) as usize);
+        self.sc_add_collected_faces(py, &faces, max_size)?;
+        read
+    }
+
+    /// `add_simplices_from`'s loop: adds each simplex without its faces and appends the faces XGI
+    /// collects for it to `faces`.
+    fn sc_read_simplices(
+        &mut self,
+        py: Python<'_>,
+        ebunch_to_add: &Bound<'_, PyAny>,
+        attr: Option<&Bound<'_, PyDict>>,
+        max_order: Option<i64>,
+        faces: &Bound<'_, PyList>,
     ) -> PyResult<()> {
         let mut base_attr = serde_json::Map::new();
         if let Some(a) = &attr {
@@ -748,23 +754,33 @@ impl PySimplicialComplex {
                 }
                 // XGI checks the id before `max_order`: a taken id warns, through the call below.
                 if self.edge_ids.get_key(&idx)?.is_none()
-                    && self.add_truncated(py, &members, max_order, with_faces, false)?
+                    && self.sc_add_truncated(py, &members, max_order, false, faces)?
                 {
                     continue;
                 }
-                py.import("builtins")?
+                // XGI's `has_simplex(members)` comes first and casts the members to a set, so
+                // members that are not iterable, or hold an unhashable node, raise CPython's own
+                // TypeError here.
+                let fs = py
+                    .import("builtins")?
                     .getattr("frozenset")?
                     .call1((&members,))?;
-                // XGI's dict form calls `_add_simplex(frozenset(members), idx)` with no keyword attributes:
-                // `add_simplices_from({'a': [1, 2]}, color='red')` sets no colour on 'a'.
-                self.add_simplex_impl_attrs(
+                let objs: Vec<Bound<PyAny>> = fs.try_iter()?.collect::<PyResult<_>>()?;
+                // XGI's dict form calls `_add_simplex(frozenset(members), idx)` with no keyword
+                // attributes (`add_simplices_from({'a': [1, 2]}, color='red')` sets no colour on 'a'),
+                // and collects `_subfaces(members)`, in the order of the members as given.
+                if self.sc_add_top(
                     py,
+                    &objs,
                     &members,
                     Some(&idx),
                     serde_json::Map::new(),
-                    with_faces,
                     true,
-                )?;
+                    true,
+                )? {
+                    let given: Vec<Bound<PyAny>> = members.try_iter()?.collect::<PyResult<_>>()?;
+                    push_subfaces(py, faces, &given)?;
+                }
             }
             return Ok(());
         }
@@ -871,9 +887,22 @@ impl PySimplicialComplex {
                     (current.get_item(0)?, Some(current.get_item(1)?), m)
                 }
             };
+            // XGI checks that the members are iterable, then skips an empty simplex, which spends
+            // no id. XGI cannot reach an empty FIRST simplex: its format sniffing raises
+            // IndexError on it (D60); here it is skipped as any other is.
+            if members.try_iter().is_err() {
+                return Err(PyValueError::new_err("Invalid ebunch format"));
+            }
+            if !members.is_truthy()? {
+                match iter.next() {
+                    Some(r) => current = r?,
+                    None => break,
+                }
+                continue;
+            }
             // XGI spends an auto id on the dropped simplex in formats 1 and 3.
             let spend_id = matches!(fmt, Fmt::One | Fmt::Three);
-            if self.add_truncated(py, &members, max_order, with_faces, spend_id)? {
+            if self.sc_add_truncated(py, &members, max_order, spend_id, faces)? {
                 match iter.next() {
                     Some(r) => current = r?,
                     None => break,
@@ -884,7 +913,10 @@ impl PySimplicialComplex {
             for (k, v) in extra_attrs {
                 merged.insert(k, v);
             }
-            self.add_simplex_impl_attrs(py, &members, idx.as_ref(), merged, with_faces, false)?;
+            let objs: Vec<Bound<PyAny>> = members.try_iter()?.collect::<PyResult<_>>()?;
+            if self.sc_add_top(py, &objs, &members, idx.as_ref(), merged, true, false)? {
+                push_subfaces(py, faces, &objs)?;
+            }
 
             match iter.next() {
                 Some(r) => current = r?,
@@ -897,17 +929,17 @@ impl PySimplicialComplex {
     /// `max_order` truncation for `add_simplices_from`. Returns false, changing nothing, when the
     /// simplex is added as usual: no `max_order`, it fits (at most `max_order + 1` members), it is
     /// empty, or it is already in the complex (XGI checks those two first and skips the simplex).
-    /// Otherwise the simplex itself is dropped and its faces of order at most `max_order` are added
-    /// without attributes; with `max_order < 1` that leaves only its nodes. XGI 1.1 adds every proper
-    /// face of size >= 2 instead, whatever `max_order` is (D44). `spend_id` gives the dropped simplex
-    /// the next auto id first, so the faces come after it.
-    fn add_truncated(
+    /// Otherwise the simplex itself is dropped and, as in XGI, its proper faces of size >= 2 go
+    /// onto `faces`; after the loop only those of order at most `max_order` are added (D44), and
+    /// with `max_order < 1` only its nodes are added, at once. `spend_id` gives the dropped
+    /// simplex the next auto id first.
+    fn sc_add_truncated(
         &mut self,
         py: Python<'_>,
         members: &Bound<'_, PyAny>,
         max_order: Option<i64>,
-        with_faces: bool,
         spend_id: bool,
+        faces: &Bound<'_, PyList>,
     ) -> PyResult<bool> {
         let Some(k) = max_order else {
             return Ok(false);
@@ -930,7 +962,7 @@ impl PySimplicialComplex {
                 None => break,
             }
         }
-        if keys.len() == objs.len() && self.inner.has_simplex(&keys) {
+        if keys.len() == objs.len() && closure::has_simplex(&self.inner, &keys) {
             return Ok(false);
         }
         self.frozen_check()?;
@@ -938,8 +970,7 @@ impl PySimplicialComplex {
             let next = self.inner.next_edge_id();
             self.inner.update_uid_counter(next);
         }
-        let size = k.saturating_add(1);
-        if size < 2 {
+        if k < 1 {
             for o in &objs {
                 let key = self.node_ids.intern(o)?;
                 if !self.inner.has_node(&key) {
@@ -949,468 +980,35 @@ impl PySimplicialComplex {
             }
             return Ok(true);
         }
-        let size = size as usize;
-        // Every `size`-subset in lexicographic index order; each brings its own faces.
-        let mut pick: Vec<usize> = (0..size).collect();
-        loop {
-            let face = PyTuple::new(py, pick.iter().map(|&i| &objs[i]))?;
-            self.add_simplex_impl_attrs(
-                py,
-                face.as_any(),
-                None,
-                serde_json::Map::new(),
-                with_faces,
-                false,
-            )?;
-            let Some(i) = (0..size).rev().find(|&i| pick[i] != i + objs.len() - size) else {
-                break;
-            };
-            pick[i] += 1;
-            for j in i + 1..size {
-                pick[j] = pick[j - 1] + 1;
+        // XGI: `faces += list(powerset(members, include_singletons=False))`, sizes 2 to len - 1.
+        let combinations = py.import("itertools")?.getattr("combinations")?;
+        let tuple = PyTuple::new(py, &objs)?;
+        for size in 2..objs.len() {
+            for face in combinations.call1((&tuple, size))?.try_iter()? {
+                faces.append(face?)?;
             }
         }
         Ok(true)
     }
-
-    /// Register every core edge id not yet known to `self.edge_ids` as a fresh Python `int` id —
-    /// covers auto-assigned top-simplex ids and every auto-assigned face id `add_simplex`/`close`
-    /// minted underneath (the core does not report which ids it created).
-    fn register_new_edge_ids(&mut self, py: Python<'_>) -> PyResult<()> {
-        for eid in self.inner.edge_ids() {
-            if self.edge_ids.get_obj(py, &eid).is_none() {
-                self.edge_ids.intern(&int_or_str_pyobj(py, &eid)?)?;
-            }
-        }
-        Ok(())
-    }
 }
 
-// ---------------------------------------------------------------------------------------------
-// NodeView / EdgeView (scoped to a SimplicialComplex)
-// ---------------------------------------------------------------------------------------------
-
-#[pyclass(name = "SCNodeView", module = "hypergraph_rs")]
-pub struct PySCNodeView {
-    pub sc: Py<PySimplicialComplex>,
-    /// `None` = every node; `Some` = a group returned by `duplicate_groups`.
-    pub ids: Option<Vec<String>>,
-}
-
-impl PySCNodeView {
-    fn effective_ids(&self, sc: &PySimplicialComplex) -> Vec<String> {
-        self.ids.clone().unwrap_or_else(|| sc.inner.node_ids())
-    }
-}
-
-#[pymethods]
-impl PySCNodeView {
-    fn __len__(&self, py: Python<'_>) -> usize {
-        let sc = self.sc.borrow(py);
-        self.effective_ids(&sc).len()
-    }
-
-    /// `S.nodes(bunch)` — a sub-view scoped to `bunch`, ordered by the global node order. XGI
-    /// parity: `IDView.__call__` → `from_view` (xgi/core/views.py), which raises `IDNotFound` for
-    /// an id not in the complex.
-    fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PySCNodeView> {
-        let sc = self.sc.borrow(py);
-        let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for item in bunch.try_iter()? {
-            let item = item?;
-            let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
-            let core = sc
-                .node_ids
-                .get_key(&item)?
-                .ok_or_else(|| id_not_found(&repr))?;
-            wanted.insert(core);
+/// XGI's `_subfaces(simplex)`, appended to `faces`: the tuples of `objs` of sizes `len - 1` down
+/// to 2, each size in `itertools.combinations` order.
+fn push_subfaces(
+    py: Python<'_>,
+    faces: &Bound<'_, PyList>,
+    objs: &[Bound<'_, PyAny>],
+) -> PyResult<()> {
+    let combinations = py.import("itertools")?.getattr("combinations")?;
+    let tuple = PyTuple::new(py, objs)?;
+    let mut size = objs.len().saturating_sub(1);
+    while size >= 2 {
+        for face in combinations.call1((&tuple, size))?.try_iter()? {
+            faces.append(face?)?;
         }
-        let ids: Vec<String> = sc
-            .inner
-            .node_ids()
-            .into_iter()
-            .filter(|i| wanted.contains(i))
-            .collect();
-        Ok(PySCNodeView {
-            sc: self.sc.clone_ref(py),
-            ids: Some(ids),
-        })
+        size -= 1;
     }
-
-    fn __iter__(&self, py: Python<'_>) -> PyResult<Py<pyo3::types::PyIterator>> {
-        let sc = self.sc.borrow(py);
-        let items: Vec<Py<PyAny>> = self
-            .effective_ids(&sc)
-            .iter()
-            .filter_map(|c| sc.node_ids.get_obj(py, c).map(|o| o.unbind()))
-            .collect();
-        drop(sc);
-        Ok(PyList::new(py, items)?.into_any().try_iter()?.unbind())
-    }
-
-    fn __contains__(&self, py: Python<'_>, n: &Bound<'_, PyAny>) -> bool {
-        let sc = self.sc.borrow(py);
-        match sc.node_ids.get_key(n) {
-            Ok(Some(k)) => self.effective_ids(&sc).contains(&k),
-            _ => false,
-        }
-    }
-
-    /// `S.nodes.memberships(n=None, dtype=dict)`: the SET of simplex ids of `n`, or, without `n`, the
-    /// sets of every node of this view as a dict (the default) or a list in view order; any other
-    /// `dtype` raises `XGIError("Unrecognized dtype ...")`, as on a hypergraph's node view.
-    #[pyo3(signature = (n=None, dtype=None))]
-    fn memberships(
-        &self,
-        py: Python<'_>,
-        n: Option<&Bound<'_, PyAny>>,
-        dtype: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Py<PyAny>> {
-        let sc = self.sc.borrow(py);
-        let set_of = |nid: &str| -> PyResult<Bound<'_, PySet>> {
-            let set = PySet::empty(py)?;
-            for e in sc.inner.memberships(nid).unwrap_or_default() {
-                if let Some(o) = sc.edge_ids.get_obj(py, &e) {
-                    set.add(o)?;
-                }
-            }
-            Ok(set)
-        };
-        match n {
-            Some(n) => {
-                let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
-                let core = sc.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))?;
-                Ok(set_of(&core)?.into_any().unbind())
-            }
-            None => {
-                let as_dict = crate::views::node_dtype_is_dict(py, dtype)?;
-                let d = PyDict::new(py);
-                for nid in self.effective_ids(&sc) {
-                    let Some(obj) = sc.node_ids.get_obj(py, &nid) else {
-                        continue;
-                    };
-                    d.set_item(obj, set_of(&nid)?)?;
-                }
-                if as_dict {
-                    Ok(d.into_any().unbind())
-                } else {
-                    Ok(d.values().into_any().unbind())
-                }
-            }
-        }
-    }
-
-    /// `S.nodes.duplicate_groups()`: groups of nodes with the same edge memberships. Like XGI's
-    /// `IDView.duplicate_groups` (xgi/core/views.py), which iterates the whole network's ids
-    /// (`self._id_dict`), it groups the whole complex whatever this view is scoped to.
-    fn duplicate_groups(&self, py: Python<'_>) -> Vec<PySCNodeView> {
-        let sc = self.sc.borrow(py);
-        let groups = sc.inner.node_duplicate_groups();
-        drop(sc);
-        groups
-            .into_iter()
-            .map(|g| PySCNodeView {
-                sc: self.sc.clone_ref(py),
-                ids: Some(g),
-            })
-            .collect()
-    }
-
-    /// Sub-view of nodes that duplicate an earlier one (same edge-membership set).
-    fn duplicates(&self, py: Python<'_>) -> PyResult<Py<PyList>> {
-        let sc = self.sc.borrow(py);
-        use std::collections::BTreeMap;
-        let mut groups: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
-        for nid in sc.inner.node_ids() {
-            let mut memberships: Vec<String> = sc
-                .inner
-                .edge_ids()
-                .into_iter()
-                .filter(|eid| sc.inner.members(eid).unwrap_or_default().contains(&nid))
-                .collect();
-            memberships.sort();
-            groups.entry(memberships).or_default().push(nid);
-        }
-        let mut dups: Vec<String> = Vec::new();
-        for group in groups.values() {
-            if group.len() > 1 {
-                let mut sorted = group.clone();
-                sorted.sort();
-                dups.extend(sorted.into_iter().skip(1));
-            }
-        }
-        let list = PyList::empty(py);
-        for nid in dups {
-            if let Some(obj) = sc.node_ids.get_obj(py, &nid) {
-                list.append(obj)?;
-            }
-        }
-        Ok(list.unbind())
-    }
-}
-
-#[pyclass(name = "SCEdgeView", module = "hypergraph_rs")]
-pub struct PySCEdgeView {
-    pub sc: Py<PySimplicialComplex>,
-    pub ids: Option<Vec<String>>,
-}
-
-impl PySCEdgeView {
-    fn effective_ids(&self, sc: &PySimplicialComplex) -> Vec<String> {
-        self.ids.clone().unwrap_or_else(|| sc.inner.edge_ids())
-    }
-}
-
-#[pymethods]
-impl PySCEdgeView {
-    fn __len__(&self, py: Python<'_>) -> usize {
-        let sc = self.sc.borrow(py);
-        self.effective_ids(&sc).len()
-    }
-
-    /// `S.edges(bunch)` — a sub-view scoped to `bunch`, ordered by the global edge order.
-    fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PySCEdgeView> {
-        let sc = self.sc.borrow(py);
-        let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for item in bunch.try_iter()? {
-            let item = item?;
-            let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
-            let core = sc
-                .edge_ids
-                .get_key(&item)?
-                .ok_or_else(|| id_not_found(&repr))?;
-            wanted.insert(core);
-        }
-        let ids: Vec<String> = sc
-            .inner
-            .edge_ids()
-            .into_iter()
-            .filter(|i| wanted.contains(i))
-            .collect();
-        Ok(PySCEdgeView {
-            sc: self.sc.clone_ref(py),
-            ids: Some(ids),
-        })
-    }
-
-    fn __iter__(&self, py: Python<'_>) -> PyResult<Py<pyo3::types::PyIterator>> {
-        let sc = self.sc.borrow(py);
-        let items: Vec<Py<PyAny>> = self
-            .effective_ids(&sc)
-            .iter()
-            .filter_map(|c| sc.edge_ids.get_obj(py, c).map(|o| o.unbind()))
-            .collect();
-        drop(sc);
-        Ok(PyList::new(py, items)?.into_any().try_iter()?.unbind())
-    }
-
-    fn __contains__(&self, py: Python<'_>, e: &Bound<'_, PyAny>) -> bool {
-        let sc = self.sc.borrow(py);
-        match sc.edge_ids.get_key(e) {
-            Ok(Some(core)) => self.effective_ids(&sc).contains(&core),
-            _ => false,
-        }
-    }
-
-    /// `S.edges.members(e=None, dtype=dict)` — node ids of simplex `e` (a SET), or all simplices
-    /// as a list/dict of sets when `e` is omitted.
-    #[pyo3(signature = (e=None, dtype=None))]
-    fn members(
-        &self,
-        py: Python<'_>,
-        e: Option<&Bound<'_, PyAny>>,
-        dtype: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Py<PyAny>> {
-        let sc = self.sc.borrow(py);
-        // XGI parity: SimplicialComplex simplex-member sets are `frozenset`s (immutable, hashable
-        // — `set(S.edges.members())` must work), unlike Hypergraph's mutable-`set` edges.
-        let set_for = |py: Python<'_>, core: &str| -> PyResult<Py<pyo3::types::PyFrozenSet>> {
-            let members: Vec<Py<PyAny>> = sc
-                .inner
-                .members(core)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|nid| sc.node_ids.get_obj(py, nid).map(|o| o.unbind()))
-                .collect();
-            Ok(pyo3::types::PyFrozenSet::new(py, &members)?.unbind())
-        };
-        match e {
-            Some(e) => {
-                let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-                let core = sc.edge_ids.get_key(e)?.ok_or_else(|| id_not_found(&repr))?;
-                if !self.effective_ids(&sc).contains(&core) {
-                    return Err(id_not_found(&repr));
-                }
-                Ok(set_for(py, &core)?.into_any())
-            }
-            None => {
-                let is_dict = crate::views::PyEdgeView::dtype_is_valid(py, dtype)?;
-                if is_dict {
-                    let d = PyDict::new(py);
-                    for eid in self.effective_ids(&sc) {
-                        let Some(obj) = sc.edge_ids.get_obj(py, &eid) else {
-                            continue;
-                        };
-                        d.set_item(obj, set_for(py, &eid)?)?;
-                    }
-                    Ok(d.into_any().unbind())
-                } else {
-                    let list = PyList::empty(py);
-                    for eid in self.effective_ids(&sc) {
-                        list.append(set_for(py, &eid)?)?;
-                    }
-                    Ok(list.into_any().unbind())
-                }
-            }
-        }
-    }
-
-    /// `S.edges.filterby(stat, val, mode="eq")`: `stat` is `"size"`, `"order"` or, as on
-    /// `EdgeView.filterby`, the name of a simplex attribute (simplices without it are left out). `mode` is
-    /// one of `EdgeView.filterby`'s modes or a callable `mode(value, val) -> bool`.
-    #[pyo3(signature = (stat, val, mode=None), text_signature = "($self, stat, val, mode='eq')")]
-    fn filterby(
-        &self,
-        py: Python<'_>,
-        stat: &str,
-        val: Bound<'_, PyAny>,
-        mode: Option<Bound<'_, PyAny>>,
-    ) -> PyResult<PySCEdgeView> {
-        let mode_obj = mode.unwrap_or_else(|| pyo3::types::PyString::new(py, "eq").into_any());
-        let sc = self.sc.borrow(py);
-        let mut ids = Vec::new();
-        for eid in self.effective_ids(&sc) {
-            let size = sc.inner.members(&eid).map(|m| m.len()).unwrap_or(0) as i64;
-            let value: Bound<'_, PyAny> = match stat {
-                "size" => size.into_pyobject(py)?.into_any(),
-                "order" => (size - 1).into_pyobject(py)?.into_any(),
-                other => match sc
-                    .inner
-                    .edge_attrs(&eid)
-                    .and_then(|a| a.get(other))
-                    .cloned()
-                {
-                    Some(v) => json_to_py(py, &v)?,
-                    None => continue,
-                },
-            };
-            if crate::views::eval_mode(&mode_obj, &value, &val)? {
-                ids.push(eid);
-            }
-        }
-        drop(sc);
-        Ok(PySCEdgeView {
-            sc: self.sc.clone_ref(py),
-            ids: Some(ids),
-        })
-    }
-
-    /// `S.edges.duplicate_groups()`: groups of simplices with the same members (always empty for
-    /// a valid complex). Like XGI's `IDView.duplicate_groups` (xgi/core/views.py), which iterates the
-    /// whole network's ids (`self._id_dict`), it groups the whole complex whatever this view filters.
-    fn duplicate_groups(&self, py: Python<'_>) -> Vec<PySCEdgeView> {
-        let sc = self.sc.borrow(py);
-        let groups = sc.inner.edge_duplicate_groups();
-        drop(sc);
-        groups
-            .into_iter()
-            .map(|g| PySCEdgeView {
-                sc: self.sc.clone_ref(py),
-                ids: Some(g),
-            })
-            .collect()
-    }
-
-    /// Sub-view of edges that duplicate an earlier one (same member-set).
-    fn duplicates(&self, py: Python<'_>) -> PyResult<Py<PyList>> {
-        let sc = self.sc.borrow(py);
-        use std::collections::BTreeMap;
-        let mut groups: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
-        for eid in sc.inner.edge_ids() {
-            let mut mem = sc.inner.members(&eid).unwrap_or_default();
-            mem.sort();
-            groups.entry(mem).or_default().push(eid);
-        }
-        let mut dups: Vec<String> = Vec::new();
-        for group in groups.values() {
-            if group.len() > 1 {
-                let mut sorted = group.clone();
-                sorted.sort();
-                dups.extend(sorted.into_iter().skip(1));
-            }
-        }
-        let list = PyList::empty(py);
-        for eid in dups {
-            if let Some(obj) = sc.edge_ids.get_obj(py, &eid) {
-                list.append(obj)?;
-            }
-        }
-        Ok(list.unbind())
-    }
-
-    /// Sub-view of maximal simplices (not a face of any other simplex).
-    #[pyo3(signature = (strict=false))]
-    fn maximal(&self, py: Python<'_>, strict: bool) -> PyResult<Py<PyList>> {
-        let sc = self.sc.borrow(py);
-        let mut member_sets: Vec<(String, std::collections::BTreeSet<String>)> = sc
-            .inner
-            .edge_ids()
-            .into_iter()
-            .map(|eid| {
-                let m: std::collections::BTreeSet<String> = sc
-                    .inner
-                    .members(&eid)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .collect();
-                (eid, m)
-            })
-            .collect();
-        member_sets.sort_by(|a, b| a.0.cmp(&b.0));
-        let ids: Vec<String> = member_sets
-            .iter()
-            .filter(|(eid, m)| {
-                !member_sets.iter().any(|(other_eid, other_m)| {
-                    if other_eid == eid {
-                        return false;
-                    }
-                    let is_subset = m.is_subset(other_m);
-                    if strict {
-                        is_subset && m != other_m
-                    } else {
-                        is_subset
-                    }
-                })
-            })
-            .map(|(eid, _)| eid.clone())
-            .collect();
-        let list = PyList::empty(py);
-        for eid in sc.inner.edge_ids() {
-            if ids.contains(&eid) {
-                if let Some(obj) = sc.edge_ids.get_obj(py, &eid) {
-                    list.append(obj)?;
-                }
-            }
-        }
-        Ok(list.unbind())
-    }
-
-    /// `S.edges[e]` -> attribute dict.
-    fn __getitem__(&self, py: Python<'_>, e: &Bound<'_, PyAny>) -> PyResult<Py<PyDict>> {
-        let sc = self.sc.borrow(py);
-        let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = sc
-            .edge_ids
-            .get_key(e)?
-            .ok_or_else(|| crate::errors::id_not_found(&repr))?;
-        let d = PyDict::new(py);
-        if let Some(Value::Object(m)) = sc.inner.edge_attrs(&core).cloned() {
-            for (k, v) in m {
-                d.set_item(k, json_to_py(py, &v)?)?;
-            }
-        }
-        Ok(d.unbind())
-    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1423,13 +1021,15 @@ impl PySCEdgeView {
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, nodes=None, edges=None, keep_isolates=true))]
-fn subhypergraph(
-    py: Python<'_>,
-    H: PyRef<'_, PyHypergraph>,
-    nodes: Option<Bound<'_, PyAny>>,
-    edges: Option<Bound<'_, PyAny>>,
+fn subhypergraph<'py>(
+    py: Python<'py>,
+    H: &Bound<'py, PyHypergraph>,
+    nodes: Option<Bound<'py, PyAny>>,
+    edges: Option<Bound<'py, PyAny>>,
     keep_isolates: bool,
-) -> PyResult<PyHypergraph> {
+) -> PyResult<Bound<'py, PyAny>> {
+    let net = H;
+    let H = H.borrow();
     let node_core: Option<Vec<String>> = match nodes {
         Some(ns) => {
             let mut v = Vec::new();
@@ -1467,31 +1067,47 @@ fn subhypergraph(
     let mut node_ids = PyIdMap::new();
     for nid in new_inner.node_ids() {
         if let Some(obj) = H.node_ids.get_obj(py, &nid) {
-            node_ids.intern(&obj)?;
+            node_ids.bind(&obj, nid.clone())?;
         }
     }
     let mut edge_ids = PyIdMap::new();
     for eid in new_inner.edge_ids() {
         if let Some(obj) = H.edge_ids.get_obj(py, &eid) {
-            edge_ids.intern(&obj)?;
+            edge_ids.bind(&obj, eid.clone())?;
         }
     }
 
-    Ok(PyHypergraph {
+    let data = PyHypergraph {
         inner: new_inner,
         node_ids,
         edge_ids,
         net_attr: H.net_attr.clone(),
-    })
+    };
+    drop(H);
+    // XGI: `H.__class__()`, filled and frozen.
+    crate::hypergraph::of_class_unless_complex(net, data)
 }
 
 /// `hypergraph_rs._reconstruct_simplicial_complex(state)` — the pickle `__reduce__` reconstruction
 /// hook. `state` is `{"nodes": {obj: attrs}, "edges": [(idx, members, attrs), ...] in id order,
 /// "net_attr": {...}, "edge_uid": int}`; every face of each simplex must be in the list.
+/// `cls`, given for a subclass, is the class the complex is rebuilt as.
 #[pyfunction(name = "_reconstruct_simplicial_complex")]
-fn reconstruct_simplicial_complex(state: Bound<'_, PyDict>) -> PyResult<PySimplicialComplex> {
-    let mut node_ids = PyIdMap::new();
-    let mut edge_ids = PyIdMap::new();
+#[pyo3(signature = (state, cls=None))]
+fn reconstruct_simplicial_complex<'py>(
+    py: Python<'py>,
+    state: Bound<'py, PyDict>,
+    cls: Option<Bound<'py, pyo3::types::PyType>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if let Some(c) = &cls {
+        if !c.is_subclass_of::<PySimplicialComplex>()? {
+            return Err(PyTypeError::new_err(format!(
+                "{} is not a subclass of SimplicialComplex",
+                c.name()?
+            )));
+        }
+    }
+    let mut base = PyHypergraph::empty();
     let nodes: Bound<PyDict> = state
         .get_item("nodes")?
         .ok_or_else(|| xgi_error("missing 'nodes' in pickled state"))?
@@ -1502,7 +1118,7 @@ fn reconstruct_simplicial_complex(state: Bound<'_, PyDict>) -> PyResult<PySimpli
         let attrd: Bound<PyDict> = v
             .cast_into()
             .map_err(|_| xgi_error("node attrs must be a dict"))?;
-        core_nodes.push((node_ids.intern(&k)?, py_dict_to_json(&attrd)?));
+        core_nodes.push((base.node_ids.intern(&k)?, py_dict_to_json(&attrd)?));
     }
     let edges: Bound<PyList> = state
         .get_item("edges")?
@@ -1514,10 +1130,10 @@ fn reconstruct_simplicial_complex(state: Bound<'_, PyDict>) -> PyResult<PySimpli
         let t: Bound<PyTuple> = item
             .cast_into()
             .map_err(|_| xgi_error("edge entry must be a tuple"))?;
-        let idx = edge_ids.intern(&t.get_item(0)?)?;
+        let idx = base.edge_ids.intern(&t.get_item(0)?)?;
         let mut members = Vec::new();
         for m in t.get_item(1)?.try_iter()? {
-            members.push(node_ids.intern(&m?)?);
+            members.push(base.node_ids.intern(&m?)?);
         }
         let attrd: Bound<PyDict> = t
             .get_item(2)?
@@ -1525,25 +1141,27 @@ fn reconstruct_simplicial_complex(state: Bound<'_, PyDict>) -> PyResult<PySimpli
             .map_err(|_| xgi_error("edge attrs must be a dict"))?;
         core_edges.push((idx, members, py_dict_to_json(&attrd)?));
     }
-    let inner = CoreSC::from_closed_simplices(core_nodes, core_edges)
-        .map_err(|e| xgi_error(format!("cannot rebuild the simplicial complex: {e}")))?;
-    let mut sc = PySimplicialComplex {
-        inner,
-        node_ids,
-        edge_ids,
-        net_attr: serde_json::Map::new(),
-    };
+    base.inner = CoreSC::from_closed_simplices(core_nodes, core_edges)
+        .map_err(|e| xgi_error(format!("cannot rebuild the simplicial complex: {e}")))?
+        .into_hypergraph();
     let net: Bound<PyDict> = state
         .get_item("net_attr")?
         .ok_or_else(|| xgi_error("missing 'net_attr' in pickled state"))?
         .cast_into()
         .map_err(|_| xgi_error("'net_attr' must be a dict"))?;
     for (k, v) in net.iter() {
-        sc.net_attr
+        base.net_attr
             .insert(k.str()?.to_string(), py_any_to_json(&v)?);
     }
-    crate::hypergraph::restore_edge_uid(&state, |i| sc.inner.update_uid_counter(i))?;
-    Ok(sc)
+    crate::hypergraph::restore_edge_uid(&state, |i| base.inner.update_uid_counter(i))?;
+    match cls {
+        Some(cls) => crate::hypergraph::unpickled_instance(&cls, base),
+        None => Ok(Bound::new(
+            py,
+            PyClassInitializer::from(base).add_subclass(PySimplicialComplex {}),
+        )?
+        .into_any()),
+    }
 }
 
 /// A Python dict of attributes as a JSON object (keys as strings, as the other hooks do).
@@ -1557,8 +1175,6 @@ fn py_dict_to_json(d: &Bound<'_, PyDict>) -> PyResult<Value> {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySimplicialComplex>()?;
-    m.add_class::<PySCNodeView>()?;
-    m.add_class::<PySCEdgeView>()?;
     m.add_function(pyo3::wrap_pyfunction!(subhypergraph, m)?)?;
     let func = pyo3::wrap_pyfunction!(reconstruct_simplicial_complex, m)?;
     func.setattr("__module__", "hypergraph_rs")?;

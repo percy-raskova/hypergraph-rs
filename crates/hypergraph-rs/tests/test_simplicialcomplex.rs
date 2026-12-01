@@ -343,3 +343,125 @@ fn an_explicit_simplex_id_of_u64_max_does_not_overflow_the_counter() {
     .unwrap();
     assert_eq!(s.next_edge_id(), u64::MAX);
 }
+
+/// The free functions apply the complex's operations to a plain hypergraph and report the ids
+/// they add or remove, which the Python bindings use to keep their id maps exact.
+#[test]
+fn test_free_functions_report_the_ids_they_change() {
+    use hypergraph_rs::core::simplicialcomplex as closure;
+    use hypergraph_rs::Hypergraph;
+
+    let ids = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let mut h: Hypergraph = Hypergraph::new();
+
+    // The simplex first, then its subfaces of size 3 and 2 in the order of its members.
+    let added = closure::add_simplex(&mut h, ids(&["a", "b", "c"]), None, v());
+    assert_eq!(added, ids(&["0", "1", "2", "3"]));
+    assert_eq!(h.members("1"), Some(ids(&["a", "b"])));
+    assert!(closure::has_simplex(&h, &ids(&["c", "b"])));
+
+    // A no-op adds nothing: the members are present, or the id is taken.
+    assert!(closure::add_simplex(&mut h, ids(&["b", "a"]), None, v()).is_empty());
+    assert!(closure::add_simplex(&mut h, ids(&["c", "d"]), Some("0".into()), v()).is_empty());
+
+    // Without faces, then closed.
+    assert_eq!(
+        closure::add_simplex_without_faces(&mut h, ids(&["b", "c", "d"]), Some("t".into()), v()),
+        ids(&["t"])
+    );
+    assert_eq!(closure::close(&mut h), ids(&["4", "5"]));
+    assert!(closure::close(&mut h).is_empty());
+
+    // Removing a face takes every simplex containing it, the face last.
+    assert_eq!(
+        closure::remove_simplex_id(&mut h, "3").unwrap(),
+        ids(&["0", "t", "3"])
+    );
+    assert!(matches!(
+        closure::remove_simplex_id(&mut h, "3"),
+        Err(SimplexError::NotFound { .. })
+    ));
+    assert_eq!(
+        closure::remove_simplex_ids_from(&mut h, &ids(&["1", "1", "9"])),
+        ids(&["1"])
+    );
+    assert_eq!(h.edge_ids(), ids(&["2", "4", "5"]));
+}
+
+/// The free functions keep the order of the members given; `SimplicialComplex` sorts them, so
+/// its numbering does not depend on that order. Either way the simplices given come before
+/// their faces, as XGI numbers them.
+#[test]
+fn test_face_order() {
+    use hypergraph_rs::core::simplicialcomplex as closure;
+    use hypergraph_rs::Hypergraph;
+
+    let ids = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        closure::subfaces(&ids(&["c", "a", "b", "a"])),
+        vec![ids(&["c", "a"]), ids(&["c", "b"]), ids(&["a", "b"])]
+    );
+    assert_eq!(
+        closure::subfaces(&ids(&["d", "c", "b", "a"]))[..4].to_vec(),
+        vec![
+            ids(&["d", "c", "b"]),
+            ids(&["d", "c", "a"]),
+            ids(&["d", "b", "a"]),
+            ids(&["c", "b", "a"])
+        ]
+    );
+    // Sizes 2 up to the cap, as XGI's powerset enumerates them; never the simplex itself.
+    assert_eq!(closure::faces_up_to(&ids(&["x", "y", "z"]), 9).len(), 3);
+    assert_eq!(
+        closure::faces_up_to(&ids(&["w", "x", "y", "z"]), 2).len(),
+        6
+    );
+    assert!(closure::faces_up_to(&ids(&["x", "y", "z"]), 1).is_empty());
+
+    let mut h: Hypergraph = Hypergraph::new();
+    assert_eq!(
+        closure::add_simplex(&mut h, ids(&["c", "a", "b"]), None, v()).len(),
+        4
+    );
+    assert_eq!(h.members("0"), Some(ids(&["c", "a", "b"])));
+    assert_eq!(h.members("1"), Some(ids(&["c", "a"])));
+    // A repeated face is added once; a face already present is not added again.
+    assert_eq!(
+        closure::add_faces(
+            &mut h,
+            vec![ids(&["a", "d"]), ids(&["d", "a"]), ids(&["b", "a"]), vec![]]
+        ),
+        ids(&["4"])
+    );
+
+    let mut s: SimplicialComplex = SimplicialComplex::new();
+    s.add_simplex(ids(&["c", "a", "b"]), None, v()).unwrap();
+    assert_eq!(s.members("0"), Some(ids(&["a", "b", "c"])));
+    assert_eq!(s.members("1"), Some(ids(&["a", "b"])));
+
+    // The simplices given are numbered first, then the faces of each in turn.
+    let mut s: SimplicialComplex = SimplicialComplex::new();
+    s.add_simplices_from(vec![
+        (ids(&["a", "b", "c"]), None, v()),
+        (ids(&["c", "d"]), None, v()),
+        (ids(&["e", "f", "c"]), Some("t".into()), v()),
+    ]);
+    let members = |e: &str| s.members(e).unwrap();
+    assert_eq!(members("0"), ids(&["a", "b", "c"]));
+    assert_eq!(members("1"), ids(&["c", "d"]));
+    assert_eq!(members("t"), ids(&["c", "e", "f"]));
+    assert_eq!(members("2"), ids(&["a", "b"]));
+    assert_eq!(members("5"), ids(&["c", "e"]));
+    assert_eq!(s.num_edges(), 9);
+}
+
+/// The held hypergraph is reachable read-only, or by giving up the complex.
+#[test]
+fn test_as_and_into_hypergraph() {
+    let mut s: SimplicialComplex = SimplicialComplex::new();
+    s.add_simplex(vec!["a".into(), "b".into()], None, v())
+        .unwrap();
+    assert_eq!(s.as_hypergraph().num_edges(), 1);
+    let h = s.into_hypergraph();
+    assert_eq!(h.members("0"), Some(vec!["a".to_string(), "b".to_string()]));
+}

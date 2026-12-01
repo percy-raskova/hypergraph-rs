@@ -117,15 +117,16 @@ def test_add_weighted_edges_from_keeps_the_edges_before_a_bad_entry():
     assert G.num_nodes == 0 and G.num_edges == 0
 
 
-def test_add_weighted_simplices_from_keeps_the_simplices_before_a_bad_entry_without_their_faces():
-    # XGI 1.1's `add_simplices_from` collects the subfaces and adds them AFTER its loop, so the error
-    # raised inside the loop leaves the simplices read so far and none of their faces.
+def test_add_weighted_simplices_from_closes_the_simplices_before_a_bad_entry():
+    # XGI 1.1's `add_simplices_from` adds the subfaces AFTER its loop, so the error raised inside
+    # the loop leaves the simplices read so far without their faces, and the complex not closed.
+    # Here their faces are added before the error is raised (D54).
     S = xgi.SimplicialComplex()
     with pytest.raises(ValueError, match="Empty or invalid simplices specified."):
         S.add_weighted_simplices_from([(0, 1, 2, 0.1), (3, 4, 0.2), (), (5, 6, 0.3)])
-    assert S.edges.members(dtype=list) == [{0, 1, 2}, {3, 4}]  # no [0, 1], [0, 2], [1, 2]
-    assert [S.edges[e]["weight"] for e in S.edges] == [0.1, 0.2]
-    assert S._edge_uid == 2
+    assert S.edges.members(dtype=list) == [{0, 1, 2}, {3, 4}, {0, 1}, {0, 2}, {1, 2}]
+    assert [S.edges[e].get("weight") for e in S.edges] == [0.1, 0.2, None, None, None]
+    assert S._edge_uid == 5
     T = xgi.SimplicialComplex()
     with pytest.raises(ValueError, match="Empty or invalid simplices specified."):
         T.add_weighted_simplices_from([(), (0, 1, 0.3)])
@@ -524,20 +525,28 @@ def test_simplicial_constructor_goes_through_add_simplices_from():
     S = xgi.SimplicialComplex({"x": [1, 2, 3]})
     assert S.edges.members(dtype=dict)["x"] == frozenset({1, 2, 3})
     assert len(S.edges) == 4
-    # a duplicate id warns WITH the full stop that add_simplices_from writes
-    with pytest.warns(UserWarning, match=r"uid a already exists, cannot add simplex \{3, 4\}\.$"):
+    # a duplicate id warns WITH the full stop that add_simplices_from writes, showing the members
+    # as given
+    with pytest.warns(UserWarning, match=r"uid a already exists, cannot add simplex \[3, 4\]\.$"):
         xgi.SimplicialComplex([([1, 2], "a"), ([3, 4], "a")])
 
 
-def test_simplicial_constructor_from_a_plain_list_builds_what_it_built():
+def test_simplicial_constructor_numbers_the_simplices_given_before_their_faces():
+    # XGI: the constructor goes through add_simplices_from, which adds every simplex of the list,
+    # then their faces; add_simplex, one at a time, puts each simplex's faces right after it.
     data = [[1, 2, 3], [3, 4], [4, 5, 6]]
     S = xgi.SimplicialComplex(data)
     T = xgi.SimplicialComplex()
     for members in data:
         T.add_simplex(members)
-    assert S.edges.members(dtype=dict) == T.edges.members(dtype=dict)
-    assert S.edges.members(dtype=dict)[0] == frozenset({1, 2, 3})
-    assert S.edges.members(dtype=dict)[4] == frozenset({3, 4})
+    members = S.edges.members(dtype=dict)
+    assert [members[e] for e in (0, 1, 2)] == [frozenset(m) for m in data]
+    assert set(members.values()) == set(T.edges.members(dtype=dict).values())
+    assert T.edges.members(dtype=dict)[4] == frozenset({3, 4})
+    # the faces in the order of XGI's set of them, which for integer nodes is the same in every run
+    assert [members[e] for e in range(3, 9)] == [
+        frozenset(f) for f in ([1, 2], [4, 6], [2, 3], [4, 5], [5, 6], [1, 3])
+    ]
 
 
 def test_di_add_edge_duplicate_id_warns_before_tail_and_head_are_read():

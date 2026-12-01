@@ -1,4 +1,4 @@
-# Deferred symbols (64/165 not built by any phase)
+# Deferred symbols (63/165 not built by any phase)
 
 - `adjacency_tensor` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `barycenter_kamada_kawai_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -30,7 +30,6 @@
 - `h_eigenvector_centrality` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `hodge_laplacian` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `k_skeleton` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `largest_connected_hypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `line_vector_centrality` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_ahorn_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_bigg_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -74,7 +73,7 @@ These are bound, but some argument shapes or environments raise. See `compat/par
 - `draw_hyperedges`
 - `draw_nodes`
 
-# Bound symbols (97/165)
+# Bound symbols (98/165)
 
 Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed through the `_deferred` stub factory. Absence from the partial list above is not evidence a symbol never raises — it may simply be unmeasured.
 
@@ -126,6 +125,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `katz_centrality`
 - `laplacian`
 - `largest_connected_component`
+- `largest_connected_hypergraph`
 - `local_clustering_coefficient`
 - `max_edge_order`
 - `mean_face_edit_distance`

@@ -53,7 +53,9 @@ def test_max_order_zero_keeps_only_the_nodes():
 def test_max_order_spends_an_auto_id_on_the_dropped_simplex():
     S = xgi.SimplicialComplex()
     S.add_simplices_from([([1, 2, 3], {"c": 1}), ([4, 5], {"c": 2})], max_order=1)
-    assert S.edges[4] == {"c": 2}
+    # id 0 goes to the dropped simplex; the simplex kept is numbered before the faces, as in XGI
+    assert S.edges[1] == {"c": 2}
+    assert S.edges.members(1) == {4, 5}
     assert _sizes(S) == [2] * 4
 
 

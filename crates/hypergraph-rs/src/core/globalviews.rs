@@ -16,6 +16,19 @@ pub fn subhypergraph(
     edges: Option<&[String]>,
     keep_isolates: bool,
 ) -> Hypergraph<Value, Value, Value> {
+    let mut new = induced_subhypergraph(h, nodes, edges, keep_isolates);
+    new.freeze();
+    new
+}
+
+/// [`subhypergraph`] as a new, mutable hypergraph: the same nodes, edges, ids
+/// and attributes, not frozen.
+pub fn induced_subhypergraph(
+    h: &Hypergraph<Value, Value, Value>,
+    nodes: Option<&[String]>,
+    edges: Option<&[String]>,
+    keep_isolates: bool,
+) -> Hypergraph<Value, Value, Value> {
     let node_set: BTreeSet<String> = match nodes {
         None => h.node_ids().into_iter().collect(),
         Some(ns) => ns.iter().filter(|n| h.has_node(n)).cloned().collect(),
@@ -54,6 +67,5 @@ pub fn subhypergraph(
         let isolates = new.isolate_node_ids();
         let _ = new.remove_nodes_from(&isolates, false, true);
     }
-    new.freeze();
     new
 }

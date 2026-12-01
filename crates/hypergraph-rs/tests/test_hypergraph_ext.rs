@@ -138,15 +138,20 @@ fn test_dual_swaps_nodes_and_edges() {
 }
 
 #[test]
-fn test_dual_drops_isolate_nodes() {
+fn test_dual_maps_an_isolated_node_to_an_empty_edge() {
     let mut h: Hypergraph = Hypergraph::new();
     h.add_edge(vec!["a".into()], Some("e1".into()), v())
         .unwrap();
-    h.add_node("lonely", v());
+    h.add_node("lonely", serde_json::json!({"c": 1}));
     let d = h.dual();
-    // "lonely" has no memberships -> would be an empty dual-edge -> dropped
-    assert!(!d.has_edge("lonely"));
+    assert_eq!(d.members("lonely"), Some(vec![]));
+    assert_eq!(d.edge_attrs("lonely"), Some(&serde_json::json!({"c": 1})));
     assert!(d.has_edge("a"));
+    // The dual of the dual is the hypergraph again, the isolated node included.
+    let dd = d.dual();
+    assert_eq!(dd.node_ids(), h.node_ids());
+    assert_eq!(dd.edge_ids(), h.edge_ids());
+    assert_eq!(dd.members("e1"), h.members("e1"));
 }
 
 use hypergraph_rs::SwapError;

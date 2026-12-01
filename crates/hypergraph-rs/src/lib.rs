@@ -137,7 +137,7 @@ pub mod communities;
 
 pub use core::dihypergraph::DiHypergraph;
 pub use core::error::{EdgeError, MembershipError, NodeError, SimplexError, SwapError};
-pub use core::globalviews::subhypergraph;
+pub use core::globalviews::{induced_subhypergraph, subhypergraph};
 pub use core::hypergraph::{CleanupOptions, Hypergraph, MergeRename, MergeRule};
 pub use core::kinds::{DiMembershipEdge, DiRole, MembershipEdge, NodeKind};
 pub use core::simplicialcomplex::{FaceLattice, SimplicialComplex};

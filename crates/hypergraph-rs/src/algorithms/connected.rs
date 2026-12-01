@@ -86,11 +86,28 @@ pub fn node_connected_component<N, E, M>(h: &Hypergraph<N, E, M>, n: &str) -> Op
     )
 }
 
-/// The largest connected component (ties broken by first-seen order).
+/// The largest connected component; of several as large, the first that
+/// [`connected_components`] lists, as Python's `max(..., key=len)` picks.
 /// XGI parity: `largest_connected_component` (`connected.py:124-151`).
 pub fn largest_connected_component<N, E, M>(h: &Hypergraph<N, E, M>) -> Vec<String> {
-    connected_components(h)
-        .into_iter()
-        .max_by_key(|c| c.len())
-        .unwrap_or_default()
+    let mut largest: Vec<String> = Vec::new();
+    // `Iterator::max_by_key` keeps the LAST of equal maxima; this keeps the first.
+    for c in connected_components(h) {
+        if c.len() > largest.len() {
+            largest = c;
+        }
+    }
+    largest
+}
+
+/// The sub-hypergraph induced on the largest connected component, as a new,
+/// mutable hypergraph: its nodes, with their attributes, and every edge among
+/// them, with its id and attributes. XGI parity: `largest_connected_hypergraph(H,
+/// in_place=False)` (`connected.py:191-230`), which copies `subhypergraph(H,
+/// nodes=...)`.
+pub fn largest_connected_hypergraph(
+    h: &Hypergraph<serde_json::Value, serde_json::Value, serde_json::Value>,
+) -> Hypergraph<serde_json::Value, serde_json::Value, serde_json::Value> {
+    let nodes = largest_connected_component(h);
+    crate::core::globalviews::induced_subhypergraph(h, Some(&nodes), None, true)
 }

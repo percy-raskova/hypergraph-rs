@@ -225,14 +225,6 @@
       "xgi": "numpy ndarray positions; numpy.float64 centralities; csc_array."
     },
     {
-      "api": "class MyGraph(hypergraph_rs.Hypergraph) \u2014 subclassing any core class",
-      "class": "binding-gap",
-      "id": "D38",
-      "ours": "TypeError: type 'hypergraph_rs.Hypergraph' is not an acceptable base type; Py_TPFLAGS_BASETYPE is False.",
-      "reason": "PyO3 classes are not subclassable unless declared #[pyclass(subclass)]. Import-fatal at class-definition time, so a consumer that subclasses cannot even load. Found during the method-layer sweep, absent from the 34-entry register.",
-      "xgi": "Subclasses normally; Py_TPFLAGS_BASETYPE is True."
-    },
-    {
       "api": "draw / draw_nodes / draw_hyperedges",
       "class": "divergence",
       "id": "D39",
@@ -343,6 +335,62 @@
       "ours": "The weight names an edge attribute like any other, and an edge without it weighs 1: Hypergraph([[1, 2], [1, 3]]).degree(weight='') gives {1: 2, 2: 1, 3: 1}.",
       "reason": "XGI's chain treats weight as an attribute name whenever it is not None, except for the falsy values it drops; the library treats every non-None weight alike. Found by the 2026-11-30 stats pass.",
       "xgi": "The stat function tests weight for truth, falls through its if-chain and returns None, so evaluating the stat raises TypeError: 'NoneType' object is not subscriptable."
+    },
+    {
+      "api": "SimplicialComplex.add_simplices_from / add_weighted_simplices_from (and the constructor) when a simplex of the bunch raises part-way",
+      "class": "upstream-bug",
+      "id": "D54",
+      "ours": "The simplices read before the bad one are added with their faces, then the error is raised: add_weighted_simplices_from([(0, 1, 2, 0.1), (3, 4, 0.2), ()]) leaves {0, 1, 2}, {3, 4}, {0, 1}, {0, 2}, {1, 2}, _edge_uid 5.",
+      "reason": "A simplicial complex holds the faces of its simplices; XGI's partial result is not one. Both raise the same error and keep the simplices read so far. Found by the 2026-12-01 SimplicialComplex pass.",
+      "xgi": "The same simplices without their faces, since XGI adds the faces after its loop: {0, 1, 2} and {3, 4} only, _edge_uid 2, a complex that is not closed under faces."
+    },
+    {
+      "api": "SimplicialComplex(H) for a Hypergraph H with network attributes",
+      "class": "divergence",
+      "id": "D55",
+      "ours": "The complex gets H's network attributes, as Hypergraph(H), Hypergraph(S), DiHypergraph(D) and SimplicialComplex(S) get theirs in both libraries: SimplicialComplex(Hypergraph([[1, 2]], name='h'))['name'] is 'h'.",
+      "reason": "The one conversion of the five that leaves the attributes behind; the library keeps them in all five. A keyword attribute wins over a copied one in both. Found by the 2026-12-01 SimplicialComplex pass.",
+      "xgi": "No network attribute: to_simplicial_complex copies _net_attr from another complex but not from a hypergraph, so the same lookup raises XGIError('This attribute has not been set.')."
+    },
+    {
+      "api": "SimplicialComplex.remove_node_from_edge and SimplicialComplex.double_edge_swap",
+      "class": "upstream-bug",
+      "id": "D56",
+      "ours": "XGIError before any argument is read: 'remove_node_from_edge is not implemented in SimplicialComplex.' and 'double_edge_swap is not implemented in SimplicialComplex.', as XGI refuses add_node_to_edge.",
+      "reason": "Both would break the complex: a simplex less one node is a face it already holds, and swapped simplices lack faces. XGI refuses them by accident, the library on purpose; neither changes the complex. Found by the 2026-12-01 SimplicialComplex pass.",
+      "xgi": "The methods inherited from Hypergraph fail with AttributeError: 'frozenset' object has no attribute 'remove', after their own checks."
+    },
+    {
+      "api": "S.dual(), subhypergraph(S, ...) and largest_connected_hypergraph(S, in_place=False) for a SimplicialComplex S",
+      "class": "upstream-bug",
+      "id": "D57",
+      "ours": "dual and subhypergraph give a plain Hypergraph (subhypergraph frozen, as for any network); largest_connected_hypergraph gives a SimplicialComplex, the largest component, which is closed under faces.",
+      "reason": "The dual of a complex is not a complex in general, and a sub-hypergraph chosen by edges need not be one, so the library gives them as hypergraphs. For any other subclass the three keep the class, as in XGI. Found by the 2026-12-01 SimplicialComplex pass.",
+      "xgi": "XGIError('add_edges_from is not available for SimplicialComplex. Use add_simplices_from instead.'): all three build S.__class__() and fill it with add_edges_from, which the complex refuses."
+    },
+    {
+      "api": "SimplicialComplex.remove_simplex_ids_from(ebunch) with an id not in the complex",
+      "class": "upstream-bug",
+      "id": "D58",
+      "ours": "IDNotFound, as XGI's docstring says, and nothing removed, since every id is checked first: on SimplicialComplex([[1, 2, 3], [3, 4]]), remove_simplex_ids_from([1, 99]) leaves simplex 1 in place.",
+      "reason": "XGI's docstring (Raises: xgi.exception.IDNotFound) and its code disagree; the library follows the docstring and does not leave the request half done. remove_simplex_id(99) raises XGI's XGIError in both. Found by the 2026-12-01 SimplicialComplex pass.",
+      "xgi": "XGIError('Simplex 99 is not in the Simplicialcomplex') from remove_simplex_id, after simplex 1 is removed."
+    },
+    {
+      "api": "SimplicialComplex.add_simplices_from with a node repeated in a simplex, e.g. [[1, 1, 2]]",
+      "class": "upstream-bug",
+      "id": "D59",
+      "ours": "The simplex {1, 2} alone, _edge_uid 1: a repeated node counts once.",
+      "reason": "The faces a complex holds for a simplex are its subsets of two or more nodes; XGI's add_simplex, which casts the members to a frozenset first, agrees with the library on [1, 1, 2]. Found by the 2026-12-01 SimplicialComplex pass.",
+      "xgi": "{1, 2} and the singleton {1} as a face, _edge_uid 2: _subfaces runs on the list with the repeat, and the pair (1, 1) becomes frozenset({1})."
+    },
+    {
+      "api": "SimplicialComplex.add_simplices_from and SimplicialComplex(list) with an empty simplex in FIRST position",
+      "class": "upstream-bug",
+      "id": "D60",
+      "ours": "Skipped, as both libraries skip an empty simplex in any other position: add_simplices_from([[], [1, 2]]) adds {1, 2} with the id 0.",
+      "reason": "Position-dependent in XGI: with the empty simplex second both skip it. The SimplicialComplex counterpart of D32. Found by the 2026-12-01 SimplicialComplex pass.",
+      "xgi": "IndexError from format sniffing (list(first_edge)[0] on an empty list)."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -583,66 +631,6 @@
         "test": "test_constructor"
       },
       {
-        "class": "core-gap",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "deferred: auto-assigned FACE ids (from add_simplex's closure-under-faces) are minted in a different enumeration order than real XGI's `_faces`/`add_simplex` subface iteration, so `H._edge == simplices1` (which pins exact face ids like `H._edge[3] == frozenset({2,4})`) diverges even though the SET of simplices is identical. Fixing requires matching the core's face-closure generation order to XGI's exactly \u2014 not a binding-level fix.",
-        "test": "test_add_simplices_from_format2"
-      },
-      {
-        "class": "core-gap",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "deferred: same face-id-ordering core gap as test_add_simplices_from_format2.",
-        "test": "test_add_simplices_from_format3"
-      },
-      {
-        "class": "core-gap",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "deferred: same face-id-ordering core gap as test_add_simplices_from_format2.",
-        "test": "test_add_simplices_from_format4"
-      },
-      {
-        "class": "core-gap",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "deferred: same face-id-ordering core gap as test_add_simplices_from_format2.",
-        "test": "test_add_edges_from_dict"
-      },
-      {
-        "class": "binding-gap",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "max_order is built (D44 for max_order below len - 2, which this test does not reach) and the rest of the test passes when run by hand; it stops at its first assertion, S1.nodes == S2.nodes, because SCNodeView has no __eq__, and its next one calls max_edge_order(S), which takes only a Hypergraph.",
-        "test": "test_add_simplices_from"
-      },
-      {
-        "class": "core-gap",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "deferred: exercises SC.remove_node, which has no core primitive (see test_remove_node).",
-        "test": "test_freeze"
-      },
-      {
-        "class": "core-gap",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "deferred: SimplicialComplex has no isolate_node_ids/node-removal primitive in the core (unlike Hypergraph/DiHypergraph); cleanup(isolates=...) cannot be implemented at the binding level without one.",
-        "test": "test_cleanup"
-      },
-      {
-        "class": "core-gap",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "deferred: hypergraph_rs::SimplicialComplex has no method to physically remove a node from the underlying bipartite graph (no `memberships`/node-delete primitive exists, unlike Hypergraph::remove_node) \u2014 real XGI implements it via direct `_node`/`_edge` dict surgery the Rust core has no equivalent internal access path for. Genuine core gap per the Task 15 triage protocol category 2 \u2014 not a binding fix; escalate for a future phase.",
-        "test": "test_remove_node"
-      },
-      {
-        "class": "core-gap",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "deferred: same core-gap as test_remove_node (also calls SC.remove_node).",
-        "test": "test_issue_445"
-      },
-      {
-        "class": "binding-gap",
-        "path": "stats/test_core_stats_functions.py",
-        "reason": "SimplicialComplex views have no stats yet, so S.nodes.filterby on a stat name does not raise AttributeError; the SimplicialComplex batch builds them (2026-11-30 stats pass).",
-        "test": "test_sc_filterby_wrong_stat"
-      },
-      {
         "class": "binding-gap",
         "path": "core/test_views.py",
         "reason": "D28: asserts H.nodes.degree returns the same cached stat on repeated access; H.nodes builds a new view on each access and the view a new stat (values agree, the stats are lazy). A cache needs the network to hold its views.",
@@ -695,12 +683,6 @@
         "path": "algorithms/test_assortativity.py",
         "reason": "deferred (documented deviation, algorithms.rs module doc): degree_assortativity(exact=False) (random-sampling path) awaits the Phase-4 rand_pcg pin; raises NotImplementedError.",
         "test": "test_degree_assortativity"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "algorithms/test_connected.py",
-        "reason": "deferred: largest_connected_hypergraph (Phase 3 'Deferred', \u00a7A ledger).",
-        "test": "test_largest_connected_hypergraph"
       },
       {
         "class": "deferred-symbol",
@@ -879,12 +861,6 @@
         "path": "core/test_hypergraph.py",
         "reason": "the test mutates H._edge live (a binding returns snapshot copies, as in test_iddict); no task of the raise changes that. Task 14 adds cleanup(empties=) and tests it in test_xgi_1_1_additions.py.",
         "test": "test_cleanup_empties"
-      },
-      {
-        "class": "binding-gap",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "SCEdgeView has no attrs stat; no task of the raise adds it (test_xgi_1_1_additions.py reads the weights through S.edges[e]).",
-        "test": "test_add_weighted_simplices_from"
       },
       {
         "class": "divergence",
@@ -1176,7 +1152,7 @@
     "katz_centrality": "bound",
     "laplacian": "bound",
     "largest_connected_component": "bound",
-    "largest_connected_hypergraph": "deferred",
+    "largest_connected_hypergraph": "bound",
     "line_vector_centrality": "deferred",
     "load_ahorn_data": "deferred",
     "load_bigg_data": "deferred",

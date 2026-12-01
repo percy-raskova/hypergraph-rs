@@ -210,7 +210,6 @@ def test_flip_entries_carry_an_owner_or_a_reason() -> None:
     )
     flip_without_owner = {
         ("core/test_hypergraph.py", "test_cleanup_empties"),
-        ("core/test_simplicialcomplex.py", "test_add_weighted_simplices_from"),
         ("core/test_views.py", "test_pos_stat"),
         ("drawing/test_layout.py", "test_spring_layouts_accept_rng"),
         ("drawing/test_layout.py", "test_spring_layouts_rng_semantics"),

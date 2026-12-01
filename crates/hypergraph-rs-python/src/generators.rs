@@ -398,7 +398,7 @@ fn random_simplicial_complex(
     N: usize,
     ps: Vec<f64>,
     seed: Option<&Bound<'_, PyAny>>,
-) -> PyResult<PySimplicialComplex> {
+) -> PyResult<Py<PySimplicialComplex>> {
     let seed = crate::seed::extract_seed(seed)?;
     let core = gen::random_simplicial_complex(N, &ps, seed)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
@@ -425,7 +425,7 @@ fn _network_geometry_flavor(
     n_iter: usize,
     energies: Option<Vec<f64>>,
     seed: Option<u64>,
-) -> PyResult<PySimplicialComplex> {
+) -> PyResult<Py<PySimplicialComplex>> {
     let s = i8::try_from(s).map_err(|_| PyValueError::new_err("s must be -1, 0, or 1."))?;
     let core = gen::network_geometry_flavor(order, s, beta, n_iter, energies.as_deref(), seed)
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
