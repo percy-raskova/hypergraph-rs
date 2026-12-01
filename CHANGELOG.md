@@ -20,6 +20,13 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Changed
 
+- **The layouts are XGI's code.** `random_layout`, `pairwise_spring_layout`, `bipartite_spring_layout` and
+  `circular_layout` were the core's own layouts; they and the six that were deferred now run XGI's
+  `drawing/layout.py` over the library's networks, calling networkx's `spring_layout` and `kamada_kawai_layout`
+  as XGI does, so a seed gives XGI's positions bit for bit, with XGI's array types. `k` and networkx's keyword
+  arguments are accepted, and `bipartite_spring_layout` is force-directed (D21 retired). The force-directed
+  layouts need the `networkx` extra and name it when it is missing; the others need numpy only. The Rust
+  core's layouts are unchanged.
 - **Attributes are Python dicts, as in XGI.** Node, edge and network attributes keep the objects given: a tuple
   stays a tuple, `nan` and `inf` stay floats, an `int` key stays an `int`, keys keep their order, and a set or
   any other object is stored (it raised `TypeError`). They were JSON values. `H.nodes[n]`, `H.edges[e]` and
@@ -126,18 +133,21 @@ and the sampling helpers of `generators::rng`); they come first.
   and `cut_to_order` refuse a `DiHypergraph`), D70 to D77 (the tensor centralities, listed under Added), D78 to
   D84 (a block of probability 1 in the uniform SBM, `node_swap` in place, the Chung-Lu and DCSBM skip, tiny
   probabilities and large candidate counts, `shuffle_hyperedges` redraws a repeated edge, Chung-Lu's degenerate
-  sequences, an edge size of 0), D85 (`density` with more possible edges than a float holds) and D86 (with
-  `min_size=0` the empty set is a missing subface once). D5 (now all
+  sequences, an edge size of 0), D85 (`density` with more possible edges than a float holds), D86 (with
+  `min_size=0` the empty set is a missing subface once) and D87 (a barycenter layout's phantom node never takes a
+  node's id). D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
   `_node_attr` and `_edge_attr` are built on each access), D41, D47 (now `from_incidence_matrix` and the
   constructors), D43 (the generators ported in Python draw from numpy), D50 (the total is a Python `float`), D55
-  (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are reworded. D2 (missing ids quoted with
-  `repr`), D3 and D4 (which edge ids advance the counter), D20, D22, D23, D31 and D33 (the attribute store), D26,
+  (now `to_simplicial_complex`), D37 (no longer `circular_layout`) and D64 (now `from_hyperedge_dict`) are
+  reworded. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the counter), D20, D21
+  (`bipartite_spring_layout`), D22, D23, D31 and D33 (the attribute store), D26,
   D28 (stat caching), D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went within 0.4.0. The
   evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
   `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md`,
   `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md`, `2026-12-01-generators-parity.md`,
-  `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md`, `2026-12-01-stat-caching.md` and `2026-12-01-simpliciality-exact.md`.
+  `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md`, `2026-12-01-stat-caching.md`,
+  `2026-12-01-simpliciality-exact.md` and `2026-12-01-layout-parity.md`.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
@@ -151,6 +161,8 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Added
 
+- **`barycenter_spring_layout`, `weighted_barycenter_spring_layout`, `barycenter_kamada_kawai_layout`,
+  `pca_transform`, `spiral_layout` and `edge_positions_from_barycenters`**, which were deferred stubs.
 - **XGI's module paths.** Every module of XGI 1.1's package tree except `xgi.skill` now exists at the same path
   under `hypergraph_rs` (`hypergraph_rs.core.hypergraph`, `hypergraph_rs.algorithms.connected`,
   `hypergraph_rs.readwrite.edgelist`, `hypergraph_rs.drawing.layout` and 19 more), with XGI's `__all__` and the

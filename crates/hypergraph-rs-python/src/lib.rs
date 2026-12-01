@@ -14,7 +14,6 @@ mod errors;
 mod fileio;
 mod generators; // Task 10
 mod hypergraph;
-mod layout; // Task 13
 mod linalg; // Task 8
 mod network;
 mod pyid;
@@ -44,7 +43,6 @@ fn _hypergraph_rs_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     readwrite::register(m)?;
     utils::register(m)?;
     communities::register(m)?;
-    layout::register(m)?;
     #[cfg(feature = "cells3d")]
     raster::register(m)?;
     Ok(())

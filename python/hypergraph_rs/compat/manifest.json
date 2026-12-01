@@ -81,14 +81,6 @@
       "xgi": "classic.py:264 asserts end >= start unconditionally: bare AssertionError."
     },
     {
-      "api": "bipartite_spring_layout(H, seed=...)",
-      "class": "divergence",
-      "id": "D21",
-      "ours": "Deterministic two-column bipartite_layout; seed accepted for signature parity and ignored (seed 0 and seed 1 give identical positions).",
-      "reason": "Declared deviation (layout.rs:11-12, 75-78). The ported test only asserts same-seed self-consistency, which a constant function satisfies trivially \u2014 no test catches this.",
-      "xgi": "Seeded force-directed layout: node 1 at (-0.059, 1.0) for seed=0 vs (-0.822, 0.560) for seed=1."
-    },
-    {
       "api": "powerset(iterable, ...)",
       "class": "divergence",
       "id": "D24",
@@ -145,12 +137,12 @@
       "xgi": "dtype int64 for the unweighted matrices and for adjacency_matrix(weighted=True); incidence_matrix(weight=f) takes the dtype of f's values (int64 for int weights, float64 for float weights)."
     },
     {
-      "api": "circular_layout / katz_centrality / intersection_profile return containers",
+      "api": "katz_centrality / intersection_profile return containers",
       "class": "divergence",
       "id": "D37",
-      "ours": "positions are tuples; centralities are Python float; intersection_profile is csr_array.",
-      "reason": "Same family as D24/D25 \u2014 the value is right, the container or scalar type is not. Enumerated sites verified individually; other members of this family may exist and should be swept before T1 closes.",
-      "xgi": "numpy ndarray positions; numpy.float64 centralities; csc_array."
+      "ours": "centralities are Python float; intersection_profile is csr_array.",
+      "reason": "Same family as D24/D25 \u2014 the value is right, the container or scalar type is not. Enumerated sites verified individually; other members of this family may exist and should be swept before T1 closes. circular_layout left the family in the 2026-12-01 layout pass, which ported XGI's layouts.",
+      "xgi": "numpy.float64 centralities; csc_array."
     },
     {
       "api": "draw / draw_nodes / draw_hyperedges",
@@ -527,6 +519,14 @@
       "ours": "The empty set is a subface of every face, and is counted missing once, as any other subface: the number of subfaces to add to make H a simplicial complex. Hypergraph([[1, 2], [0], [1], [1, 2]]) with min_size=0, exclude_min_size=False gives 2 missing (the empty set and {2}) and a distance of 2 / (4 - 3 + 2) = 0.6666666666666666.",
       "reason": "XGI's correction for subfaces shared between maximal faces looks only at faces that share a node (maxH.edges.neighbors), and the empty set is shared by all of them. The library counts each missing subface once, which for min_size >= 1 is exactly XGI's total. Found by the 2026-12-01 exact simpliciality pass.",
       "xgi": "The empty set is counted once for each maximal face that shares no node with an earlier one in edge order, so the count depends on the order of the edges: the same call gives 3 and 0.75. With no such face, or with min_size >= 1, the two agree."
+    },
+    {
+      "api": "barycenter_spring_layout / weighted_barycenter_spring_layout / barycenter_kamada_kawai_layout when a node id equals an int without being one (numpy.int64(0), 0.0, or 2.0 above int ids 0 and 1)",
+      "class": "upstream-bug",
+      "id": "D87",
+      "ours": "The phantom nodes skip every id equal to a node's, so the projection has one node per node and one per edge of two or more nodes: Hypergraph([[np.int64(0), np.int64(1), np.int64(2)], [np.int64(1), np.int64(3)]]) projects to 6 nodes (phantoms 4 and 5) and 5 edges, no self-loop. Without such an id the projection and the positions are XGI's.",
+      "reason": "The phantom nodes stand for the edges and are meant to be new nodes; a node that is also a phantom node is a different graph from the one the layout describes. Found by the 2026-12-01 layout pass.",
+      "xgi": "Phantom ids start one past the largest int node id, or at 0, and take no account of other node ids: the same hypergraph projects to 4 nodes, nodes 0 and 1 relabelled bipartite='hyperedge', with 2 self-loops, so each of those nodes is laid out as its edge's barycenter."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -648,42 +648,6 @@
       },
       {
         "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "deferred: barycenter_spring_layout (drawing/layout, no Phase-5 analogue, Task 13 note).",
-        "test": "test_barycenter_spring_layout"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "deferred: weighted_barycenter_spring_layout (drawing/layout, no Phase-5 analogue, Task 13 note).",
-        "test": "test_weighted_barycenter_spring_layout"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "deferred: pca_transform (drawing/layout, no Phase-5 analogue, Task 13 note).",
-        "test": "test_pca_transform"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "deferred: spiral_layout (drawing/layout, no Phase-5 analogue, Task 13 note).",
-        "test": "test_spiral_layout"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "deferred: barycenter_kamada_kawai_layout (drawing/layout, no Phase-5 analogue, Task 13 note).",
-        "test": "test_barycenter_kamada_kawai_layout"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "deferred: edge_positions_from_barycenters (drawing/layout, no Phase-5 analogue, Task 13 note).",
-        "test": "test_edge_positions_from_barycenters"
-      },
-      {
-        "class": "deferred-symbol",
         "owner": "later:online-loaders",
         "path": "utils/test_utilities.py",
         "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
@@ -715,18 +679,6 @@
         "path": "core/test_hypergraph.py",
         "reason": "the test mutates H._edge live (a binding returns snapshot copies, as in test_iddict); no task of the raise changes that. Task 14 adds cleanup(empties=) and tests it in test_xgi_1_1_additions.py.",
         "test": "test_cleanup_empties"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "deferred: barycenter_spring_layout (and its weighted twin) have no Phase-5 analogue; the tests call them.",
-        "test": "test_spring_layouts_accept_rng"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "drawing/test_layout.py",
-        "reason": "deferred: barycenter_spring_layout (and its weighted twin) have no Phase-5 analogue; the tests call them.",
-        "test": "test_spring_layouts_rng_semantics"
       },
       {
         "class": "deferred-symbol",
@@ -924,8 +876,8 @@
     "adjacency_matrix": "bound",
     "adjacency_tensor": "bound",
     "apollonian_complex": "bound",
-    "barycenter_kamada_kawai_layout": "deferred",
-    "barycenter_spring_layout": "deferred",
+    "barycenter_kamada_kawai_layout": "bound",
+    "barycenter_spring_layout": "bound",
     "binomial_sequence": "bound",
     "bipartite_spring_layout": "bound",
     "boundary_matrix": "bound",
@@ -963,7 +915,7 @@
     "dual_dict": "bound",
     "dynamical_assortativity": "bound",
     "edge_neighborhood": "bound",
-    "edge_positions_from_barycenters": "deferred",
+    "edge_positions_from_barycenters": "bound",
     "edgestat_func": "bound",
     "edit_simpliciality": "bound",
     "empirical_subsets_filter": "bound",
@@ -1022,7 +974,7 @@
     "pairwise_spring_layout": "bound",
     "parse_bipartite_edgelist": "bound",
     "parse_edgelist": "bound",
-    "pca_transform": "deferred",
+    "pca_transform": "bound",
     "powerset": "bound",
     "pseudofractal_simplicial_complex": "bound",
     "random_flag_complex": "bound",
@@ -1046,7 +998,7 @@
     "simplicial_fraction": "bound",
     "single_source_shortest_path_length": "bound",
     "spectral_clustering": "bound",
-    "spiral_layout": "deferred",
+    "spiral_layout": "bound",
     "star_clique": "bound",
     "subfaces": "bound",
     "subhypergraph": "bound",
@@ -1076,7 +1028,7 @@
     "unique_edge_sizes": "bound",
     "update_uid_counter": "bound",
     "watts_strogatz_hypergraph": "bound",
-    "weighted_barycenter_spring_layout": "deferred",
+    "weighted_barycenter_spring_layout": "bound",
     "write_bipartite_edgelist": "bound",
     "write_edgelist": "bound",
     "write_hif": "bound",

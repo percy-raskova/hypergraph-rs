@@ -112,42 +112,6 @@ class = "upstream-private"
 reason = "imports private communities.spectral._kmeans helper; not part of the port."
 
 [[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_barycenter_spring_layout"
-class = "deferred-symbol"
-reason = "deferred: barycenter_spring_layout (drawing/layout, no Phase-5 analogue, Task 13 note)."
-
-[[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_weighted_barycenter_spring_layout"
-class = "deferred-symbol"
-reason = "deferred: weighted_barycenter_spring_layout (drawing/layout, no Phase-5 analogue, Task 13 note)."
-
-[[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_pca_transform"
-class = "deferred-symbol"
-reason = "deferred: pca_transform (drawing/layout, no Phase-5 analogue, Task 13 note)."
-
-[[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_spiral_layout"
-class = "deferred-symbol"
-reason = "deferred: spiral_layout (drawing/layout, no Phase-5 analogue, Task 13 note)."
-
-[[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_barycenter_kamada_kawai_layout"
-class = "deferred-symbol"
-reason = "deferred: barycenter_kamada_kawai_layout (drawing/layout, no Phase-5 analogue, Task 13 note)."
-
-[[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_edge_positions_from_barycenters"
-class = "deferred-symbol"
-reason = "deferred: edge_positions_from_barycenters (drawing/layout, no Phase-5 analogue, Task 13 note)."
-
-[[test_exclusion]]
 path = "utils/test_utilities.py"
 test = "test_successful_requests"
 class = "deferred-symbol"
@@ -180,18 +144,6 @@ path = "core/test_hypergraph.py"
 test = "test_cleanup_empties"
 class = "binding-gap"
 reason = "the test mutates H._edge live (a binding returns snapshot copies, as in test_iddict); no task of the raise changes that. Task 14 adds cleanup(empties=) and tests it in test_xgi_1_1_additions.py."
-
-[[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_spring_layouts_accept_rng"
-class = "deferred-symbol"
-reason = "deferred: barycenter_spring_layout (and its weighted twin) have no Phase-5 analogue; the tests call them."
-
-[[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_spring_layouts_rng_semantics"
-class = "deferred-symbol"
-reason = "deferred: barycenter_spring_layout (and its weighted twin) have no Phase-5 analogue; the tests call them."
 
 [[test_exclusion]]
 path = "algorithms/test_centrality.py"
