@@ -1,4 +1,4 @@
-"""Functions to randomize hypergaphs
+"""Functions to randomize hypergraphs
 
 All the functions in this module return a Hypergraph class (i.e. a simple, undirected
 hypergraph).
@@ -23,7 +23,7 @@ __all__ = [
 
 
 def shuffle_hyperedges(S, order, p, seed=None):
-    """Shuffle existing hyperdeges of order `order` with probablity `p`.
+    """Shuffle existing hyperedges of order `order` with probability `p`.
 
     Parameters
     ----------
