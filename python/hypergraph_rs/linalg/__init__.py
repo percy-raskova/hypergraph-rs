@@ -8,9 +8,7 @@ for _n in _BOUND:
     except (ImportError, AttributeError):
         globals()[_n] = make_deferred(_n)  # until Task 8 binds it
 
-# Phase 3 'Deferred': Hodge/boundary/tensor
-boundary_matrix = make_deferred("boundary_matrix")
-hodge_laplacian = make_deferred("hodge_laplacian")
-adjacency_tensor = make_deferred("adjacency_tensor")
+from .hodge_matrix import boundary_matrix, hodge_laplacian  # noqa: E402
+from .hypergraph_matrix import adjacency_tensor  # noqa: E402
 
 __all__ = ['boundary_matrix', 'hodge_laplacian', 'adjacency_matrix', 'incidence_matrix', 'intersection_profile', 'clique_motif_matrix', 'degree_matrix', 'adjacency_tensor', 'laplacian', 'multiorder_laplacian', 'normalized_hypergraph_laplacian']

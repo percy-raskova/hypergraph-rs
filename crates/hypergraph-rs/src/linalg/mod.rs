@@ -5,12 +5,15 @@
 //! III.7 determinism contract and matches XGI's dict-ordering
 //! (`xgi/linalg/hypergraph_matrix.py`).
 
+#[cfg(feature = "algorithms")]
+pub(crate) mod eigen;
+pub mod hodge;
 mod hypergraph_matrix;
 mod laplacian;
 
 pub use hypergraph_matrix::{
-    adjacency_matrix, clique_motif_matrix, degree_matrix, incidence_matrix,
-    incidence_matrix_sparse, intersection_profile,
+    adjacency_matrix, adjacency_tensor, adjacency_tensor_entries, clique_motif_matrix,
+    degree_matrix, incidence_matrix, incidence_matrix_sparse, intersection_profile,
 };
 pub use laplacian::{laplacian, multiorder_laplacian, normalized_hypergraph_laplacian};
 
@@ -24,6 +27,15 @@ pub enum LinalgError {
     /// (division by a zero degree). XGI parity: `laplacian_matrix.py:222-225`.
     #[error("every node must be a member of an edge to avoid divide-by-zero")]
     IsolatedNodes,
+    /// An adjacency tensor of `nodes^(order + 1)` entries would not fit in
+    /// memory addresses.
+    #[error("an adjacency tensor of order {order} over {nodes} nodes is too large")]
+    TensorTooLarge {
+        /// The number of nodes.
+        nodes: usize,
+        /// The order asked for.
+        order: usize,
+    },
 }
 
 /// Edge IDs kept after an optional order filter, in edge insertion order.

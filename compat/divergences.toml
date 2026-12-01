@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 55 entries. First measured against XGI 0.10.2
+# both libraries. 63 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -19,7 +19,9 @@
 # (docs/superpowers/specs/evidence/2026-12-01-hif-and-utils-parity.md) retired
 # D2, D3 and D4, reworded D5, D23 and D41 and added D61-D65. The convert pass
 # (docs/superpowers/specs/evidence/2026-12-01-convert-parity.md) reworded D5,
-# D47, D55 and D64 and added D66-D69.
+# D47, D55 and D64 and added D66-D69. The linalg and centrality pass
+# (docs/superpowers/specs/evidence/2026-12-01-linalg-centrality-parity.md)
+# added D70-D77.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -429,3 +431,67 @@ ours = "TypeError(\"'DiHypergraph' object is not an instance of 'Hypergraph'\"):
 xgi = "max_edge_order reads each edge's {'in': ..., 'out': ...} record as a two-member edge, so it is 1 for any DiHypergraph with an edge: for DiHypergraph([([1], [2, 3]), ([1], [2])]), whose edge orders are 2 and 1, it is 1, and cut_to_order(D, 1) keeps both edges."
 class = "upstream-bug"
 reason = "The order of a directed edge is the size of its tail and head together, less one, as XGI's own D.edges.order gives it; a wrong maximum lets cut_to_order keep edges above the order asked for. A refusal is better than a wrong answer until directed versions are written. Found by the 2026-12-01 convert pass."
+
+[[divergence]]
+id = "D70"
+api = "utils.tensor.ttsv2(pair_dict, edge_dict, r, a, n) on its diagonal, and z_eigenvector_centrality (and H.nodes.z_eigenvector_centrality), which iterates it, for a hypergraph with edges smaller than its largest"
+ours = "T a^(r-2) of the Banerjee tensor: the diagonal entry (v, v) of an edge of l < r nodes is built from each other member u's series in a[u]. For the edges [[0, 1], [1, 2, 3]] and a = (0.1, 0.2, 0.3, 0.4) the diagonal is (a1/3, a0/3, 0, 0), as the sum over the tensor's entries gives. For [[1, 2], [2, 3, 4]] and max_iter=10000, z_eigenvector_centrality gives {1: 0.49218, 2: 0.49225, 3: 0.00779, 4: 0.00779}, a Z-eigenvector of the tensor to a relative residual of 7.9e-7."
+xgi = "When 2**(l - 1) >= (r - 2)(l - 1), as for every edge smaller than r when r <= 4 and every edge of r - 1 nodes from r = 6, the diagonal's convolution branch builds every other member's series from a[v1]: the example's diagonal is (a0/3, a1/3, 0, 0). Its test pins z_eigenvector_centrality of [[1, 2], [2, 3, 4]] at {1: 0.45497, 2: 0.45900, 3: 0.04301, 4: 0.04301}, whose residual against the tensor is 2.9e-3. Neither library converges there in 10000 iterations; both warn."
+class = "upstream-bug"
+reason = "Aksoy, Amburg and Young define the diagonal by the same generating function as the other entries, with each member's own entry of a; XGI's subset-expansion branch and its off-diagonal branch do so, and only the diagonal's convolution branch reads a[v1]. A uniform hypergraph is not affected, as an edge of r nodes adds nothing to the diagonal. tests/ported/algorithms/test_centrality.py::test_z_eigenvector_centrality pins XGI's value and is excluded. Found by the 2026-12-01 linalg and centrality pass."
+
+[[divergence]]
+id = "D71"
+api = "clique_eigenvector_centrality(H) and z_eigenvector_centrality(H) when the clique graph is bipartite (every edge of two nodes and no odd cycle, as in a tree)"
+ours = "The Perron vector, the eigenvector of the largest eigenvalue rho, positive for a connected network: Lanczos with full reorthogonalization to a residual of tol * rho. The same answer in every run."
+xgi = "eigsh(which='LM') returns an eigenvector of the eigenvalue of largest magnitude, and a bipartite graph has two, rho and -rho; ARPACK's random start picks one. On 200 random trees of 6 to 12 nodes, clique_eigenvector_centrality returned the -rho vector, with negative entries, 81 times, and z_eigenvector_centrality ended more than 1e-3 from the Perron vector 195 times."
+class = "upstream-bug"
+reason = "Eigenvector centrality is the Perron vector, and XGI's own inner function asks for the largest real eigenvalue (LR_evec). The library's previous clique_eigenvector_centrality, a power iteration, oscillated on the same graphs. Found by the 2026-12-01 linalg and centrality pass."
+
+[[divergence]]
+id = "D72"
+api = "utils.tensor.banerjee_coeff(size, max_size), and ttsv1, ttsv2, h_eigenvector_centrality and z_eigenvector_centrality through it, for a hypergraph whose largest edge has about 14 nodes or more"
+ours = "The number of surjections of max_size positions onto size elements, from the recurrence Surj(r, l) = l * (Surj(r - 1, l) + Surj(r - 1, l - 1)) of nonnegative terms: exact while it fits 53 bits, and within 2r units of 2**-53 relatively beyond (at most 0.12 r measured, for r up to 60). ttsv1 of one edge of 37 nodes with a = 1 gives every node 1, as the tensor does."
+xgi = "The alternating sum of (-1)**j * scipy.special.comb(l, j) * (l - j)**r in floating point, which cancels. The largest relative error over l is 4.6e-11 at r = 14, 2.1e-7 at r = 20, 1.3e-4 at r = 25, 5.4% at r = 30, a factor of 516 at r = l = 37 and 3.2e4 at r = l = 40. ttsv1 of one edge of 37 nodes with a = 1 gives 0.0019; of 60 nodes, 3.1e-16; of 120 nodes, -7.0e-49; from 171 nodes it raises OverflowError."
+class = "upstream-bug"
+reason = "The coefficient is an integer count, and every weight l / alpha of the tensor products comes from it. XGI's own test_h_eigenvector_centrality_xgi_data runs the H-eigenvector centrality on email-enron, a dataset of email recipients (not measured here: the loader needs the network). Found by the 2026-12-01 linalg and centrality pass."
+
+[[divergence]]
+id = "D73"
+api = "h_eigenvector_centrality, z_eigenvector_centrality and clique_eigenvector_centrality of a network with one node; line_vector_centrality of one node and no edge"
+ours = "{n: 1.0}, the only 1-normalized score. line_vector_centrality gives {n: []}, as both libraries give for a node whose only edges are singletons."
+xgi = "h_eigenvector_centrality raises ZeroDivisionError, z_eigenvector_centrality ValueError('factorial() not defined for negative values'), clique_eigenvector_centrality TypeError (scipy's eigsh needs k < N), and line_vector_centrality of a lone node NetworkXPointlessConcept."
+class = "upstream-bug"
+reason = "A network of one node is connected, and a 1-normalized centrality gives its node 1; XGI's node_edge_centrality does. Found by the 2026-12-01 linalg and centrality pass."
+
+[[divergence]]
+id = "D74"
+api = "uniform_h_eigenvector_centrality(H, max_iter=0) and node_edge_centrality(H, max_iter=0) on a connected network"
+ours = "No iteration: the start, 1-normalized (the random start drawn from seed; for node_edge_centrality the uniform vectors), with the warning 'Iteration did not converge!'."
+xgi = "UnboundLocalError(\"cannot access local variable 'x_new' where it is not associated with a value\"), and 'new_x' for node_edge_centrality: the loop never runs and its result is read."
+class = "upstream-bug"
+reason = "max_iter is the maximum number of iterations, and 0 is one; h_eigenvector_centrality and z_eigenvector_centrality return their start for it in both libraries. Found by the 2026-12-01 linalg and centrality pass."
+
+[[divergence]]
+id = "D75"
+api = "adjacency_tensor(H, order, normalized, index) when H has no edge of order + 1 nodes"
+ours = "Zeros of the tensor's shape, float when normalized and int otherwise, as when there are edges; with index=True the node index {0: n0, 1: n1, ...}."
+xgi = "Integer zeros whatever normalized is, and an empty dict for the index."
+class = "divergence"
+reason = "The dtype and the index follow the arguments and the network, not whether an edge of that order exists, so code that indexes the tensor by node needs no special case. Found by the 2026-12-01 linalg and centrality pass."
+
+[[divergence]]
+id = "D76"
+api = "uniform_h_eigenvector_centrality(H) when H has singleton edges (is_uniform leaves them out)"
+ours = "Singleton edges are left out of the update, as is_uniform leaves them out: adding the singleton [0] to [[0, 1, 2], [1, 2, 3], [2, 3, 4], [0, 3, 4]] leaves the centrality at {0: 0.1837, 1: 0.1893, 2: 0.2188, 3: 0.2188, 4: 0.1893}."
+xgi = "Each singleton adds 1, the empty product, to its node's update, a constant that makes the update inhomogeneous, so the result depends on the normalization: the same singleton moves node 0 to 0.4589 and the others to {1: 0.1305, 2: 0.1400, 3: 0.1400, 4: 0.1305}."
+class = "upstream-bug"
+reason = "Benson's H-eigenvector equation for an m-uniform hypergraph has a term of degree m - 1 for each edge; a singleton has no other member and no such term, and is_uniform already counts the hypergraph uniform without it. Found by the 2026-12-01 linalg and centrality pass."
+
+[[divergence]]
+id = "D77"
+api = "line_vector_centrality(H)"
+ours = "Any node ids, and every edge counted, duplicates included: [[0, 1], [1, 2], [1, 2]] gives {0: [0.2887], 1: [0.8660], 2: [0.5774]}. The line graph's eigenvector centrality is its Perron vector, L2-normalized as networkx normalizes it, from the Lanczos solver: a path of 31 nodes gives its middle node 0.2537."
+xgi = "The ids must be 0 to n - 1, else ValueError('Nodes must be written with the Pythonic indexing (0,1,2...)'): [[1, 2], [2, 3]] raises. Edges are keyed by their member tuple, so of two equal edges only the last is counted: the example gives {0: [0.2887], 1: [0.5774], 2: [0.2887]}. networkx.eigenvector_centrality stops after 100 power iterations: a path of 31 nodes raises PowerIterationFailedConvergence."
+class = "upstream-bug"
+reason = "XGI's docstring takes any hypergraph, and the line graph it builds has a node for every edge, duplicates included; only the lookup that maps edges back to nodes is keyed by members. tests/ported/algorithms/test_centrality.py::test_line_vector_centrality expects string ids to raise and is excluded. Found by the 2026-12-01 linalg and centrality pass."

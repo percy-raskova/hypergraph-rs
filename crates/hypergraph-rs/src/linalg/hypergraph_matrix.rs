@@ -142,3 +142,111 @@ pub fn degree_matrix<N, E, M>(
     let k = inc.sum_axis(Axis(1));
     (k, node_ids)
 }
+
+/// Every ordering of every edge of `order + 1` nodes, as tuples of node
+/// positions (rows of [`Hypergraph::node_ids`]), with the node ids: the
+/// nonzero entries of the order-`order` adjacency tensor. Each entry is 1, or
+/// `1 / order!` normalized. Edges sharing their members give the same tuples;
+/// they are listed once per edge, and the tensor holds 1 there all the same.
+///
+/// XGI parity: the entries `adjacency_tensor(H, order)` sets
+/// (`hypergraph_matrix.py:305-370`).
+pub fn adjacency_tensor_entries<N, E, M>(
+    h: &Hypergraph<N, E, M>,
+    order: usize,
+) -> (Vec<Vec<usize>>, Vec<String>) {
+    let node_ids = h.node_ids();
+    let position: IndexMap<&str, usize> = node_ids
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.as_str(), i))
+        .collect();
+    let mut entries: Vec<Vec<usize>> = Vec::new();
+    for e in filtered_edge_ids(h, Some(order)) {
+        let members: Vec<usize> = h
+            .members(&e)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|m| position.get(m.as_str()).copied())
+            .collect();
+        permutations(
+            &members,
+            &mut Vec::new(),
+            &mut vec![false; members.len()],
+            &mut entries,
+        );
+    }
+    (entries, node_ids)
+}
+
+/// Append every ordering of `items` (Heap-free recursion: `items.len()!`
+/// tuples).
+fn permutations(
+    items: &[usize],
+    prefix: &mut Vec<usize>,
+    used: &mut [bool],
+    out: &mut Vec<Vec<usize>>,
+) {
+    if prefix.len() == items.len() {
+        out.push(prefix.clone());
+        return;
+    }
+    for i in 0..items.len() {
+        if !used[i] {
+            used[i] = true;
+            prefix.push(items[i]);
+            permutations(items, prefix, used, out);
+            prefix.pop();
+            used[i] = false;
+        }
+    }
+}
+
+/// The order-`order` adjacency tensor: the `(order + 1)`-dimensional array
+/// over the nodes with `B[i₀, …, i_order] = 1` when `{i₀, …, i_order}` is an
+/// edge (of `order + 1` nodes) and 0 otherwise, divided by `order!` when
+/// `normalized`. Axes follow [`Hypergraph::node_ids`], which is returned with
+/// it. It has `n^(order + 1)` entries; [`adjacency_tensor_entries`] lists the
+/// nonzero ones.
+///
+/// XGI parity: `adjacency_tensor(H, order, normalized, index=True)`. With no
+/// edge of `order + 1` nodes XGI returns integer zeros and an empty index
+/// whatever `normalized` is; this returns zeros and the node ids (register
+/// D75).
+///
+/// # Errors
+///
+/// [`LinalgError::TensorTooLarge`](super::LinalgError::TensorTooLarge) when
+/// `n^(order + 1)` entries do not fit in memory addresses.
+pub fn adjacency_tensor<N, E, M>(
+    h: &Hypergraph<N, E, M>,
+    order: usize,
+    normalized: bool,
+) -> Result<(ndarray::ArrayD<f64>, Vec<String>), super::LinalgError> {
+    let n = h.num_nodes();
+    let too_large = super::LinalgError::TensorTooLarge { nodes: n, order };
+    let mut len: usize = 1;
+    for _ in 0..=order {
+        len = len.checked_mul(n).ok_or(too_large.clone())?;
+    }
+    if len
+        .checked_mul(std::mem::size_of::<f64>())
+        .is_none_or(|b| b > isize::MAX as usize)
+    {
+        return Err(too_large);
+    }
+    let (entries, node_ids) = adjacency_tensor_entries(h, order);
+    let mut value = 1.0f64;
+    if normalized {
+        let mut fact = 1.0f64;
+        for k in 2..=order {
+            fact *= k as f64;
+        }
+        value = 1.0 / fact;
+    }
+    let mut b = ndarray::ArrayD::<f64>::zeros(ndarray::IxDyn(&vec![n; order + 1]));
+    for idx in entries {
+        b[ndarray::IxDyn(&idx)] = value;
+    }
+    Ok((b, node_ids))
+}

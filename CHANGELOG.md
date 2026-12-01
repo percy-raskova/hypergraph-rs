@@ -11,8 +11,8 @@ Mirrors XGI 1.1.
 
 Call signatures now match XGI 1.1, checked by a new signature audit, the stats are XGI 1.1's own stats
 package, ported over Rust kernels, `SimplicialComplex` is a subclass of `Hypergraph`, as in XGI, HIF covers
-all three network classes, and XGI's `convert` module is ported whole, with the constructors reading everything it
-reads. Several changes break code written against 0.3.0, in Python (parameter names,
+all three network classes, XGI's `convert` module is ported whole, with the constructors reading everything it
+reads, and the Hodge matrices, the adjacency tensor and the tensor (spectral) centralities are bound. Several changes break code written against 0.3.0, in Python (parameter names,
 the network stat methods) and in Rust (the edgelist, bipartite and incidence readers, `dual`); they come first.
 
 ### Changed
@@ -163,6 +163,18 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
 - `keys`, `items`, `values`, `get`, `isdisjoint` and the set comparisons on every node and edge view.
 - `tests/ported/test_convert_differential.py` compares every conversion, every constructor input, the empty
   constructors and the views' `Mapping` and `Set` methods with XGI 1.1.
+- **XGI's linear algebra and tensor centralities, which were deferred**, computed in Rust: `boundary_matrix` and
+  `hodge_laplacian` (`linalg::hodge`), `adjacency_tensor` (D75), `utils.tensor.pairwise_incidence`, `ttsv1`,
+  `ttsv2` (D70) and `banerjee_coeff` (D72) (`utils::tensor`), and `h_eigenvector_centrality`,
+  `z_eigenvector_centrality`, `uniform_h_eigenvector_centrality` (D76), `node_edge_centrality` and
+  `line_vector_centrality` (D77) (`algorithms::centrality`). They draw XGI's random start from `seed` and warn as
+  XGI warns; a network of one node scores 1 (D73) and `max_iter=0` returns the start (D74). `find_triangles` and
+  `binomial_sequence`, which were deferred, are XGI's Python.
+- The stats `H.nodes.h_eigenvector_centrality`, `H.nodes.z_eigenvector_centrality` and
+  `H.nodes.node_edge_centrality`, and `H.edges.node_edge_centrality`.
+- `tests/ported/test_linalg_centrality_differential.py` compares the Hodge matrices, the adjacency tensor, the
+  tensor products and every centrality with XGI 1.1, and the tensor products with the Banerjee tensor built entry
+  by entry.
 - `tests/ported/test_stats_differential.py` compares every built-in stat with XGI 1.1 on random hypergraphs and
   directed hypergraphs: values and their types, reductions, names, multi-stats, `filterby`.
 - A stress layout in `geometry`: `stress_layout` (from a `Hypergraph`, with a length for each
@@ -236,6 +248,11 @@ Silent differences that the HIF and utilities pass and its differential test fou
 - **A NaN id could not be found again** after it was added.
 - **`double_edge_swap`** with a node outside its edge raises XGI's `IDNotFound`, and the removal warnings print
   ids as XGI does.
+
+- **`clique_eigenvector_centrality` on a bipartite clique graph** (every edge of two nodes and no odd cycle, as
+  in a tree): the power iteration swung between the eigenvectors of rho and -rho and stopped wherever `max_iter`
+  left it. A Lanczos solver now returns the Perron vector, positive, on every connected network (D71 for XGI's
+  own behaviour there).
 
 Silent differences that the convert pass and its differential test found:
 

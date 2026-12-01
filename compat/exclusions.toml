@@ -118,24 +118,6 @@ class = "deferred-symbol"
 reason = "network: calls load_xgi_data(dataset='email-enron'), gated off (spec §4.3)."
 
 [[test_exclusion]]
-path = "linalg/test_matrix.py"
-test = "test_boundary_matrix"
-class = "deferred-symbol"
-reason = "deferred: boundary_matrix (Phase 3 'Deferred', §A ledger)."
-
-[[test_exclusion]]
-path = "linalg/test_matrix.py"
-test = "test_empty"
-class = "deferred-symbol"
-reason = "deferred: exercises boundary_matrix (Phase 3 'Deferred', §A ledger)."
-
-[[test_exclusion]]
-path = "linalg/test_matrix.py"
-test = "test_adjacency_tensor"
-class = "deferred-symbol"
-reason = "deferred: adjacency_tensor (Phase 3 'Deferred', §A ledger)."
-
-[[test_exclusion]]
 path = "core/test_hypergraph.py"
 test = "test_merge_duplicate_edges"
 class = "divergence"
@@ -149,33 +131,15 @@ reason = "D28: asserts H.nodes.degree returns the same cached stat on repeated a
 
 [[test_exclusion]]
 path = "algorithms/test_centrality.py"
-test = "test_h_eigenvector_centrality"
-class = "deferred-symbol"
-reason = "deferred: tensor centrality (Phase 3)."
-
-[[test_exclusion]]
-path = "algorithms/test_centrality.py"
 test = "test_z_eigenvector_centrality"
-class = "deferred-symbol"
-reason = "deferred: tensor centrality (Phase 3)."
-
-[[test_exclusion]]
-path = "algorithms/test_centrality.py"
-test = "test_uniform_h_eigenvector_centrality"
-class = "deferred-symbol"
-reason = "deferred: tensor centrality (Phase 3)."
-
-[[test_exclusion]]
-path = "algorithms/test_centrality.py"
-test = "test_node_edge_centrality"
-class = "deferred-symbol"
-reason = "deferred: tensor centrality (Phase 3)."
+class = "divergence"
+reason = "divergence D70: on a nonuniform hypergraph the Z-eigenvector centrality iterates XGI's ttsv2, whose convolution branch builds the diagonal from a[v1] where the tensor has a[u]; the port uses the corrected diagonal. The last assertion pins XGI's value for [[1, 2], [2, 3, 4]] after 10000 non-converging steps of the uncorrected map (both libraries warn); the port's iterate is a different point. The empty, edgeless, disconnected and sunflower assertions pass."
 
 [[test_exclusion]]
 path = "algorithms/test_centrality.py"
 test = "test_line_vector_centrality"
-class = "deferred-symbol"
-reason = "deferred: tensor centrality (Phase 3)."
+class = "divergence"
+reason = "divergence D77: line_vector_centrality takes any node ids and counts each edge, so the hypergraph with string ids that the test expects to raise is scored. The other assertions pass."
 
 [[test_exclusion]]
 path = "algorithms/test_centrality.py"
@@ -236,18 +200,6 @@ path = "utils/test_utilities.py"
 test = "test_iddict"
 class = "binding-gap"
 reason = "deferred: `H._edge`/`H._node` return snapshot copies, not a live mutable reference into the binding's Rust-side store — `H._edge[None] = {1,2,3}` (expected to raise XGIError) and `del H._node[\"test\"]` (expected IDNotFound) mutate a throwaway dict instead. Same category as algorithms/test_properties.py::test_equal's `_net_attr` gap (Task 17 execution note) — a live-reference fix needs a custom mutable-mapping proxy type, out of scope for this pass."
-
-[[test_exclusion]]
-path = "utils/test_utilities.py"
-test = "test_find_triangles"
-class = "deferred-symbol"
-reason = "deferred: find_triangles (utils, §A ledger)."
-
-[[test_exclusion]]
-path = "utils/test_utilities.py"
-test = "test_binomial_sequence"
-class = "deferred-symbol"
-reason = "deferred: binomial_sequence (utils, §A ledger)."
 
 [[test_exclusion]]
 path = "utils/test_utilities.py"

@@ -599,6 +599,21 @@ impl PyNodeView {
     }
 
     #[getter]
+    fn h_eigenvector_centrality<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "h_eigenvector_centrality")
+    }
+
+    #[getter]
+    fn z_eigenvector_centrality<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "z_eigenvector_centrality")
+    }
+
+    #[getter]
+    fn node_edge_centrality<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "node_edge_centrality")
+    }
+
+    #[getter]
     fn katz_centrality<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
         Self::stat(slf, "katz_centrality")
     }
@@ -1036,6 +1051,11 @@ impl PyEdgeView {
     #[getter]
     fn size<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
         Self::stat(slf, "size")
+    }
+
+    #[getter]
+    fn node_edge_centrality<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
+        Self::stat(slf, "node_edge_centrality")
     }
 
     /// Sub-view of size-1 edges. XGI parity: `H.edges.singletons()`.

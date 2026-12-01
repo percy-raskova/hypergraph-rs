@@ -439,6 +439,70 @@
       "ours": "TypeError(\"'DiHypergraph' object is not an instance of 'Hypergraph'\"): both take a Hypergraph or a SimplicialComplex.",
       "reason": "The order of a directed edge is the size of its tail and head together, less one, as XGI's own D.edges.order gives it; a wrong maximum lets cut_to_order keep edges above the order asked for. A refusal is better than a wrong answer until directed versions are written. Found by the 2026-12-01 convert pass.",
       "xgi": "max_edge_order reads each edge's {'in': ..., 'out': ...} record as a two-member edge, so it is 1 for any DiHypergraph with an edge: for DiHypergraph([([1], [2, 3]), ([1], [2])]), whose edge orders are 2 and 1, it is 1, and cut_to_order(D, 1) keeps both edges."
+    },
+    {
+      "api": "utils.tensor.ttsv2(pair_dict, edge_dict, r, a, n) on its diagonal, and z_eigenvector_centrality (and H.nodes.z_eigenvector_centrality), which iterates it, for a hypergraph with edges smaller than its largest",
+      "class": "upstream-bug",
+      "id": "D70",
+      "ours": "T a^(r-2) of the Banerjee tensor: the diagonal entry (v, v) of an edge of l < r nodes is built from each other member u's series in a[u]. For the edges [[0, 1], [1, 2, 3]] and a = (0.1, 0.2, 0.3, 0.4) the diagonal is (a1/3, a0/3, 0, 0), as the sum over the tensor's entries gives. For [[1, 2], [2, 3, 4]] and max_iter=10000, z_eigenvector_centrality gives {1: 0.49218, 2: 0.49225, 3: 0.00779, 4: 0.00779}, a Z-eigenvector of the tensor to a relative residual of 7.9e-7.",
+      "reason": "Aksoy, Amburg and Young define the diagonal by the same generating function as the other entries, with each member's own entry of a; XGI's subset-expansion branch and its off-diagonal branch do so, and only the diagonal's convolution branch reads a[v1]. A uniform hypergraph is not affected, as an edge of r nodes adds nothing to the diagonal. tests/ported/algorithms/test_centrality.py::test_z_eigenvector_centrality pins XGI's value and is excluded. Found by the 2026-12-01 linalg and centrality pass.",
+      "xgi": "When 2**(l - 1) >= (r - 2)(l - 1), as for every edge smaller than r when r <= 4 and every edge of r - 1 nodes from r = 6, the diagonal's convolution branch builds every other member's series from a[v1]: the example's diagonal is (a0/3, a1/3, 0, 0). Its test pins z_eigenvector_centrality of [[1, 2], [2, 3, 4]] at {1: 0.45497, 2: 0.45900, 3: 0.04301, 4: 0.04301}, whose residual against the tensor is 2.9e-3. Neither library converges there in 10000 iterations; both warn."
+    },
+    {
+      "api": "clique_eigenvector_centrality(H) and z_eigenvector_centrality(H) when the clique graph is bipartite (every edge of two nodes and no odd cycle, as in a tree)",
+      "class": "upstream-bug",
+      "id": "D71",
+      "ours": "The Perron vector, the eigenvector of the largest eigenvalue rho, positive for a connected network: Lanczos with full reorthogonalization to a residual of tol * rho. The same answer in every run.",
+      "reason": "Eigenvector centrality is the Perron vector, and XGI's own inner function asks for the largest real eigenvalue (LR_evec). The library's previous clique_eigenvector_centrality, a power iteration, oscillated on the same graphs. Found by the 2026-12-01 linalg and centrality pass.",
+      "xgi": "eigsh(which='LM') returns an eigenvector of the eigenvalue of largest magnitude, and a bipartite graph has two, rho and -rho; ARPACK's random start picks one. On 200 random trees of 6 to 12 nodes, clique_eigenvector_centrality returned the -rho vector, with negative entries, 81 times, and z_eigenvector_centrality ended more than 1e-3 from the Perron vector 195 times."
+    },
+    {
+      "api": "utils.tensor.banerjee_coeff(size, max_size), and ttsv1, ttsv2, h_eigenvector_centrality and z_eigenvector_centrality through it, for a hypergraph whose largest edge has about 14 nodes or more",
+      "class": "upstream-bug",
+      "id": "D72",
+      "ours": "The number of surjections of max_size positions onto size elements, from the recurrence Surj(r, l) = l * (Surj(r - 1, l) + Surj(r - 1, l - 1)) of nonnegative terms: exact while it fits 53 bits, and within 2r units of 2**-53 relatively beyond (at most 0.12 r measured, for r up to 60). ttsv1 of one edge of 37 nodes with a = 1 gives every node 1, as the tensor does.",
+      "reason": "The coefficient is an integer count, and every weight l / alpha of the tensor products comes from it. XGI's own test_h_eigenvector_centrality_xgi_data runs the H-eigenvector centrality on email-enron, a dataset of email recipients (not measured here: the loader needs the network). Found by the 2026-12-01 linalg and centrality pass.",
+      "xgi": "The alternating sum of (-1)**j * scipy.special.comb(l, j) * (l - j)**r in floating point, which cancels. The largest relative error over l is 4.6e-11 at r = 14, 2.1e-7 at r = 20, 1.3e-4 at r = 25, 5.4% at r = 30, a factor of 516 at r = l = 37 and 3.2e4 at r = l = 40. ttsv1 of one edge of 37 nodes with a = 1 gives 0.0019; of 60 nodes, 3.1e-16; of 120 nodes, -7.0e-49; from 171 nodes it raises OverflowError."
+    },
+    {
+      "api": "h_eigenvector_centrality, z_eigenvector_centrality and clique_eigenvector_centrality of a network with one node; line_vector_centrality of one node and no edge",
+      "class": "upstream-bug",
+      "id": "D73",
+      "ours": "{n: 1.0}, the only 1-normalized score. line_vector_centrality gives {n: []}, as both libraries give for a node whose only edges are singletons.",
+      "reason": "A network of one node is connected, and a 1-normalized centrality gives its node 1; XGI's node_edge_centrality does. Found by the 2026-12-01 linalg and centrality pass.",
+      "xgi": "h_eigenvector_centrality raises ZeroDivisionError, z_eigenvector_centrality ValueError('factorial() not defined for negative values'), clique_eigenvector_centrality TypeError (scipy's eigsh needs k < N), and line_vector_centrality of a lone node NetworkXPointlessConcept."
+    },
+    {
+      "api": "uniform_h_eigenvector_centrality(H, max_iter=0) and node_edge_centrality(H, max_iter=0) on a connected network",
+      "class": "upstream-bug",
+      "id": "D74",
+      "ours": "No iteration: the start, 1-normalized (the random start drawn from seed; for node_edge_centrality the uniform vectors), with the warning 'Iteration did not converge!'.",
+      "reason": "max_iter is the maximum number of iterations, and 0 is one; h_eigenvector_centrality and z_eigenvector_centrality return their start for it in both libraries. Found by the 2026-12-01 linalg and centrality pass.",
+      "xgi": "UnboundLocalError(\"cannot access local variable 'x_new' where it is not associated with a value\"), and 'new_x' for node_edge_centrality: the loop never runs and its result is read."
+    },
+    {
+      "api": "adjacency_tensor(H, order, normalized, index) when H has no edge of order + 1 nodes",
+      "class": "divergence",
+      "id": "D75",
+      "ours": "Zeros of the tensor's shape, float when normalized and int otherwise, as when there are edges; with index=True the node index {0: n0, 1: n1, ...}.",
+      "reason": "The dtype and the index follow the arguments and the network, not whether an edge of that order exists, so code that indexes the tensor by node needs no special case. Found by the 2026-12-01 linalg and centrality pass.",
+      "xgi": "Integer zeros whatever normalized is, and an empty dict for the index."
+    },
+    {
+      "api": "uniform_h_eigenvector_centrality(H) when H has singleton edges (is_uniform leaves them out)",
+      "class": "upstream-bug",
+      "id": "D76",
+      "ours": "Singleton edges are left out of the update, as is_uniform leaves them out: adding the singleton [0] to [[0, 1, 2], [1, 2, 3], [2, 3, 4], [0, 3, 4]] leaves the centrality at {0: 0.1837, 1: 0.1893, 2: 0.2188, 3: 0.2188, 4: 0.1893}.",
+      "reason": "Benson's H-eigenvector equation for an m-uniform hypergraph has a term of degree m - 1 for each edge; a singleton has no other member and no such term, and is_uniform already counts the hypergraph uniform without it. Found by the 2026-12-01 linalg and centrality pass.",
+      "xgi": "Each singleton adds 1, the empty product, to its node's update, a constant that makes the update inhomogeneous, so the result depends on the normalization: the same singleton moves node 0 to 0.4589 and the others to {1: 0.1305, 2: 0.1400, 3: 0.1400, 4: 0.1305}."
+    },
+    {
+      "api": "line_vector_centrality(H)",
+      "class": "upstream-bug",
+      "id": "D77",
+      "ours": "Any node ids, and every edge counted, duplicates included: [[0, 1], [1, 2], [1, 2]] gives {0: [0.2887], 1: [0.8660], 2: [0.5774]}. The line graph's eigenvector centrality is its Perron vector, L2-normalized as networkx normalizes it, from the Lanczos solver: a path of 31 nodes gives its middle node 0.2537.",
+      "reason": "XGI's docstring takes any hypergraph, and the line graph it builds has a node for every edge, duplicates included; only the lookup that maps edges back to nodes is keyed by members. tests/ported/algorithms/test_centrality.py::test_line_vector_centrality expects string ids to raise and is excluded. Found by the 2026-12-01 linalg and centrality pass.",
+      "xgi": "The ids must be 0 to n - 1, else ValueError('Nodes must be written with the Pythonic indexing (0,1,2...)'): [[1, 2], [2, 3]] raises. Edges are keyed by their member tuple, so of two equal edges only the last is counted: the example gives {0: [0.2887], 1: [0.5774], 2: [0.2887]}. networkx.eigenvector_centrality stops after 100 power iterations: a path of 31 nodes raises PowerIterationFailedConvergence."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -565,24 +629,6 @@
         "test": "test_fix_649"
       },
       {
-        "class": "deferred-symbol",
-        "path": "linalg/test_matrix.py",
-        "reason": "deferred: boundary_matrix (Phase 3 'Deferred', \u00a7A ledger).",
-        "test": "test_boundary_matrix"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "linalg/test_matrix.py",
-        "reason": "deferred: exercises boundary_matrix (Phase 3 'Deferred', \u00a7A ledger).",
-        "test": "test_empty"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "linalg/test_matrix.py",
-        "reason": "deferred: adjacency_tensor (Phase 3 'Deferred', \u00a7A ledger).",
-        "test": "test_adjacency_tensor"
-      },
-      {
         "class": "divergence",
         "path": "core/test_hypergraph.py",
         "reason": "deferred: merge_rule='union' stores each attr as a Python `set`; the core/binding edge-attr channel is JSON-typed (serde_json::Value has no Set variant), so a deduplicated JSON array stands in instead \u2014 documented representational deviation (Task 16 execution note, hypergraph.rs merge_duplicate_edges_impl). rename='first'/'tuple'/'new' and merge_rule='first'/'intersection' are fully implemented and exercised by the earlier assertions in this same test function; only the union-attrs assertion is unattainable.",
@@ -595,33 +641,15 @@
         "test": "test_stat_caching"
       },
       {
-        "class": "deferred-symbol",
+        "class": "divergence",
         "path": "algorithms/test_centrality.py",
-        "reason": "deferred: tensor centrality (Phase 3).",
-        "test": "test_h_eigenvector_centrality"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "algorithms/test_centrality.py",
-        "reason": "deferred: tensor centrality (Phase 3).",
+        "reason": "divergence D70: on a nonuniform hypergraph the Z-eigenvector centrality iterates XGI's ttsv2, whose convolution branch builds the diagonal from a[v1] where the tensor has a[u]; the port uses the corrected diagonal. The last assertion pins XGI's value for [[1, 2], [2, 3, 4]] after 10000 non-converging steps of the uncorrected map (both libraries warn); the port's iterate is a different point. The empty, edgeless, disconnected and sunflower assertions pass.",
         "test": "test_z_eigenvector_centrality"
       },
       {
-        "class": "deferred-symbol",
+        "class": "divergence",
         "path": "algorithms/test_centrality.py",
-        "reason": "deferred: tensor centrality (Phase 3).",
-        "test": "test_uniform_h_eigenvector_centrality"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "algorithms/test_centrality.py",
-        "reason": "deferred: tensor centrality (Phase 3).",
-        "test": "test_node_edge_centrality"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "algorithms/test_centrality.py",
-        "reason": "deferred: tensor centrality (Phase 3).",
+        "reason": "divergence D77: line_vector_centrality takes any node ids and counts each edge, so the hypergraph with string ids that the test expects to raise is scored. The other assertions pass.",
         "test": "test_line_vector_centrality"
       },
       {
@@ -683,18 +711,6 @@
         "path": "utils/test_utilities.py",
         "reason": "deferred: `H._edge`/`H._node` return snapshot copies, not a live mutable reference into the binding's Rust-side store \u2014 `H._edge[None] = {1,2,3}` (expected to raise XGIError) and `del H._node[\"test\"]` (expected IDNotFound) mutate a throwaway dict instead. Same category as algorithms/test_properties.py::test_equal's `_net_attr` gap (Task 17 execution note) \u2014 a live-reference fix needs a custom mutable-mapping proxy type, out of scope for this pass.",
         "test": "test_iddict"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "utils/test_utilities.py",
-        "reason": "deferred: find_triangles (utils, \u00a7A ledger).",
-        "test": "test_find_triangles"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "utils/test_utilities.py",
-        "reason": "deferred: binomial_sequence (utils, \u00a7A ledger).",
-        "test": "test_binomial_sequence"
       },
       {
         "class": "core-gap",
@@ -916,7 +932,6 @@
       "utils.utilities"
     ],
     "missing": [
-      "algorithms.centrality",
       "algorithms.clustering",
       "algorithms.connected",
       "algorithms.properties",
@@ -938,8 +953,6 @@
       "generators.simple",
       "generators.simplicial_complexes",
       "generators.uniform",
-      "linalg.hodge_matrix",
-      "linalg.hypergraph_matrix",
       "linalg.laplacian_matrix",
       "readwrite.ahorn_data",
       "readwrite.bigg_data",
@@ -948,12 +961,12 @@
       "readwrite.hypergraphx_data",
       "readwrite.incidence",
       "readwrite.xgi_data",
-      "skill",
-      "utils.tensor"
+      "skill"
     ],
     "resolved": [
       "algorithms",
       "algorithms.assortativity",
+      "algorithms.centrality",
       "communities",
       "convert",
       "convert.encapsulation_dag",
@@ -973,6 +986,8 @@
       "generators.growth",
       "generators.lattice",
       "linalg",
+      "linalg.hodge_matrix",
+      "linalg.hypergraph_matrix",
       "readwrite",
       "readwrite.hif",
       "stats",
@@ -981,6 +996,7 @@
       "stats.edgestats",
       "stats.nodestats",
       "utils",
+      "utils.tensor",
       "utils.trie",
       "utils.utilities"
     ]
@@ -1026,13 +1042,13 @@
     "Hypergraph": "bound",
     "SimplicialComplex": "bound",
     "adjacency_matrix": "bound",
-    "adjacency_tensor": "deferred",
+    "adjacency_tensor": "bound",
     "apollonian_complex": "bound",
     "barycenter_kamada_kawai_layout": "deferred",
     "barycenter_spring_layout": "deferred",
-    "binomial_sequence": "deferred",
+    "binomial_sequence": "bound",
     "bipartite_spring_layout": "bound",
-    "boundary_matrix": "deferred",
+    "boundary_matrix": "bound",
     "chung_lu_hypergraph": "bound",
     "circular_layout": "bound",
     "clique_eigenvector_centrality": "bound",
@@ -1077,7 +1093,7 @@
     "equal": "bound",
     "face_edit_simpliciality": "bound",
     "fast_random_hypergraph": "bound",
-    "find_triangles": "deferred",
+    "find_triangles": "bound",
     "flag_complex": "deferred",
     "flag_complex_d2": "deferred",
     "from_bipartite_edgelist": "bound",
@@ -1091,9 +1107,9 @@
     "from_simplex_dict": "bound",
     "geometric": "bound",
     "get_network_type": "bound",
-    "h_eigenvector_centrality": "deferred",
+    "h_eigenvector_centrality": "bound",
     "hist": "bound",
-    "hodge_laplacian": "deferred",
+    "hodge_laplacian": "bound",
     "incidence_density": "bound",
     "incidence_matrix": "bound",
     "intersection_profile": "bound",
@@ -1105,7 +1121,7 @@
     "laplacian": "bound",
     "largest_connected_component": "bound",
     "largest_connected_hypergraph": "bound",
-    "line_vector_centrality": "deferred",
+    "line_vector_centrality": "bound",
     "load_ahorn_data": "deferred",
     "load_bigg_data": "deferred",
     "load_hypergraphx_data": "deferred",
@@ -1116,13 +1132,13 @@
     "multiorder_laplacian": "bound",
     "network_geometry_flavor": "bound",
     "node_connected_component": "bound",
-    "node_edge_centrality": "deferred",
+    "node_edge_centrality": "bound",
     "node_swap": "deferred",
     "nodestat_func": "bound",
     "normalized_hypergraph_laplacian": "bound",
     "num_edges_order": "bound",
     "number_connected_components": "bound",
-    "pairwise_incidence": "deferred",
+    "pairwise_incidence": "bound",
     "pairwise_spring_layout": "bound",
     "parse_bipartite_edgelist": "bound",
     "parse_edgelist": "bound",
@@ -1169,12 +1185,12 @@
     "to_line_graph": "bound",
     "to_simplicial_complex": "bound",
     "trivial_hypergraph": "bound",
-    "ttsv1": "deferred",
-    "ttsv2": "deferred",
+    "ttsv1": "bound",
+    "ttsv2": "bound",
     "two_node_clustering_coefficient": "bound",
     "uniform_configuration_model": "bound",
     "uniform_erdos_renyi_model": "bound",
-    "uniform_h_eigenvector_centrality": "deferred",
+    "uniform_h_eigenvector_centrality": "bound",
     "uniform_planted_partition_model": "deferred",
     "uniform_stochastic_block_model": "deferred",
     "unique_edge_sizes": "bound",
@@ -1186,7 +1202,7 @@
     "write_hif": "bound",
     "write_hif_collection": "bound",
     "write_incidence_matrix": "bound",
-    "z_eigenvector_centrality": "deferred"
+    "z_eigenvector_centrality": "bound"
   },
   "symbols_status": "`bound` means 'not routed through the _deferred stub factory', NOT 'fully implemented'. Some bound symbols raise for particular arguments (from Rust) or environments (from Python-side import gates); only those MEASURED so far are marked `bound-partial` and recorded in `partial_symbols`. Read `symbols` together with `exclusions`, `partial_symbols` and `divergences`.",
   "xgi_target": "1.1"

@@ -1,7 +1,10 @@
 //! Pure utility functions ported from `xgi/utils/` (non-Python-machinery only).
 //!
 //! Ported: `dual_dict`, `powerset`, `subfaces`, `get_network_type`,
-//! `convert_labels_to_integers`. See the Phase-6 plan header for the exclusion list.
+//! `convert_labels_to_integers`, and in [`tensor`] the tensor-times-same-vector kernels of
+//! `xgi/utils/tensor.py`. See the Phase-6 plan header for the exclusion list.
+
+pub mod tensor;
 
 use crate::Hypergraph;
 use indexmap::IndexMap;
