@@ -251,9 +251,10 @@ class IDDict(dict):
 __all__ = ['binomial_sequence', 'convert_labels_to_integers', 'dual_dict', 'find_triangles', 'geometric', 'get_network_type', 'hist', 'pairwise_incidence', 'powerset', 'request_from_url', 'request_from_url_cached', 'subfaces', 'ttsv1', 'ttsv2', 'update_uid_counter']
 
 # Deep-import target `hypergraph_rs.utils.utilities` (mirrors `xgi.utils.utilities`), e.g.
-# `xgi.utils.utilities.min_where`. Imported LAST — `utilities.py` does `from . import *`,
-# so this module's own globals (above) must already be fully populated first.
+# `xgi.utils.utilities.min_where`. Imported LAST: `utilities.py` imports this package's names, so
+# they must all be bound first.
 from . import utilities  # noqa: E402,F401
+from .utilities import crest_r  # noqa: E402,F401  (an attribute of xgi.utils, not in its __all__)
 
 # `xgi.utils.Trie` (from `from .trie import *`; not in `xgi.utils.__all__`, so not in ours).
 from . import trie  # noqa: E402,F401

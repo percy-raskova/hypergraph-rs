@@ -25,3 +25,7 @@ from .pandas import (  # noqa: E402
 from .simplex import from_max_simplices, from_simplex_dict, k_skeleton  # noqa: E402
 
 __all__ = ['from_bipartite_edgelist', 'to_bipartite_edgelist', 'from_bipartite_graph', 'to_bipartite_graph', 'to_encapsulation_dag', 'empirical_subsets_filter', 'to_graph', 'to_hif_dict', 'from_hif_dict', 'to_hypergraph', 'to_dihypergraph', 'to_simplicial_complex', 'cut_to_order', 'from_hyperedge_dict', 'to_hyperedge_dict', 'from_hyperedge_list', 'to_hyperedge_list', 'from_incidence_matrix', 'to_incidence_matrix', 'to_line_graph', 'from_bipartite_pandas_dataframe', 'to_bipartite_pandas_dataframe', 'from_simplex_dict', 'from_max_simplices', 'k_skeleton']
+
+# XGI's submodules, at XGI's import paths (``xgi.convert.<module>``). Each re-exports the
+# names above, so it is imported last.
+from . import bipartite_edges, bipartite_graph, graph, hyperedges  # noqa: E402,F401

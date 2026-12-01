@@ -1,11 +1,21 @@
-"""The empty constructors XGI writes in Python (mirrors part of xgi/generators/classic.py).
+"""Generators for some classic hypergraphs (mirrors xgi/generators/classic.py).
 
 ``empty_hypergraph`` and the other classic generators are bound from Rust; ``empty_dihypergraph``
 and ``empty_simplicial_complex`` are XGI's own code over ``_empty_network``, which the Rust
 binding (``network.rs::empty_network``) implements the same way.
 """
 
-__all__ = ["empty_dihypergraph", "empty_simplicial_complex"]
+# Bound from the Rust core by the package before it imports this module.
+from . import complement, complete_hypergraph, empty_hypergraph, trivial_hypergraph
+
+__all__ = [
+    "empty_hypergraph",
+    "empty_dihypergraph",
+    "empty_simplicial_complex",
+    "trivial_hypergraph",
+    "complete_hypergraph",
+    "complement",
+]
 
 
 def _empty_network(create_using, default):

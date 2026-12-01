@@ -9,3 +9,7 @@ for _n in _BOUND:
         globals()[_n] = make_deferred(_n)  # until Task 12 binds it
 
 __all__ = ['spectral_clustering']
+
+# XGI's submodules, at XGI's import paths (``xgi.communities.<module>``). Each re-exports the
+# names above, so it is imported last.
+from . import spectral  # noqa: E402,F401

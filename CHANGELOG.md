@@ -151,6 +151,14 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Added
 
+- **XGI's module paths.** Every module of XGI 1.1's package tree except `xgi.skill` now exists at the same path
+  under `hypergraph_rs` (`hypergraph_rs.core.hypergraph`, `hypergraph_rs.algorithms.connected`,
+  `hypergraph_rs.readwrite.edgelist`, `hypergraph_rs.drawing.layout` and 19 more), with XGI's `__all__` and the
+  package's own objects, so code that imports from XGI's submodules runs unchanged. The modules that existed with
+  part of XGI's names (`algorithms.properties`, `generators.random` and five more) now have all of them. Also
+  ported: `core.views.IDView` (the views are registered with it, so `isinstance(H.nodes, IDView)` holds),
+  `algorithms.centrality.apply`, `readwrite.edgelist.generate_edgelist`,
+  `readwrite.bipartite.generate_bipartite_edgelist` and `utils.crest_r`.
 - **`algorithms::simpliciality::missing_subface_count`** in Rust gives the number of missing subfaces as an
   exact `BigUint` (re-exported there; the `algorithms` feature now depends on `num-bigint`).
 - **`hypergraph_rs.utils.trie.Trie`** (also `hypergraph_rs.utils.Trie`) and the module

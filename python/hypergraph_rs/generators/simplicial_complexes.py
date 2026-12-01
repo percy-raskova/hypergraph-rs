@@ -12,10 +12,12 @@ import numpy as np
 
 from ..core import SimplicialComplex
 from ..utils import find_triangles
+from . import random_simplicial_complex  # bound from the Rust core by the package
 
 __all__ = [
     "flag_complex_d2",
     "random_flag_complex_d2",
+    "random_simplicial_complex",
     "random_flag_complex",
     "flag_complex",
 ]

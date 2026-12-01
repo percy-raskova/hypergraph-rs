@@ -22,13 +22,13 @@ reason = "network: load_bigg_data is @pytest.mark.webtest/@slow and hits the BiG
 path = "readwrite/test_ahorn_data.py"
 class = "deferred-symbol"
 owner = "later:online-loaders"
-reason = "deferred: load_ahorn_data and its module hypergraph_rs.readwrite.ahorn_data (online loader, certificates checked by default) are a plan of their own; the file cannot be collected until the module exists."
+reason = "deferred: load_ahorn_data (online loader, certificates checked by default) is a plan of its own. Its module hypergraph_rs.readwrite.ahorn_data exists at XGI's import path, but exports the deferred stub."
 
 [[file_exclusion]]
 path = "readwrite/test_hypergraphx_data.py"
 class = "deferred-symbol"
 owner = "later:online-loaders"
-reason = "deferred: load_hypergraphx_data and its module hypergraph_rs.readwrite.hypergraphx_data (online loader, certificates checked by default) are a plan of their own; the file cannot be collected until the module exists."
+reason = "deferred: load_hypergraphx_data (online loader, certificates checked by default) is a plan of its own. Its module hypergraph_rs.readwrite.hypergraphx_data exists at XGI's import path, but exports the deferred stub."
 
 [[file_exclusion]]
 path = "drawing/test_draw.py"

@@ -16,3 +16,7 @@ from . import globalviews  # noqa: F401,E402 — submodule access (xgi.core.glob
 # and "globalviews" isn't one of xgi's own top-level exports either.
 
 __all__ = ["Hypergraph", "DiHypergraph", "SimplicialComplex", "subhypergraph"]
+
+# XGI's submodules, at XGI's import paths (``xgi.core.<module>``). Each re-exports the
+# names above, so it is imported last.
+from . import dihypergraph, hypergraph, simplicialcomplex  # noqa: E402,F401

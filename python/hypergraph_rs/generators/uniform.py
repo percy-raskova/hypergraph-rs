@@ -15,10 +15,13 @@ from functools import reduce
 import numpy as np
 
 from ..utils import geometric
+from . import uniform_configuration_model, uniform_erdos_renyi_model  # bound by the package
 
 __all__ = [
+    "uniform_configuration_model",
     "uniform_stochastic_block_model",
     "uniform_planted_partition_model",
+    "uniform_erdos_renyi_model",
 ]
 
 

@@ -54,3 +54,7 @@ __all__ = [
     "apollonian_complex",
     "network_geometry_flavor",
 ]
+
+# XGI's submodules, at XGI's import paths (``xgi.generators.<module>``). Each re-exports the
+# names above, so it is imported last.
+from . import simple  # noqa: E402,F401

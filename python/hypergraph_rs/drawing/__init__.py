@@ -102,3 +102,17 @@ __all__ = [
     "draw_undirected_dyads",
     "draw_directed_dyads",
 ]
+
+# XGI's submodules, at XGI's import paths (``xgi.drawing.<module>``). Each re-exports the names
+# above, so it is imported last. Importing ``drawing.draw`` binds the package's ``draw`` to that
+# module; XGI's package then star-imports the module, so ``xgi.drawing.draw`` is the function, and
+# so it is here.
+# (``from . import draw`` would find the function and load nothing, hence ``import_module``.)
+from importlib import import_module as _import_module  # noqa: E402
+
+from . import draw_utils, layout  # noqa: E402,F401
+
+_draw = draw
+_import_module(".draw", __name__)
+draw = _draw
+del _draw, _import_module

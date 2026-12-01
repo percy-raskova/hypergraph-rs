@@ -1,14 +1,56 @@
-"""Deep-import target: `from hypergraph_rs.utils.utilities import ...` (mirrors
-xgi/utils/utilities.py). Re-exports everything from hypergraph_rs.utils; adds
-the one symbol (`crest_r`) that lives only in the utilities submodule in XGI
-and was never ported (private helper, not part of the __all__ surface)."""
+"""General utilities (mirrors xgi/utils/utilities.py).
+
+The package binds or defines these names before it imports this module, and the module gives them
+XGI's import path. ``min_where`` and ``crest_r`` are XGI's own code, which XGI defines here too.
+"""
+
 import numpy as np
 
-from .._deferred import make_deferred
-from . import *  # noqa: F401,F403
-from . import IDDict  # noqa: F401
+from . import (  # noqa: F401
+    IDDict,
+    binomial_sequence,
+    convert_labels_to_integers,
+    dual_dict,
+    find_triangles,
+    geometric,
+    get_network_type,
+    hist,
+    powerset,
+    request_from_url,
+    request_from_url_cached,
+    subfaces,
+    update_uid_counter,
+)
 
-crest_r = make_deferred("crest_r")
+__all__ = [
+    "IDDict",
+    "dual_dict",
+    "powerset",
+    "update_uid_counter",
+    "find_triangles",
+    "request_from_url",
+    "request_from_url_cached",
+    "subfaces",
+    "convert_labels_to_integers",
+    "hist",
+    "binomial_sequence",
+    "get_network_type",
+    "geometric",
+    "crest_r",
+]
+
+
+def crest_r():
+    """The reversed ``crest`` colormap of seaborn, as three anchor colours (XGI's default colormap
+    for edges). matplotlib is imported when the colormap is built, as in XGI."""
+    palette = [
+        (0.17363177, 0.19076859, 0.44549087),
+        (0.20350004, 0.5231837, 0.55370601),
+        (0.6468274, 0.80289262, 0.56592265),
+    ]
+    from matplotlib.colors import LinearSegmentedColormap
+
+    return LinearSegmentedColormap.from_list("crest_r", palette)
 
 
 def min_where(dicty, where):

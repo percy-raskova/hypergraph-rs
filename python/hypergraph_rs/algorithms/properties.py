@@ -2,7 +2,33 @@
 
 from collections import defaultdict
 
-__all__ = ["equal"]
+# Bound from the Rust core by the package before it imports this module.
+from . import (
+    degree_counts,
+    degree_histogram,
+    density,
+    edge_neighborhood,
+    incidence_density,
+    is_possible_order,
+    is_uniform,
+    max_edge_order,
+    num_edges_order,
+    unique_edge_sizes,
+)
+
+__all__ = [
+    "equal",
+    "num_edges_order",
+    "max_edge_order",
+    "is_uniform",
+    "is_possible_order",
+    "edge_neighborhood",
+    "degree_counts",
+    "degree_histogram",
+    "unique_edge_sizes",
+    "density",
+    "incidence_density",
+]
 
 
 def equal(H1, H2, compare_edge_ids=True, compare_attrs=True):
