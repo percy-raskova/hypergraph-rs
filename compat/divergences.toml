@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 71 entries. First measured against XGI 0.10.2
+# both libraries. 66 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -25,7 +25,9 @@
 # (docs/superpowers/specs/evidence/2026-12-01-generators-parity.md) reworded
 # D43 and added D78-D84, and the combinatorics overflow pass
 # (docs/superpowers/specs/evidence/2026-12-01-combinatorics-overflow.md) added
-# D85.
+# D85. The attribute-store pass
+# (docs/superpowers/specs/evidence/2026-12-01-attribute-store.md) retired D20,
+# D22, D23, D31 and D33 and reworded D27 and D50.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -115,33 +117,12 @@ xgi = "classic.py:264 asserts end >= start unconditionally: bare AssertionError.
 class = "divergence"
 reason = "The Rust port has no equivalent assertion. A caller relying on the call to validate max_order sees success-with-wrong-result instead of a raise."
 [[divergence]]
-id = "D20"
-api = "Hypergraph.cleanup(relabel=True) / DiHypergraph.cleanup(relabel=True)"
-ours = "Relabeled nodes and edges carry no provenance attribute (all attrs {})."
-xgi = "convert_labels_to_integers(label_attribute='label') stamps {'label': <pre-relabel id>} on every node and edge."
-class = "divergence"
-reason = "hypergraph.rs:1625-1628 relabel_to_integers is a private duplicate of the standalone convert_labels_to_integers minus the label attribute. The standalone free function is unaffected."
-[[divergence]]
 id = "D21"
 api = "bipartite_spring_layout(H, seed=...)"
 ours = "Deterministic two-column bipartite_layout; seed accepted for signature parity and ignored (seed 0 and seed 1 give identical positions)."
 xgi = "Seeded force-directed layout: node 1 at (-0.059, 1.0) for seed=0 vs (-0.822, 0.560) for seed=1."
 class = "divergence"
 reason = "Declared deviation (layout.rs:11-12, 75-78). The ported test only asserts same-seed self-consistency, which a constant function satisfies trivially — no test catches this."
-[[divergence]]
-id = "D22"
-api = "DiHypergraph.set_edge_attributes / DH.edges[e][k] = v"
-ours = "The mutated edge moves to the END of edge iteration order (['e1','e2','e0'])."
-xgi = "Order is unchanged (['e0','e1','e2'])."
-class = "divergence"
-reason = "The core has no edge_attrs_mut, so assign_attr (dihypergraph.rs:1092-1118) removes and re-adds the edge; composing that with D5's insertion-order upgrade made it observable. Node-attr mutation is unaffected."
-[[divergence]]
-id = "D23"
-api = "attribute VALUE and KEY channel on add_node / add_edge / set_node_attributes / set_edge_attributes (all classes)"
-ours = "serde_json-typed: a set or custom object raises TypeError('... is not JSON-serializable'); a tuple round-trips as a list; NaN, inf and -inf come back as None; a non-str key is coerced to str (1 -> '1'); keys come back sorted (BTreeMap)."
-xgi = "Stores arbitrary Python objects verbatim; tuple stays tuple; NaN and inf stay floats; int keys stay int; insertion order preserved."
-class = "divergence"
-reason = "Declared deviation (pyid.rs, py_any_to_json). Root cause shared with D31; reachable from every ordinary attribute entry point, not just merge_duplicate_edges. JSON has no NaN or infinity, so to_hif_dict(H, convert_nans=False) gives None where XGI gives nan; with convert_nans=True, as write_hif writes, both give None. NaN and infinity added by the 2026-12-01 HIF pass."
 [[divergence]]
 id = "D24"
 api = "powerset(iterable, ...)"
@@ -158,11 +139,11 @@ class = "divergence"
 reason = "Stated plainly in algorithms.rs:21. Component order matched in the case tested; only the container and its laziness differ."
 [[divergence]]
 id = "D27"
-api = "Hypergraph._net_attr / _node / _edge"
-ours = "Return snapshot PyDict copies: writes and deletes hit a throwaway dict; `del H._node['test']` leaves the node in place and num_nodes unchanged; a later `del H._net_attr['test']` raises KeyError."
-xgi = "These ARE the live dicts; mutation takes effect."
+api = "Hypergraph._node / _edge / _node_attr / _edge_attr and the same on DiHypergraph (the outer dicts)"
+ours = "Built on each access: `del H._node['test']` leaves the node in place, `H._edge[None] = {1}` is not refused, and `H._edge_attr[e] = {...}` does not replace e's dict. Each node's and edge's dict inside them, and `H._net_attr`, are the network's own, so `H._node_attr[n]['k'] = v` and `del H._net_attr['k']` take effect."
+xgi = "These are the network's own IDDicts: `del H._node['test']` removes the entry (leaving the network inconsistent), `H._edge[None] = ...` raises XGIError, and assigning an entry replaces it."
 class = "binding-gap"
-reason = "Already recorded in exclusions.toml (algorithms/test_properties.py::test_equal, utils/test_utilities.py::test_iddict) but with no symbol-keyed entry a compat lookup can reach. Fixing needs a mutable-mapping proxy."
+reason = "The structure lives in the core, which the outer dicts are read from; a write to them would need a mapping proxy over the core. Already recorded in exclusions.toml (utils/test_utilities.py::test_iddict, core/test_hypergraph.py::test_cleanup_empties). The 2026-12-01 attribute-store pass made `_net_attr` and the inner dicts live."
 [[divergence]]
 id = "D28"
 api = "H.nodes.degree object identity"
@@ -178,26 +159,12 @@ xgi = "Stub-matching that warns when k is unrealizable; the same input gives 12 
 class = "divergence"
 reason = "Documented core deviation (uniform.rs); exact parity is unattainable under the bounded-loop policy. XGI 1.0 renamed uniform_hypergraph_configuration_model to uniform_configuration_model, and the library follows with no alias (Rust and Python). Re-measured 2026-11-30 against XGI 1.1: same numbers."
 [[divergence]]
-id = "D31"
-api = "Hypergraph.merge_duplicate_edges(merge_rule='union')"
-ours = "Merged attr is a deduplicated JSON array: {'color': ['red','blue']}, type list."
-xgi = "Merged attr is a Python set: {'color': {'red','blue'}}."
-class = "divergence"
-reason = "Same JSON-typed channel as D23. rename='first'/'tuple'/'new' and merge_rule='first'/'intersection' are conformant."
-[[divergence]]
 id = "D32"
 api = "Hypergraph.add_edges_from with an empty edge in FIRST position"
 ours = "Succeeds: ids [0,1], members {0:set(), 1:{'a','b'}}."
 xgi = "IndexError from format-sniffing (first_edge[-1] on an empty list)."
 class = "upstream-bug"
 reason = "Position-dependent: with the empty edge SECOND both libraries agree. Outside D1's stated add_edge/add_simplex scope, which is why D1 is still RESOLVED."
-[[divergence]]
-id = "D33"
-api = "H.edges[e][key] = value / H.nodes[n][key] = value"
-ours = "Silently discarded: no exception, no warning, and the attribute is absent on the next read."
-xgi = "Persists; downstream merge_duplicate_edges(merge_rule='union') then sees the attributes."
-class = "divergence"
-reason = "Same snapshot-copy root cause as D27 but on the PUBLIC view surface, so it corrupts ordinary user code with no signal. The single most dangerous entry in this file."
 [[divergence]]
 id = "D35"
 api = "hypergraph_rs.exception.XGIError"
@@ -298,10 +265,10 @@ reason = "Each library reads the other's files, so they cross over. Integer cell
 [[divergence]]
 id = "D50"
 api = "Weighted degree with float weights: H.degree(weight=w), H.nodes.degree(weight=w), and DiHypergraph's degree, in_degree and out_degree"
-ours = "The correctly rounded total (math.fsum), whatever the order of the edges: weights 1.0, 2**-53 and 2**-106 on a node's three edges give 1.0000000000000002."
-xgi = "Python's sum over the node's edge set, in the set's iteration order (compensated from Python 3.12, plain addition before): the same weights give 1.0."
+ours = "The correctly rounded total (math.fsum), whatever the order of the edges, as a Python float: weights 1.0, 2**-53 and 2**-106 on a node's three edges give 1.0000000000000002; numpy float weights give a float, not an np.float64."
+xgi = "Python's sum over the node's edge set, in the set's iteration order (compensated from Python 3.12, plain addition before): the same weights give 1.0, and numpy float weights give an np.float64."
 class = "divergence"
-reason = "The exact total, 1 + 2**-53 + 2**-106, lies above the midpoint of 1.0 and 1.0000000000000002, so only the second is correctly rounded. A total of int weights is an exact int in both and agrees. Found by the 2026-11-30 stats pass."
+reason = "The exact total, 1 + 2**-53 + 2**-106, lies above the midpoint of 1.0 and 1.0000000000000002, so only the second is correctly rounded. A total of int weights (bool and numpy ints included) is summed by sum in both and agrees in value and type. Found by the 2026-11-30 stats pass; the type by the 2026-12-01 attribute-store pass."
 [[divergence]]
 id = "D51"
 api = "katz_centrality(H) and H.nodes.katz_centrality when H has edges but no two nodes share one (every edge a singleton)"

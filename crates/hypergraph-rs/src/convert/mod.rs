@@ -51,7 +51,7 @@ pub fn from_hyperedge_list(edges: Vec<Vec<String>>) -> Hypergraph {
 /// Extract the hyperedge list (members per edge, edge insertion order).
 ///
 /// XGI parity: `xgi.to_hyperedge_list` (`convert/hyperedges.py:93-112`).
-pub fn to_hyperedge_list(h: &Hypergraph) -> Vec<Vec<String>> {
+pub fn to_hyperedge_list<N, E, M>(h: &Hypergraph<N, E, M>) -> Vec<Vec<String>> {
     h.edge_ids()
         .into_iter()
         .map(|e| h.members(&e).unwrap_or_default())
@@ -74,7 +74,7 @@ pub fn from_hyperedge_dict(d: Vec<(String, Vec<String>)>) -> Hypergraph {
 /// Extract the id→members dict (edge insertion order).
 ///
 /// XGI parity: `xgi.to_hyperedge_dict` (`convert/hyperedges.py:41-61`).
-pub fn to_hyperedge_dict(h: &Hypergraph) -> IndexMap<String, Vec<String>> {
+pub fn to_hyperedge_dict<N, E, M>(h: &Hypergraph<N, E, M>) -> IndexMap<String, Vec<String>> {
     h.edge_ids()
         .into_iter()
         .map(|e| {
@@ -100,7 +100,7 @@ pub fn from_bipartite_edgelist(edges: Vec<(String, String)>) -> Hypergraph {
 /// Extract a bipartite edgelist of `(node, edge)` pairs (edge order, then member order).
 ///
 /// XGI parity: `xgi.to_bipartite_edgelist` (`convert/bipartite_edges.py:45-73`).
-pub fn to_bipartite_edgelist(h: &Hypergraph) -> Vec<(String, String)> {
+pub fn to_bipartite_edgelist<N, E, M>(h: &Hypergraph<N, E, M>) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for e in h.edge_ids() {
         for n in h.members(&e).unwrap_or_default() {
@@ -127,7 +127,7 @@ pub struct BipartiteNode {
 ///
 /// XGI parity: `xgi.to_bipartite_graph` (`convert/bipartite_graph.py:110-185`). Vertices
 /// are added in node-insertion order first, then edge-insertion order.
-pub fn to_bipartite_graph(h: &Hypergraph) -> StableDiGraph<BipartiteNode, ()> {
+pub fn to_bipartite_graph<N, E, M>(h: &Hypergraph<N, E, M>) -> StableDiGraph<BipartiteNode, ()> {
     let mut g: StableDiGraph<BipartiteNode, ()> = StableDiGraph::new();
     let mut node_idx = IndexMap::new();
     for n in h.node_ids() {
@@ -188,7 +188,7 @@ pub fn from_bipartite_graph(
 /// XGI parity: `xgi.to_graph` (`convert/graph.py:8-28`). Two nodes are linked iff they
 /// share at least one hyperedge. Node weights are the node ids (node insertion order);
 /// duplicate pairs are added once. Built directly from memberships (no linalg dependency).
-pub fn to_graph(h: &Hypergraph) -> UnGraph<String, ()> {
+pub fn to_graph<N, E, M>(h: &Hypergraph<N, E, M>) -> UnGraph<String, ()> {
     let mut g: UnGraph<String, ()> = UnGraph::new_undirected();
     let mut node_idx = IndexMap::new();
     for n in h.node_ids() {

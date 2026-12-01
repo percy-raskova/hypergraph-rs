@@ -1,5 +1,5 @@
 //! `utils` bindings (plan Task 12c) — over Phase 6's `utils/` core module: `dual_dict`,
-//! `powerset`, `subfaces`, `get_network_type`, `convert_labels_to_integers`. `IDDict` lives in
+//! `powerset`, `subfaces`, `get_network_type`. `convert_labels_to_integers` and `IDDict` live in
 //! pure Python (`python/hypergraph_rs/utils/__init__.py`, Task 1). Deferred: the ~10
 //! numeric/network utils + `crest_r` + `Trie` (Python-side stubs, unchanged by this task).
 //!
@@ -15,9 +15,7 @@
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyTuple};
-use pyo3::{PyRefMut, Python};
-
-use serde_json::Value;
+use pyo3::Python;
 
 use hypergraph_rs::utils as core_utils;
 
@@ -135,54 +133,6 @@ fn get_network_type(H: Bound<'_, PyAny>) -> PyResult<String> {
     Ok(H.get_type().name()?.to_string().to_lowercase())
 }
 
-/// `xgi.convert_labels_to_integers(net, label_attribute="label", in_place=False)`.
-#[pyfunction]
-#[pyo3(signature = (net, label_attribute="label", in_place=false))]
-fn convert_labels_to_integers(
-    py: Python<'_>,
-    net: Bound<'_, PyAny>,
-    label_attribute: &str,
-    in_place: bool,
-) -> PyResult<Py<PyAny>> {
-    let net = net.cast::<PyHypergraph>()?;
-    let mut h: PyRefMut<'_, PyHypergraph> = net.borrow_mut();
-    // Old-id enumeration order matches `core_utils::convert_labels_to_integers`'s own
-    // `h.node_ids()`/`h.edge_ids()` enumeration exactly (new int id `i` <-> old id at index `i`).
-    let old_node_ids = h.inner.node_ids();
-    let old_edge_ids = h.inner.edge_ids();
-    let new_core = core_utils::convert_labels_to_integers(&h.inner, label_attribute);
-    let mut new_hg = PyHypergraph::from_core_with_int_ids(py, new_core)?;
-    // XGI parity: the `label_attribute` value is the ORIGINAL Python id (its native type — e.g.
-    // `int` `0`, not the core's `String` "0"), not a stringified core id.
-    for (i, old_id) in old_node_ids.iter().enumerate() {
-        if let Some(obj) = h.node_ids.get_obj(py, old_id) {
-            let label = crate::pyid::py_any_to_json(&obj)?;
-            if let Some(Value::Object(attrs)) = new_hg.inner.node_attrs_mut(&i.to_string()) {
-                attrs.insert(label_attribute.to_string(), label);
-            }
-        }
-    }
-    for (i, old_id) in old_edge_ids.iter().enumerate() {
-        if let Some(obj) = h.edge_ids.get_obj(py, old_id) {
-            let label = crate::pyid::py_any_to_json(&obj)?;
-            if let Some(Value::Object(attrs)) = new_hg.inner.edge_attrs_mut(&i.to_string()) {
-                attrs.insert(label_attribute.to_string(), label);
-            }
-        }
-    }
-    if in_place {
-        h.inner = new_hg.inner;
-        h.node_ids = new_hg.node_ids;
-        h.edge_ids = new_hg.edge_ids;
-        Ok(py.None())
-    } else {
-        // XGI relabels `net.copy()`: the result has the network's class.
-        new_hg.net_attr = h.net_attr.clone();
-        drop(h);
-        Ok(crate::hypergraph::new_of_class(net, new_hg)?.unbind())
-    }
-}
-
 /// `xgi.update_uid_counter(H, idx)`: when `idx` is an integral number (neither a `str` nor a
 /// `tuple`, and `float(idx).is_integer()`) and `H._edge_uid <= idx`, the next id an edge added
 /// without one gets becomes `int(idx) + 1`. The counter only rises, so no automatic id can
@@ -220,6 +170,5 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(powerset, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(subfaces, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(get_network_type, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(convert_labels_to_integers, m)?)?;
     Ok(())
 }

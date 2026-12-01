@@ -409,8 +409,30 @@ fn normalized_hypergraph_laplacian(
     sparse: bool,
     index: bool,
 ) -> PyResult<Py<PyAny>> {
-    let (l, rows) = hypergraph_rs::linalg::normalized_hypergraph_laplacian(&H.inner, weighted)
-        .map_err(|e| xgi_error(e.to_string()))?;
+    // XGI checks for isolated nodes first, then reads `float(H.edges[e].get("weight", 1))`.
+    let isolated = H
+        .inner
+        .node_ids()
+        .iter()
+        .any(|n| H.inner.memberships(n).is_none_or(|m| m.is_empty()));
+    let mut weights = std::collections::HashMap::new();
+    if weighted && !isolated {
+        let float = py.get_type::<pyo3::types::PyFloat>();
+        for e in H.inner.edge_ids() {
+            let w = match H.inner.edge_attrs(&e) {
+                Some(a) => match a.dict(py).get_item("weight")? {
+                    Some(v) => float.call1((v,))?.extract::<f64>()?,
+                    None => 1.0,
+                },
+                None => 1.0,
+            };
+            weights.insert(e, w);
+        }
+    }
+    let (l, rows) = hypergraph_rs::linalg::normalized_hypergraph_laplacian_by(&H.inner, |e| {
+        weights.get(e).copied().unwrap_or(1.0)
+    })
+    .map_err(|e| xgi_error(e.to_string()))?;
     let dense = dense2_to_pyarray(py, l)?;
     let matrix = if sparse {
         dense_to_scipy_csr(py, &dense)?

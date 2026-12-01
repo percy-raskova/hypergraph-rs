@@ -79,13 +79,35 @@ pub fn multiorder_laplacian<N, E, M>(
 ///
 /// XGI parity: `xgi.normalized_hypergraph_laplacian(H, weighted)`
 /// (`laplacian_matrix.py:187-254`). Concrete over `N = E = serde_json::Value`
-/// because `weighted = true` reads each edge's `"weight"` attribute (default 1.0).
+/// because `weighted = true` reads each edge's `"weight"` attribute (default 1.0); see
+/// [`normalized_hypergraph_laplacian_by`] for other attribute types.
 ///
 /// # Errors
 /// [`LinalgError::IsolatedNodes`] if any node has degree 0 (division by zero).
 pub fn normalized_hypergraph_laplacian<M>(
     h: &Hypergraph<serde_json::Value, serde_json::Value, M>,
     weighted: bool,
+) -> Result<(Array2<f64>, Vec<String>), LinalgError> {
+    normalized_hypergraph_laplacian_by(h, |e| {
+        if weighted {
+            h.edge_attrs(e)
+                .and_then(|a| a.get("weight"))
+                .and_then(|w| w.as_f64())
+                .unwrap_or(1.0)
+        } else {
+            1.0
+        }
+    })
+}
+
+/// [`normalized_hypergraph_laplacian`] with `W` the diagonal of `weight(edge_id)`, for any
+/// attribute types.
+///
+/// # Errors
+/// [`LinalgError::IsolatedNodes`] if any node has degree 0 (division by zero).
+pub fn normalized_hypergraph_laplacian_by<N, E, M>(
+    h: &Hypergraph<N, E, M>,
+    weight: impl FnMut(&str) -> f64,
 ) -> Result<(Array2<f64>, Vec<String>), LinalgError> {
     // Isolate check: every node must belong to at least one edge.
     for nid in h.node_ids() {
@@ -101,19 +123,7 @@ pub fn normalized_hypergraph_laplacian<M>(
     let dv = inc.sum_axis(ndarray::Axis(1)); // len n
     let de = inc.sum_axis(ndarray::Axis(0)); // len m
 
-    let weights: Vec<f64> = if weighted {
-        edge_ids
-            .iter()
-            .map(|e| {
-                h.edge_attrs(e)
-                    .and_then(|a| a.get("weight"))
-                    .and_then(|w| w.as_f64())
-                    .unwrap_or(1.0)
-            })
-            .collect()
-    } else {
-        vec![1.0; edge_ids.len()]
-    };
+    let weights: Vec<f64> = edge_ids.iter().map(|e| e.as_str()).map(weight).collect();
 
     let dv_invsqrt = diag(&dv.mapv(|x| x.powf(-0.5)));
     // D1-ripple: a size-0 edge (constructible after D1) has De == 0; its

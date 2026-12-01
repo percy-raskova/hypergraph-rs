@@ -62,7 +62,7 @@ fn from_hyperedge_list(
 /// The plain-`Hypergraph` case: `Hypergraph().add_edges_from(d)`, so every format XGI's
 /// `add_edges_from` reads is read here too.
 fn hyperedge_list_native(py: Python<'_>, d: &Bound<'_, PyAny>) -> PyResult<PyHypergraph> {
-    let mut h = PyHypergraph::empty();
+    let mut h = PyHypergraph::empty(py);
     h.add_edges_from(py, d.clone(), None)?;
     Ok(h)
 }
@@ -109,6 +109,7 @@ fn from_hyperedge_dict(
 }
 
 fn hyperedge_dict_native(d: &Bound<'_, PyDict>) -> PyResult<PyHypergraph> {
+    let py = d.py();
     let mut node_ids = PyIdMap::new();
     let mut edge_ids = PyIdMap::new();
     let mut pairs: Vec<(String, Vec<String>)> = Vec::new();
@@ -122,10 +123,10 @@ fn hyperedge_dict_native(d: &Bound<'_, PyDict>) -> PyResult<PyHypergraph> {
     }
     let core = conv::from_hyperedge_dict(pairs);
     Ok(PyHypergraph {
-        inner: core,
+        inner: crate::attrs::from_json_network(py, &core)?,
         node_ids,
         edge_ids,
-        net_attr: serde_json::Map::new(),
+        net_attr: PyDict::new(py).unbind(),
     })
 }
 
@@ -185,16 +186,16 @@ fn from_bipartite_edgelist(py: Python<'_>, edges: Bound<'_, PyAny>) -> PyResult<
         return Ok(Py::new(
             py,
             PyHypergraph {
-                inner: core,
+                inner: crate::attrs::from_json_network(py, &core)?,
                 node_ids,
                 edge_ids,
-                net_attr: serde_json::Map::new(),
+                net_attr: PyDict::new(py).unbind(),
             },
         )?
         .into_any());
     }
     if width == 3 {
-        let mut dh = crate::dihypergraph::PyDiHypergraph::empty();
+        let mut dh = crate::dihypergraph::PyDiHypergraph::empty(py);
         for row in &rows {
             let node = row.get_item(0)?;
             let edge = row.get_item(1)?;
@@ -417,9 +418,9 @@ fn from_bipartite_graph(py: Python<'_>, G: Bound<'_, PyAny>, dual: bool) -> PyRe
                 _ => return Err(xgi_error("Invalid type specifier")),
             }
         }
-        let mut dh = crate::dihypergraph::PyDiHypergraph::empty();
+        let mut dh = crate::dihypergraph::PyDiHypergraph::empty(py);
         for n in &node_objs {
-            dh.add_node(n, None)?;
+            dh.add_node(py, n, None)?;
         }
         for item in G.call_method0("edges")?.try_iter()? {
             let item = item?;
@@ -518,10 +519,10 @@ fn from_bipartite_graph_undirected(
         }
     }
     Ok(PyHypergraph {
-        inner: core,
+        inner: crate::attrs::from_json_network(py, &core)?,
         node_ids,
         edge_ids,
-        net_attr: serde_json::Map::new(),
+        net_attr: PyDict::new(py).unbind(),
     })
 }
 

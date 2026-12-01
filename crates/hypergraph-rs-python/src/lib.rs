@@ -6,6 +6,7 @@
 use pyo3::prelude::*;
 
 mod algorithms; // Task 9
+mod attrs;
 mod communities; // Task 12
 mod convert; // Task 12
 mod dihypergraph; // Task 6

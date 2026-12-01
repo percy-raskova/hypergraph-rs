@@ -105,12 +105,15 @@ def _ids(rng, n, prefix):
 
 
 def _attr(rng, i):
-    """JSON-plain attributes, so that the library's storage (D23) does not show."""
+    """Attributes of several Python types: the library keeps the objects, as XGI does. No NaN,
+    which the comparisons here would find unequal to itself."""
     roll = rng.random()
     if roll < 0.4:
         return {}
-    if roll < 0.7:
+    if roll < 0.6:
         return {"w": i, "c": f"x{i}"}
+    if roll < 0.8:
+        return {"t": (i, "t"), "s": {i}, "f": frozenset({i})}
     return {"w": i / 4, "nested": {"k": i}}
 
 

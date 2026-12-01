@@ -299,7 +299,8 @@ fn build_scene(
     let opts = build_opts(cylinder_height)?;
 
     let (scene, report) =
-        ingest::build_scene(&h.inner, &c, inst, &opts).map_err(ingest_err_to_py)?;
+        ingest::build_scene(&crate::attrs::json_network(py, &h.inner), &c, inst, &opts)
+            .map_err(ingest_err_to_py)?;
 
     let value = serde_json::to_value(&scene)
         .map_err(|e| xgi_error(format!("scene serialization failed: {e}")))?;
@@ -314,6 +315,7 @@ fn build_scene(
 #[pyfunction]
 #[pyo3(signature = (h, instrument, cols, rows, camera=None, contract=None))]
 fn rasterize_text(
+    py: Python<'_>,
     h: PyRef<'_, PyHypergraph>,
     instrument: &str,
     cols: u16,
@@ -327,7 +329,8 @@ fn rasterize_text(
     let opts = InstrumentOpts::default();
 
     let (scene, _report) =
-        ingest::build_scene(&h.inner, &c, inst, &opts).map_err(ingest_err_to_py)?;
+        ingest::build_scene(&crate::attrs::json_network(py, &h.inner), &c, inst, &opts)
+            .map_err(ingest_err_to_py)?;
     let grid = core_rasterize(&scene, &cam, cols, rows);
     Ok(grid.to_text())
 }
@@ -352,7 +355,8 @@ fn render_pixels(
     let opts = InstrumentOpts::default();
 
     let (scene, _report) =
-        ingest::build_scene(&h.inner, &c, inst, &opts).map_err(ingest_err_to_py)?;
+        ingest::build_scene(&crate::attrs::json_network(py, &h.inner), &c, inst, &opts)
+            .map_err(ingest_err_to_py)?;
     let pb = core_render_pixels(&scene, &cam, width, height);
     let bytes = pixel_bytes(&pb);
     Ok((pb.w, pb.h, PyBytes::new(py, &bytes).unbind()))
@@ -378,7 +382,8 @@ fn render_png(
     let opts = InstrumentOpts::default();
 
     let (scene, _report) =
-        ingest::build_scene(&h.inner, &c, inst, &opts).map_err(ingest_err_to_py)?;
+        ingest::build_scene(&crate::attrs::json_network(py, &h.inner), &c, inst, &opts)
+            .map_err(ingest_err_to_py)?;
     let bytes = core_render_png(&scene, &cam, width, height);
     Ok(PyBytes::new(py, &bytes).unbind())
 }

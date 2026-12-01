@@ -9,6 +9,7 @@
 
 use rustworkx_core::petgraph::stable_graph::{EdgeIndex, NodeIndex, StableDiGraph};
 use rustworkx_core::petgraph::visit::EdgeRef;
+use rustworkx_core::petgraph::visit::NodeIndexable;
 use rustworkx_core::petgraph::Direction;
 
 use super::error::{EdgeError, MembershipError, NodeError};
@@ -774,6 +775,46 @@ impl<N, E, M> DiHypergraph<N, E, M> {
             graph_attrs: self.graph_attrs.clone(),
             frozen: self.frozen,
         }
+    }
+
+    /// A copy whose node and edge attributes are mapped by `node` and `edge`, and may change type.
+    /// Everything else is kept: the nodes, edges, tails and heads with their ids, the iteration
+    /// order, the edge-id counter, the graph attributes and the frozen state. The first error
+    /// stops the mapping and is returned. See [`Hypergraph::try_map_attrs`](crate::Hypergraph::try_map_attrs).
+    pub fn try_map_attrs<N2, E2, Err>(
+        &self,
+        mut node: impl FnMut(&N) -> Result<N2, Err>,
+        mut edge: impl FnMut(&E) -> Result<E2, Err>,
+    ) -> Result<DiHypergraph<N2, E2, M>, Err>
+    where
+        M: Clone,
+    {
+        let mut slots: Vec<Option<NodeKind<N2, E2>>> = Vec::new();
+        slots.resize_with(self.inner.node_bound(), || None);
+        for i in self.inner.node_indices() {
+            slots[i.index()] = Some(match &self.inner[i] {
+                NodeKind::Agent(a) => NodeKind::Agent(node(a)?),
+                NodeKind::Hyperedge(e) => NodeKind::Hyperedge(edge(e)?),
+            });
+        }
+        // `map` keeps every index, vacancy and free list, and visits exactly the live nodes
+        // filled above, each once.
+        let inner = self.inner.map(
+            |i, _| {
+                slots[i.index()]
+                    .take()
+                    .expect("every live node was mapped above")
+            },
+            |_, m| m.clone(),
+        );
+        Ok(DiHypergraph {
+            inner,
+            agent_ids: self.agent_ids.clone(),
+            hyperedge_ids: self.hyperedge_ids.clone(),
+            edge_uid_counter: self.edge_uid_counter,
+            graph_attrs: self.graph_attrs.clone(),
+            frozen: self.frozen,
+        })
     }
 
     /// Freeze against modification. XGI parity: `DH.freeze()`.

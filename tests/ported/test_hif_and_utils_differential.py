@@ -4,10 +4,9 @@ the missing-id errors against the real XGI 1.1 (the test-only oracle).
 Random hypergraphs, simplicial complexes and directed hypergraphs, with integer and string ids,
 attributes (NaN and nested dicts among them), isolated nodes and empty edges, go through
 `to_hif_dict`, `from_hif_dict`, `write_hif` / `read_hif` (compressed too) and the collection
-functions of both libraries. Registered divergences are compared as the register says: D55 (a
-complex read from HIF keeps its metadata), D23 (attribute values are JSON values: NaN is stored as
-None, a tuple as a list, and the keys come back sorted, so attributes are compared after that
-mapping), D61 (HIF records come in the network's order, XGI's in
+functions of both libraries. Attribute values are compared by type and in key order, a NaN equal to
+a NaN. Registered divergences are compared as the register says: D55 (a
+complex read from HIF keeps its metadata), D61 (HIF records come in the network's order, XGI's in
 set order, so records are compared as multisets and the library's order is checked on its own), D62
 (`geometric` refuses a p outside [0, 1]) and D63 (an unknown network-type raises XGIError).
 """
@@ -99,14 +98,14 @@ def _network(L, kind, seed):
 
 
 def _canonical(value):
-    """A value as the library stores an attribute (D23): NaN as None, a tuple as a list, the keys
-    of a dict sorted."""
+    """A value with each NaN as a marker that equals another, so that equal values compare equal;
+    types and the order of a dict's keys are kept."""
     if isinstance(value, float) and math.isnan(value):
-        return None
+        return ("nan",)
     if isinstance(value, dict):
-        return {k: _canonical(value[k]) for k in sorted(value)}
+        return ("dict", [(_canonical(k), _canonical(v)) for k, v in value.items()])
     if isinstance(value, (list, tuple)):
-        return [_canonical(v) for v in value]
+        return (type(value).__name__, [_canonical(v) for v in value])
     return value
 
 
@@ -178,7 +177,22 @@ def test_hif_round_trips_through_both_libraries(kind, seed):
     assert _state(ours)[1:] == _state(via_xgi)[1:]
     if kind == "undirected":
         H = _network(hr, kind, seed)
-        assert _state(ours)[2:4] == _state(H)[2:4]
+        # `convert_nans=True` writes each NaN, nested ones too, as None.
+        expected = {n: _canonical(_nan_as_none(dict(H.nodes[n]))) for n in H.nodes}
+        assert _state(ours)[2:4] == (_state(H)[2], expected)
+
+
+def _nan_as_none(d):
+    """XGI's `_replace_nan_with_none` (`to_hif_dict(H, convert_nans=True)`)."""
+    out = {}
+    for key, value in d.items():
+        if isinstance(value, float) and math.isnan(value):
+            out[key] = None
+        elif isinstance(value, dict):
+            out[key] = _nan_as_none(value)
+        else:
+            out[key] = value
+    return out
 
 
 @pytest.mark.parametrize(

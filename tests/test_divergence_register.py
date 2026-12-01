@@ -32,14 +32,21 @@ GENERATORS_DOC = EVIDENCE_DIR / "2026-12-01-generators-parity.md"
 """The 2026-12-01 generators pass: the text of every entry it reworded or added. It wins over LINALG_DOC."""
 OVERFLOW_DOC = EVIDENCE_DIR / "2026-12-01-combinatorics-overflow.md"
 """The 2026-12-01 combinatorics overflow pass: the text of the entry it added. It wins over GENERATORS_DOC."""
+ATTRIBUTE_DOC = EVIDENCE_DIR / "2026-12-01-attribute-store.md"
+"""The 2026-12-01 attribute-store pass: the text of the entries it reworded. It wins over OVERFLOW_DOC."""
 
-RETIRED = {"D2", "D3", "D4", "D11", "D14", "D17", "D26", "D29", "D34", "D38", "D49"}
+RETIRED = {
+    "D2", "D3", "D4", "D11", "D14", "D17", "D20", "D22", "D23", "D26", "D29", "D31", "D33", "D34", "D38",
+    "D49",
+}
 """Entries retired because XGI 1.1 now agrees with the library: D11, D14 and D17 by the XGI 1.1 pass, D34
 (cleanup's return value) by the 2026-11-30 parity audit, D26 (stats froze their ids), D29 (stat docstrings)
 and D49 (stat arguments bound eagerly) by the 2026-11-30 stats pass. D38 (the classes could not be
 subclassed) was a binding gap rather than an XGI change; the 2026-12-01 SimplicialComplex pass closed it. The
 2026-12-01 HIF and utilities pass closed D2 (missing ids quoted with repr) and D3 and D4 (which edge ids advance
-the counter), also in the binding."""
+the counter), also in the binding. The 2026-12-01 attribute-store pass closed D20 (cleanup stamped no label),
+D22 (a DiHypergraph edge moved when its attributes changed), D23 (attributes stored as JSON), D31 (a union
+merge stored a list) and D33 (a write to H.nodes[n] was lost), all binding gaps."""
 
 # D39 (draw/draw_nodes/draw_hyperedges return shape) was found AFTER the
 # evidence document froze: the document's §7 gap 2 anticipated it in prose
@@ -77,9 +84,9 @@ def test_register_is_populated() -> None:
     SimplicialComplex pass retired 1 and added 7; the HIF and utilities pass
     retired 3 and added 5; the convert pass added 4; the linalg and
     centrality pass added 8; the generators pass added 7; the combinatorics
-    overflow pass added 1."""
-    assert len(_register()) == 71, (
-        "the measured register is 71 entries; a short register reads as "
+    overflow pass added 1; the attribute-store pass retired 5."""
+    assert len(_register()) == 66, (
+        "the measured register is 66 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -143,9 +150,10 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(LINALG_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(GENERATORS_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(OVERFLOW_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(ATTRIBUTE_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 71 shipped entries.
+    # Bounded: one pass over the 66 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -225,3 +233,8 @@ def test_the_generators_pass_names_every_entry_it_touched() -> None:
 def test_the_overflow_pass_names_every_entry_it_touched() -> None:
     """The 2026-12-01 combinatorics overflow pass's block holds exactly its new entry."""
     assert {e["id"] for e in _evidence_entries(OVERFLOW_DOC)} == {"D85"}
+
+
+def test_the_attribute_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-01 attribute-store pass's block holds exactly the entries it reworded."""
+    assert {e["id"] for e in _evidence_entries(ATTRIBUTE_DOC)} == {"D27", "D50"}

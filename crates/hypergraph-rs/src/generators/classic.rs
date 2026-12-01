@@ -112,7 +112,7 @@ pub fn complete_hypergraph(
 
 /// The complement of `h`: same nodes, every possible edge (size 1..=maxsize)
 /// EXCEPT those present in `h`. XGI `complement(H)`.
-pub fn complement(h: &Hypergraph) -> Hypergraph {
+pub fn complement<N, E, M>(h: &Hypergraph<N, E, M>) -> Hypergraph {
     let nodes = h.node_ids();
     let n = nodes.len();
     let mut hc = Hypergraph::new();

@@ -120,8 +120,8 @@ pub fn read_incidence_matrix(
 
 /// Write the dense incidence matrix: rows are nodes and columns edges, both in insertion order,
 /// a cell `1` for a membership and `0` otherwise. XGI `write_incidence_matrix`.
-pub fn write_incidence_matrix_to<W: Write>(
-    h: &Hypergraph,
+pub fn write_incidence_matrix_to<N, E, M, W: Write>(
+    h: &Hypergraph<N, E, M>,
     writer: W,
     delimiter: &str,
 ) -> Result<(), ReadWriteError> {

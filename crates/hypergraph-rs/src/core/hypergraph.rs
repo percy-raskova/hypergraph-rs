@@ -487,6 +487,64 @@ impl<N, E, M> Hypergraph<N, E, M> {
         }
     }
 
+    /// A copy whose node and edge attributes are mapped by `node` and `edge`, and may change type.
+    /// Everything else is kept: the nodes, edges and memberships with their ids, the iteration
+    /// order, the edge-id counter, the graph attributes and the frozen state.
+    ///
+    /// Each closure is called once per node or edge. The first error stops the mapping and is
+    /// returned. This is [`copy`](Self::copy) for attributes that have no infallible `Clone`, such
+    /// as handles to objects of another runtime, and the way to change attribute types.
+    ///
+    /// ```
+    /// use hypergraph_rs::Hypergraph;
+    ///
+    /// let mut h: Hypergraph<u32, &str, ()> = Hypergraph::new();
+    /// h.add_node("a", 7);
+    /// h.add_edge(vec!["a".into(), "b".into()], Some("e".into()), "club").unwrap();
+    /// let mapped = h
+    ///     .try_map_attrs(|n| Ok::<_, ()>(f64::from(*n) / 2.0), |e| Ok(e.len()))
+    ///     .unwrap();
+    /// assert_eq!(mapped.node_attrs("a"), Some(&3.5));
+    /// assert_eq!(mapped.node_attrs("b"), Some(&0.0)); // created by the edge, with u32::default()
+    /// assert_eq!(mapped.edge_attrs("e"), Some(&4));
+    /// assert_eq!(mapped.next_edge_id(), h.next_edge_id());
+    /// ```
+    pub fn try_map_attrs<N2, E2, Err>(
+        &self,
+        mut node: impl FnMut(&N) -> Result<N2, Err>,
+        mut edge: impl FnMut(&E) -> Result<E2, Err>,
+    ) -> Result<Hypergraph<N2, E2, M>, Err>
+    where
+        M: Clone,
+    {
+        let mut slots: Vec<Option<NodeKind<N2, E2>>> = Vec::new();
+        slots.resize_with(self.inner.node_bound(), || None);
+        for i in self.inner.node_indices() {
+            slots[i.index()] = Some(match &self.inner[i] {
+                NodeKind::Agent(a) => NodeKind::Agent(node(a)?),
+                NodeKind::Hyperedge(e) => NodeKind::Hyperedge(edge(e)?),
+            });
+        }
+        // `map` keeps every index, vacancy and free list, and visits exactly the live nodes
+        // filled above, each once.
+        let inner = self.inner.map(
+            |i, _| {
+                slots[i.index()]
+                    .take()
+                    .expect("every live node was mapped above")
+            },
+            |_, m| m.clone(),
+        );
+        Ok(Hypergraph {
+            inner,
+            agent_ids: self.agent_ids.clone(),
+            hyperedge_ids: self.hyperedge_ids.clone(),
+            edge_uid_counter: self.edge_uid_counter,
+            graph_attrs: self.graph_attrs.clone(),
+            frozen: self.frozen,
+        })
+    }
+
     /// Add multiple nodes. XGI parity: `H.add_nodes_from(nodes_for_adding)`.
     pub fn add_nodes_from(&mut self, nodes: impl IntoIterator<Item = (String, N)>) {
         for (node_id, attrs) in nodes {

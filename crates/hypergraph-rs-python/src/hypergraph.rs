@@ -1,24 +1,25 @@
 //! PyO3 binding for the core `Hypergraph`. Deviation shims (spec §3.1) live here.
 
-use hypergraph_rs::algorithms::connected::largest_connected_component;
 use hypergraph_rs::core::error::EdgeError;
 use hypergraph_rs::layout::{BipartiteAlign, LayoutStrategy};
-use hypergraph_rs::Hypergraph as CoreHg;
 use hypergraph_rs::{MembershipError, SwapError};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 use serde_json::Value;
 
+use crate::attrs::{self, Attrs, CoreHypergraph};
 use crate::errors::{id_not_found, xgi_error};
-use crate::pyid::{json_to_py, node_items, py_any_to_json, split_node_item, PyIdMap};
+use crate::pyid::{json_to_py, node_items, split_node_item, PyIdMap};
 
 #[pyclass(name = "Hypergraph", module = "hypergraph_rs", subclass)]
 pub struct PyHypergraph {
-    pub inner: CoreHg<Value, Value, Value>,
+    /// The network, each node's and edge's attributes the Python dict itself (`attrs`).
+    pub inner: CoreHypergraph,
     pub node_ids: PyIdMap,
     pub edge_ids: PyIdMap,
-    pub net_attr: serde_json::Map<String, Value>,
+    /// XGI's `_net_attr`: the dict itself, which `H["name"]` reads and writes.
+    pub net_attr: Py<PyDict>,
 }
 
 pub(crate) fn warn_user(py: Python<'_>, msg: &str) -> PyResult<()> {
@@ -36,8 +37,12 @@ impl PyHypergraph {
     /// take other arguments and call `super().__init__(data, **attr)`, as with XGI's classes.
     #[new]
     #[pyo3(signature = (*_args, **_kwargs), text_signature = "(incoming_data=None, **attr)")]
-    fn new(_args: &Bound<'_, PyTuple>, _kwargs: Option<&Bound<'_, PyDict>>) -> Self {
-        Self::empty()
+    fn new(
+        py: Python<'_>,
+        _args: &Bound<'_, PyTuple>,
+        _kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> Self {
+        Self::empty(py)
     }
 
     /// `Hypergraph(incoming_data=None, **attr)`. XGI 1.1 (`hypergraph.py` `__init__`): start
@@ -49,15 +54,13 @@ impl PyHypergraph {
         incoming_data: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
-        *self = Self::empty();
+        crate::attrs::check_keywords(attr.as_ref())?;
+        *self = Self::empty(py);
         if let Some(data) = incoming_data {
             self.ingest(py, &data)?;
         }
         if let Some(a) = attr {
-            for (k, v) in a.iter() {
-                self.net_attr
-                    .insert(k.str()?.to_string(), py_any_to_json(&v)?);
-            }
+            self.net_attr.bind(py).update(a.as_mapping())?;
         }
         Ok(())
     }
@@ -76,19 +79,20 @@ impl PyHypergraph {
         Ok(list.into_any().try_iter()?.unbind())
     }
 
-    /// `H["name"]` — network-level attr; missing → XGIError (tests/core/test_hypergraph.py:55-56).
-    fn __getitem__(&self, py: Python<'_>, key: &str) -> PyResult<Py<PyAny>> {
-        match self.net_attr.get(key) {
-            Some(v) => Ok(json_to_py(py, v)?.unbind()),
-            None => Err(xgi_error(format!("{key} is not a network attribute"))),
-        }
+    /// `H[attr]`: a network attribute. XGI 1.1 (`hypergraph.py:237`): a missing one is
+    /// `XGIError("This attribute has not been set.")`.
+    fn __getitem__(&self, py: Python<'_>, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        net_attr_item(self.net_attr.bind(py), key)
     }
 
-    /// `H["name"] = value` — write a network-level attr.
-    fn __setitem__(&mut self, key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
-        self.net_attr
-            .insert(key.to_string(), py_any_to_json(value)?);
-        Ok(())
+    /// `H[attr] = value`: writes a network attribute.
+    fn __setitem__(
+        &self,
+        py: Python<'_>,
+        key: &Bound<'_, PyAny>,
+        value: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        self.net_attr.bind(py).set_item(key, value)
     }
 
     fn __len__(&self) -> usize {
@@ -99,9 +103,13 @@ impl PyHypergraph {
         let py = slf.py();
         let cls = slf.get_type().name()?;
         let this = slf.borrow();
-        match this.net_attr.get("name") {
+        match this.net_attr.bind(py).get_item("name")? {
             Some(v) => {
-                let s = json_to_py(py, v)?.str()?.to_string();
+                let s = py
+                    .import("builtins")?
+                    .getattr("format")?
+                    .call1((v,))?
+                    .to_string();
                 Ok(format!(
                     "{cls} named {s} with {} nodes and {} hyperedges",
                     this.inner.num_nodes(),
@@ -130,34 +138,30 @@ impl PyHypergraph {
         ))
     }
 
-    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
-        match other.extract::<PyRef<PyHypergraph>>() {
-            Ok(o) => self.structurally_equal(&o),
-            Err(_) => false,
-        }
+    /// `H1 == H2`. XGI 1.1 (`hypergraph.py:216`): `algorithms.equal(self, H)`, which compares
+    /// the edges by id and the network's, nodes' and edges' attribute dicts with `==`.
+    fn __eq__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<bool> {
+        slf.py()
+            .import("hypergraph_rs.algorithms")?
+            .getattr("equal")?
+            .call1((slf, other))?
+            .is_truthy()
     }
 
     /// `H1 << H2` — union into a fresh hypergraph; H2's node/edge attrs take precedence,
-    /// edges are relabeled sequentially. XGI parity: `Hypergraph.__lshift__` (hypergraph.py:268-317).
+    /// edges are relabeled sequentially. XGI parity: `Hypergraph.__lshift__` (hypergraph.py:268-331):
+    /// `add_nodes_from` of `(node, attrs)` pairs, so a node's dict is a new one holding both
+    /// networks' items; each edge a new dict of its items; the network attributes deep copies.
     fn __lshift__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<Py<PyHypergraph>> {
         let h2 = other.extract::<PyRef<PyHypergraph>>()?;
-        let mut result = PyHypergraph {
-            inner: CoreHg::new(),
-            node_ids: PyIdMap::new(),
-            edge_ids: PyIdMap::new(),
-            net_attr: self.net_attr.clone(),
-        };
+        let mut result = PyHypergraph::empty(py);
         for src in [self, &*h2] {
             for nid in src.inner.node_ids() {
-                let obj = src.node_ids.get_obj(py, &nid).unwrap();
-                let attrs = src.inner.node_attrs(&nid).cloned().unwrap_or(Value::Null);
-                let d = PyDict::new(py);
-                if let Value::Object(m) = &attrs {
-                    for (k, v) in m {
-                        d.set_item(k, json_to_py(py, v)?)?;
-                    }
-                }
-                result.add_node(&obj, Some(d))?;
+                let Some(obj) = src.node_ids.get_obj(py, &nid) else {
+                    continue;
+                };
+                let d = src.inner.node_attrs(&nid).map(|a| a.dict(py).clone());
+                result.put_node(py, &obj, d.as_ref())?;
             }
         }
         for src in [self, &*h2] {
@@ -170,16 +174,22 @@ impl PyHypergraph {
                     .filter_map(|nid| src.node_ids.get_obj(py, nid))
                     .collect();
                 let members_list = PyList::new(py, &member_objs)?;
-                let attrs = match src.inner.edge_attrs(&eid).cloned() {
-                    Some(Value::Object(m)) => m,
-                    _ => serde_json::Map::new(),
-                };
+                let d = src.inner.edge_attrs(&eid).map(|a| a.dict(py).clone());
+                let attrs = Attrs::of(py, &[d.as_ref()])?;
                 result.try_add_one_edge(py, members_list.as_any(), None, attrs, false, false)?;
             }
         }
-        for (k, v) in &h2.net_attr {
-            result.net_attr.insert(k.clone(), v.clone());
-        }
+        let net = result.net_attr.bind(py);
+        net.update(
+            attrs::deepcopy(py, self.net_attr.bind(py))?
+                .bind(py)
+                .as_mapping(),
+        )?;
+        net.update(
+            attrs::deepcopy(py, h2.net_attr.bind(py))?
+                .bind(py)
+                .as_mapping(),
+        )?;
         Py::new(py, result)
     }
 
@@ -192,13 +202,17 @@ impl PyHypergraph {
         self.inner.num_edges()
     }
 
+    /// `H._net_attr`: the network attributes' dict itself, as in XGI.
     #[getter]
-    fn _net_attr(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
-        let d = PyDict::new(py);
-        for (k, v) in &self.net_attr {
-            d.set_item(k, json_to_py(py, v)?)?;
-        }
-        Ok(d.unbind())
+    fn _net_attr(&self, py: Python<'_>) -> Py<PyDict> {
+        self.net_attr.clone_ref(py)
+    }
+
+    /// `H._net_attr = d`, as XGI's converters assign it: the network attributes become `d`
+    /// itself.
+    #[setter(_net_attr)]
+    fn set_net_attr(&mut self, d: Bound<'_, PyDict>) {
+        self.net_attr = d.unbind();
     }
 
     /// `H._edge` — `{edge_id: {member_ids...}}`, mirroring XGI's internal `_edge` IDDict: sets,
@@ -237,34 +251,33 @@ impl PyHypergraph {
         Ok(d.unbind())
     }
 
+    /// `H._node_attr`: `{node: attrs}`, each `attrs` the node's dict itself, so a write to it is
+    /// a write to the network. The outer dict is built on each access (D27).
     #[getter]
     fn _node_attr(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let d = PyDict::new(py);
         for nid in self.inner.node_ids() {
-            let Some(obj) = self.node_ids.get_obj(py, &nid) else {
+            let (Some(obj), Some(a)) =
+                (self.node_ids.get_obj(py, &nid), self.inner.node_attrs(&nid))
+            else {
                 continue;
             };
-            let attrs = match self.inner.node_attrs(&nid).cloned() {
-                Some(Value::Object(m)) => Value::Object(m),
-                _ => Value::Object(serde_json::Map::new()),
-            };
-            d.set_item(obj, json_to_py(py, &attrs)?)?;
+            d.set_item(obj, a.dict(py))?;
         }
         Ok(d.unbind())
     }
 
+    /// `H._edge_attr`: `{edge: attrs}`, as `_node_attr`.
     #[getter]
     fn _edge_attr(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let d = PyDict::new(py);
         for eid in self.inner.edge_ids() {
-            let Some(obj) = self.edge_ids.get_obj(py, &eid) else {
+            let (Some(obj), Some(a)) =
+                (self.edge_ids.get_obj(py, &eid), self.inner.edge_attrs(&eid))
+            else {
                 continue;
             };
-            let attrs = match self.inner.edge_attrs(&eid).cloned() {
-                Some(Value::Object(m)) => Value::Object(m),
-                _ => Value::Object(serde_json::Map::new()),
-            };
-            d.set_item(obj, json_to_py(py, &attrs)?)?;
+            d.set_item(obj, a.dict(py))?;
         }
         Ok(d.unbind())
     }
@@ -293,13 +306,9 @@ impl PyHypergraph {
         idx: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
+        crate::attrs::check_keywords(attr.as_ref())?;
         self.frozen_check()?;
-        let mut e_attrs = serde_json::Map::new();
-        if let Some(a) = &attr {
-            for (k, v) in a.iter() {
-                e_attrs.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-            }
-        }
+        let e_attrs = Attrs::of(py, &[attr.as_ref()])?;
         self.try_add_one_edge(py, &members, idx.as_ref(), e_attrs, false, true)
     }
 
@@ -316,6 +325,7 @@ impl PyHypergraph {
         weight: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
+        crate::attrs::check_keywords(attr.as_ref())?;
         let py = slf.py();
         let weight = match weight {
             Some(w) => w,
@@ -343,18 +353,14 @@ impl PyHypergraph {
         ebunch_to_add: Bound<'_, PyAny>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
+        crate::attrs::check_keywords(attr.as_ref())?;
         self.frozen_check()?;
-        let mut base_attr = serde_json::Map::new();
-        if let Some(a) = &attr {
-            for (k, v) in a.iter() {
-                base_attr.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-            }
-        }
 
-        // Format 5: dict of {idx: members}.
+        // Format 5: dict of {idx: members}. XGI gives each edge an empty dict: the keyword
+        // attributes are not applied in this format (`hypergraph.py:807-825`).
         if let Ok(dict) = ebunch_to_add.cast::<PyDict>() {
             for (idx, members) in dict.iter() {
-                self.try_add_one_edge(py, &members, Some(&idx), base_attr.clone(), true, false)?;
+                self.try_add_one_edge(py, &members, Some(&idx), Attrs::new(py), true, false)?;
             }
             return Ok(());
         }
@@ -427,41 +433,27 @@ impl PyHypergraph {
             let (members, idx, extra_attrs): (
                 Bound<PyAny>,
                 Option<Bound<PyAny>>,
-                serde_json::Map<String, Value>,
+                Option<Bound<PyDict>>,
             ) = match fmt {
-                Fmt::One => (current.clone(), None, serde_json::Map::new()),
-                Fmt::Two => (
-                    current.get_item(0)?,
-                    Some(current.get_item(1)?),
-                    serde_json::Map::new(),
-                ),
+                Fmt::One => (current.clone(), None, None),
+                Fmt::Two => (current.get_item(0)?, Some(current.get_item(1)?), None),
                 Fmt::Three => {
                     let d = current
                         .get_item(1)?
                         .cast_into::<PyDict>()
                         .map_err(|_| xgi_error("Invalid ebunch format"))?;
-                    let mut m = serde_json::Map::new();
-                    for (k, v) in d.iter() {
-                        m.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-                    }
-                    (current.get_item(0)?, None, m)
+                    (current.get_item(0)?, None, Some(d))
                 }
                 Fmt::Four => {
                     let d = current
                         .get_item(2)?
                         .cast_into::<PyDict>()
                         .map_err(|_| xgi_error("Invalid ebunch format"))?;
-                    let mut m = serde_json::Map::new();
-                    for (k, v) in d.iter() {
-                        m.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-                    }
-                    (current.get_item(0)?, Some(current.get_item(1)?), m)
+                    (current.get_item(0)?, Some(current.get_item(1)?), Some(d))
                 }
             };
-            let mut merged = base_attr.clone();
-            for (k, v) in extra_attrs {
-                merged.insert(k, v);
-            }
+            // XGI: `factory()`, then `update(attr)`, then `update(eattr)`.
+            let merged = Attrs::of(py, &[attr.as_ref(), extra_attrs.as_ref()])?;
             self.try_add_one_edge(py, &members, idx.as_ref(), merged, true, false)?;
 
             match iter.next() {
@@ -486,27 +478,18 @@ impl PyHypergraph {
         matches!(self.edge_ids.get_key(e), Ok(Some(_)))
     }
 
-    /// `H.add_node(n, **attr)` — merges the incoming dict into any existing attrs
-    /// (core `add_node` REPLACES; the binding composes the merge on top, per core D6).
+    /// `H.add_node(n, **attr)`. XGI 1.1 (`hypergraph.py:410-414`): a new node gets a new dict,
+    /// and the node's dict is then updated in place with `attr`.
     #[pyo3(signature = (node, **attr))]
     fn add_node(
         &mut self,
+        py: Python<'_>,
         node: &Bound<'_, PyAny>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
+        crate::attrs::check_keywords(attr.as_ref())?;
         self.frozen_check()?;
-        let core_id = self.node_ids.intern(node)?;
-        let mut merged = match self.inner.node_attrs(&core_id) {
-            Some(Value::Object(m)) => m.clone(),
-            _ => serde_json::Map::new(),
-        };
-        if let Some(a) = attr {
-            for (k, v) in a.iter() {
-                merged.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-            }
-        }
-        self.inner.add_node(&core_id, Value::Object(merged));
-        Ok(())
+        self.put_node(py, node, attr.as_ref())
     }
 
     /// `H.add_nodes_from(nodes_for_adding, **attr)` — each item is either a plain hashable
@@ -518,27 +501,20 @@ impl PyHypergraph {
         nodes_for_adding: Bound<'_, PyAny>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
+        crate::attrs::check_keywords(attr.as_ref())?;
         self.frozen_check()?;
         for item in node_items(&nodes_for_adding)? {
             let (id_obj, item_attr) = split_node_item(item?)?;
-            let core_id = self.node_ids.intern(&id_obj)?;
-            let mut merged = match self.inner.node_attrs(&core_id) {
-                Some(Value::Object(m)) => m.clone(),
-                _ => serde_json::Map::new(),
-            };
-            if let Some(a) = &attr {
-                for (k, v) in a.iter() {
-                    merged.insert(k.str()?.to_string(), py_any_to_json(&v)?);
+            // XGI 1.1 (`hypergraph.py:486-504`): `newdict = attr.copy(); newdict.update(ndict)`
+            // for a pair, `attr` itself for a bare id, then the node's dict is updated with it.
+            match item_attr {
+                Some(ndict) => {
+                    let newdict = Attrs::of(py, &[attr.as_ref(), Some(&ndict)])?;
+                    self.put_node(py, &id_obj, Some(newdict.dict(py)))?;
                 }
+                None => self.put_node(py, &id_obj, attr.as_ref())?,
             }
-            if let Some(a) = &item_attr {
-                for (k, v) in a.iter() {
-                    merged.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-                }
-            }
-            self.inner.add_node(&core_id, Value::Object(merged));
         }
-        let _ = py;
         Ok(())
     }
 
@@ -742,13 +718,13 @@ impl PyHypergraph {
     /// network attributes unless `remove_net_attr` is false. XGI parity (`hypergraph.py:1309`): the
     /// edge-id counter is not reset, so the next auto-assigned id continues from the old count.
     #[pyo3(signature = (remove_net_attr=true))]
-    fn clear(&mut self, remove_net_attr: bool) -> PyResult<()> {
+    fn clear(&mut self, py: Python<'_>, remove_net_attr: bool) -> PyResult<()> {
         self.frozen_check()?;
         self.inner.clear();
         self.node_ids = PyIdMap::new();
         self.edge_ids = PyIdMap::new();
         if remove_net_attr {
-            self.net_attr.clear();
+            self.net_attr.bind(py).clear();
         }
         Ok(())
     }
@@ -813,12 +789,10 @@ impl PyHypergraph {
             set_order.insert(nid, ordered);
         }
         let data = PyHypergraph {
-            inner: this
-                .inner
-                .dual_by(|nid, memberships| set_order.remove(nid).unwrap_or(memberships)),
+            inner: this.dual_core(py, set_order)?,
             node_ids,
             edge_ids,
-            net_attr: this.net_attr.clone(),
+            net_attr: attrs::deepcopy(py, this.net_attr.bind(py))?,
         };
         drop(this);
         of_class_unless_complex(slf, data)
@@ -922,23 +896,23 @@ impl PyHypergraph {
     /// `H.set_node_attributes(values, name=None)` (hypergraph.py:503-561).
     #[pyo3(signature = (values, name=None))]
     fn set_node_attributes(
-        &mut self,
+        &self,
         py: Python<'_>,
         values: Bound<'_, PyAny>,
-        name: Option<&str>,
+        name: Option<Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        self.set_attrs_impl(py, true, values, name)
+        self.set_attrs_impl(py, true, values, name.as_ref())
     }
 
     /// `H.set_edge_attributes(values, name=None)`.
     #[pyo3(signature = (values, name=None))]
     fn set_edge_attributes(
-        &mut self,
+        &self,
         py: Python<'_>,
         values: Bound<'_, PyAny>,
-        name: Option<&str>,
+        name: Option<Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        self.set_attrs_impl(py, false, values, name)
+        self.set_attrs_impl(py, false, values, name.as_ref())
     }
 
     /// `H.merge_duplicate_edges(rename="first", merge_rule="first", multiplicity=None)`
@@ -952,18 +926,22 @@ impl PyHypergraph {
         py: Python<'_>,
         rename: String,
         merge_rule: String,
-        multiplicity: Option<String>,
+        multiplicity: Option<Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         self.frozen_check()?;
-        self.merge_duplicate_edges_impl(py, &rename, &merge_rule, multiplicity.as_deref())
+        self.merge_duplicate_edges_impl(py, &rename, &merge_rule, multiplicity.as_ref())
     }
 
     /// `H.cleanup(isolates=False, singletons=False, empties=False, multiedges=False,
     /// connected=True, relabel=True, in_place=True)` (XGI 1.1: `empties` sits before `multiedges`).
+    /// XGI's steps over the network's own methods (`hypergraph.py:1547-1600`): on the network
+    /// itself, or on `copy()`; `merge_duplicate_edges()`, the removals, `largest_connected_hypergraph`
+    /// in place, and `convert_labels_to_integers` in place, which stamps each node and edge with
+    /// its old id under `"label"`. The cleaned network is returned either way.
     #[pyo3(signature = (isolates=false, singletons=false, empties=false, multiedges=false, connected=true, relabel=true, in_place=true))]
     #[allow(clippy::too_many_arguments)]
-    fn cleanup(
-        slf: &Bound<'_, Self>,
+    fn cleanup<'py>(
+        slf: &Bound<'py, Self>,
         isolates: bool,
         singletons: bool,
         empties: bool,
@@ -971,27 +949,23 @@ impl PyHypergraph {
         connected: bool,
         relabel: bool,
         in_place: bool,
-    ) -> PyResult<Py<PyHypergraph>> {
-        let py = slf.py();
-        let mut guard = slf.borrow_mut();
-        let this = &mut *guard;
-        if in_place {
-            this.frozen_check()?;
-        }
-        let cleaned = this.cleanup_computed(
-            py, isolates, singletons, empties, multiedges, connected, relabel,
-        )?;
-        if in_place {
-            this.inner = cleaned.inner;
-            this.node_ids = cleaned.node_ids;
-            this.edge_ids = cleaned.edge_ids;
-            this.net_attr = cleaned.net_attr;
-            drop(guard);
-            // XGI returns the cleaned network on every path, `self` when in place (the retired D34).
-            Ok(slf.clone().unbind())
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let h = if in_place {
+            // Refused before anything changes; XGI refuses at its first frozen method.
+            slf.borrow().frozen_check()?;
+            slf.clone().into_any()
+        } else if slf.borrow().inner.is_frozen() {
+            // XGI's copy of a frozen network can be cleaned; the library's stays frozen (D13), so
+            // the cleaned copy starts from an unfrozen one.
+            let data = slf.borrow().unfrozen_copy(slf.py())?;
+            new_of_class(slf, data)?
         } else {
-            Ok(Py::new(py, cleaned)?)
-        }
+            slf.call_method0("copy")?
+        };
+        cleanup_steps(
+            &h, isolates, singletons, empties, multiedges, connected, relabel,
+        )?;
+        Ok(h)
     }
 
     /// `H.nodes` — the full `NodeView` proxy (Task 5; replaces the Task 4 plain-list stub).
@@ -1014,7 +988,7 @@ impl PyHypergraph {
     #[pyo3(signature = (strategy=None))]
     fn render(&self, py: Python<'_>, strategy: Option<&str>) -> PyResult<Py<PyDict>> {
         let strategy = parse_layout_strategy(strategy.unwrap_or("hyperedge_aware"))?;
-        let scene = self.inner.render(strategy);
+        let scene = attrs::json_network(py, &self.inner).render(strategy);
         let value = serde_json::to_value(&scene)
             .map_err(|e| xgi_error(format!("scene-graph serialization failed: {e}")))?;
         Ok(json_to_py(py, &value)?.cast_into::<PyDict>()?.unbind())
@@ -1032,6 +1006,113 @@ impl PyHypergraph {
             "_reconstruct_hypergraph",
             &base,
         )
+    }
+}
+
+/// `set_node_attributes`/`set_edge_attributes` of any network, XGI 1.1
+/// (`hypergraph.py:563-632`, `933-993`; the same in `dihypergraph.py`). `attrs_of(id)` is the
+/// dict of node or edge `id` (`None` when there is none), `ids()` the ids in order. The two
+/// methods differ in XGI and here alike:
+///
+/// - with a `name`, nodes read `values` as a mapping when it is a `dict`, edges when it has
+///   `items()`; otherwise `values` itself is set on every node or edge;
+/// - without a `name`, `values` maps ids to dicts each node's or edge's dict is updated with.
+///   For nodes, a `TypeError`, `ValueError` or `AttributeError` on the way is
+///   `XGIError("Must pass a dictionary of dictionaries")`; for edges, only a `values` with no
+///   `items()` is an `XGIError`, and other errors pass through.
+///
+/// An id the network does not have warns `"Node {n} does not exist!"` (or `Edge`) and is
+/// skipped.
+pub(crate) fn set_attributes<'py>(
+    py: Python<'py>,
+    is_node: bool,
+    values: &Bound<'py, PyAny>,
+    name: Option<&Bound<'py, PyAny>>,
+    attrs_of: impl Fn(&Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyDict>>>,
+    ids: impl Fn() -> Vec<Bound<'py, PyAny>>,
+) -> PyResult<()> {
+    let kind = if is_node { "Node" } else { "Edge" };
+    let missing = |id: &Bound<'py, PyAny>| -> PyResult<()> {
+        warn_user(py, &format!("{kind} {} does not exist!", id.str()?))
+    };
+    if let Some(name) = name {
+        let items = if is_node {
+            if values.is_instance_of::<PyDict>() {
+                Some(values.call_method0("items")?)
+            } else {
+                None
+            }
+        } else {
+            match values.getattr("items") {
+                Ok(f) => Some(f.call0()?),
+                Err(e) if e.is_instance_of::<pyo3::exceptions::PyAttributeError>(py) => None,
+                Err(e) => return Err(e),
+            }
+        };
+        match items {
+            Some(items) => {
+                for item in items.try_iter()? {
+                    let (id, value): (Bound<'py, PyAny>, Bound<'py, PyAny>) = item?.extract()?;
+                    match attrs_of(&id)? {
+                        Some(d) => d.set_item(name, value)?,
+                        None => missing(&id)?,
+                    }
+                }
+            }
+            None => {
+                for id in ids() {
+                    if let Some(d) = attrs_of(&id)? {
+                        d.set_item(name, values)?;
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
+    let run = || -> PyResult<()> {
+        for item in values.call_method0("items")?.try_iter()? {
+            let (id, d): (Bound<'py, PyAny>, Bound<'py, PyAny>) = item?.extract()?;
+            match attrs_of(&id)? {
+                Some(attrs) => {
+                    attrs.call_method1("update", (d,))?;
+                }
+                None => missing(&id)?,
+            }
+        }
+        Ok(())
+    };
+    match run() {
+        Ok(()) => Ok(()),
+        Err(e)
+            if is_node
+                && (e.is_instance_of::<pyo3::exceptions::PyTypeError>(py)
+                    || e.is_instance_of::<pyo3::exceptions::PyValueError>(py)
+                    || e.is_instance_of::<pyo3::exceptions::PyAttributeError>(py)) =>
+        {
+            Err(xgi_error("Must pass a dictionary of dictionaries"))
+        }
+        Err(e)
+            if !is_node
+                && e.is_instance_of::<pyo3::exceptions::PyAttributeError>(py)
+                && values.getattr("items").is_err() =>
+        {
+            Err(xgi_error(
+                "name property has not been set and a dict-of-dicts has not been provided.",
+            ))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// XGI's `H[attr]` (`hypergraph.py:237-242`): `_net_attr[attr]`, or
+/// `XGIError("This attribute has not been set.")`. An unhashable `attr` is a `TypeError`.
+pub(crate) fn net_attr_item(
+    net: &Bound<'_, PyDict>,
+    key: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    match net.get_item(key)? {
+        Some(v) => Ok(v.unbind()),
+        None => Err(xgi_error("This attribute has not been set.")),
     }
 }
 
@@ -1084,14 +1165,10 @@ impl PyHypergraph {
             let Some(obj) = self.node_ids.get_obj(py, &nid) else {
                 continue;
             };
-            // Nodes auto-created by `add_edge` for a not-yet-seen member carry `N::default()` =
-            // `Value::Null` (core, not `Value::Object`) — normalize so the reconstruction hook's
-            // `attrs must be a dict` check always succeeds.
-            let attrs = match self.inner.node_attrs(&nid).cloned() {
-                Some(Value::Object(m)) => Value::Object(m),
-                _ => Value::Object(serde_json::Map::new()),
-            };
-            nodes.set_item(obj, json_to_py(py, &attrs)?)?;
+            match self.inner.node_attrs(&nid) {
+                Some(a) => nodes.set_item(obj, a.dict(py))?,
+                None => nodes.set_item(obj, PyDict::new(py))?,
+            }
         }
         let edges = PyList::empty(py);
         for eid in self.inner.edge_ids() {
@@ -1104,25 +1181,19 @@ impl PyHypergraph {
                     members_list.append(o)?;
                 }
             }
-            // A face a simplicial complex adds, or an edge a core generator made, carries
-            // `E::default()` = `Value::Null`: normalize as the nodes above.
-            let attrs = match self.inner.edge_attrs(&eid).cloned() {
-                Some(Value::Object(m)) => Value::Object(m),
-                _ => Value::Object(serde_json::Map::new()),
+            let attrs = match self.inner.edge_attrs(&eid) {
+                Some(a) => a.dict(py).clone(),
+                None => PyDict::new(py),
             };
             edges.append(PyTuple::new(
                 py,
-                [obj, members_list.into_any(), json_to_py(py, &attrs)?],
+                [obj, members_list.into_any(), attrs.into_any()],
             )?)?;
-        }
-        let net = PyDict::new(py);
-        for (k, v) in &self.net_attr {
-            net.set_item(k, json_to_py(py, v)?)?;
         }
         let state = PyDict::new(py);
         state.set_item("nodes", nodes)?;
         state.set_item("edges", edges)?;
-        state.set_item("net_attr", net)?;
+        state.set_item("net_attr", self.net_attr.bind(py))?;
         state.set_item("edge_uid", self.inner.next_edge_id())?;
         Ok(state)
     }
@@ -1149,14 +1220,75 @@ impl PyHypergraph {
         })
     }
 
-    /// An independent deep copy of the data, under the GIL.
-    pub(crate) fn clone_data(&self, py: Python<'_>) -> PyHypergraph {
-        PyHypergraph {
-            inner: self.inner.copy(),
+    /// An independent deep copy of the data, under the GIL: XGI's `copy()` deep-copies every
+    /// node's, edge's and the network's attributes.
+    pub(crate) fn clone_data(&self, py: Python<'_>) -> PyResult<PyHypergraph> {
+        Ok(PyHypergraph {
+            inner: attrs::deep_copy_network(py, &self.inner)?,
             node_ids: self.node_ids.clone_via_py(py),
             edge_ids: self.edge_ids.clone_via_py(py),
-            net_attr: self.net_attr.clone(),
+            net_attr: attrs::deepcopy(py, self.net_attr.bind(py))?,
+        })
+    }
+
+    /// The dual's network. XGI 1.1 (`hypergraph.py:1525-1545`): each node becomes an edge of
+    /// its memberships, walked in `set_order`, with a deep copy of the node's attributes, and
+    /// each edge a node with a deep copy of the edge's; a node is created when an edge first
+    /// names it, and an edge no node is in becomes a node last.
+    fn dual_core(
+        &self,
+        py: Python<'_>,
+        mut set_order: std::collections::HashMap<String, Vec<String>>,
+    ) -> PyResult<CoreHypergraph> {
+        let deep_edge_attrs = |eid: &str| -> PyResult<Attrs> {
+            match self.inner.edge_attrs(eid) {
+                Some(a) => a.deep_copy(py),
+                None => Ok(Attrs::new(py)),
+            }
+        };
+        let mut d = CoreHypergraph::new();
+        for nid in self.inner.node_ids() {
+            let memberships = match set_order.remove(&nid) {
+                Some(m) => m,
+                None => self.inner.memberships(&nid).unwrap_or_default(),
+            };
+            for eid in &memberships {
+                if !d.has_node(eid) {
+                    d.add_node(eid, deep_edge_attrs(eid)?);
+                }
+            }
+            let attrs = match self.inner.node_attrs(&nid) {
+                Some(a) => a.deep_copy(py)?,
+                None => Attrs::new(py),
+            };
+            d.add_edge(memberships, Some(nid.clone()), attrs)
+                .map_err(|e| xgi_error(format!("{e:?}")))?;
         }
+        for eid in self.inner.edge_ids() {
+            if !d.has_node(&eid) {
+                d.add_node(&eid, deep_edge_attrs(&eid)?);
+            }
+        }
+        Ok(d)
+    }
+
+    /// XGI's node insertion (`add_node`, `add_nodes_from`): a new node gets a new dict, then the
+    /// node's dict is updated in place with `attr`.
+    pub(crate) fn put_node(
+        &mut self,
+        py: Python<'_>,
+        node: &Bound<'_, PyAny>,
+        attr: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
+        let core_id = self.node_ids.intern(node)?;
+        if let Some(a) = self.inner.node_attrs(&core_id) {
+            if let Some(attr) = attr {
+                a.update(py, attr)?;
+            }
+            return Ok(());
+        }
+        self.inner.add_node(&core_id, Attrs::of(py, &[attr])?);
+        Ok(())
     }
 }
 
@@ -1182,7 +1314,7 @@ pub(crate) fn is_complex(net: &Bound<'_, PyAny>) -> bool {
 /// (`SimplicialComplex`, or one written in Python) is made by calling the class with no
 /// argument, as XGI's `self.__class__()`, and its hypergraph is then replaced by the copy.
 pub(crate) fn copy_into_new<'py>(net: &Bound<'py, PyHypergraph>) -> PyResult<Bound<'py, PyAny>> {
-    let data = net.borrow().clone_data(net.py());
+    let data = net.borrow().clone_data(net.py())?;
     new_of_class(net, data)
 }
 
@@ -1242,49 +1374,12 @@ impl PyHypergraph {
         }
     }
 
-    /// Structural equality used by `__eq__` — XGI parity: `algorithms.equal(H1, H2)`
-    /// (compares `_edge`, `_node_attr`, `_edge_attr`, `_net_attr`).
-    fn structurally_equal(&self, other: &PyHypergraph) -> bool {
-        let mut n1 = self.inner.node_ids();
-        n1.sort();
-        let mut n2 = other.inner.node_ids();
-        n2.sort();
-        if n1 != n2 {
-            return false;
-        }
-        for nid in &n1 {
-            if self.inner.node_attrs(nid) != other.inner.node_attrs(nid) {
-                return false;
-            }
-        }
-        let mut e1 = self.inner.edge_ids();
-        e1.sort();
-        let mut e2 = other.inner.edge_ids();
-        e2.sort();
-        if e1 != e2 {
-            return false;
-        }
-        for eid in &e1 {
-            if self.inner.edge_attrs(eid) != other.inner.edge_attrs(eid) {
-                return false;
-            }
-            let mut m1 = self.inner.members(eid).unwrap_or_default();
-            m1.sort();
-            let mut m2 = other.inner.members(eid).unwrap_or_default();
-            m2.sort();
-            if m1 != m2 {
-                return false;
-            }
-        }
-        self.net_attr == other.net_attr
-    }
-
     /// Build a `PyHypergraph` from a core graph whose String node/edge keys are
     /// decimal integers (as produced by the `generators` — Task 10) — registers them
     /// as Python `int`s (XGI generator ids are ints), preserving insertion order.
     pub fn from_core_with_int_ids(
         py: Python<'_>,
-        core: CoreHg<Value, Value, Value>,
+        core: hypergraph_rs::Hypergraph<Value, Value, Value>,
     ) -> PyResult<Self> {
         let mut node_ids = PyIdMap::new();
         for nid in core.node_ids() {
@@ -1295,20 +1390,20 @@ impl PyHypergraph {
             edge_ids.intern(&int_or_str_pyobj(py, &eid)?)?;
         }
         Ok(Self {
-            inner: core,
+            inner: attrs::from_json_network(py, &core)?,
             node_ids,
             edge_ids,
-            net_attr: serde_json::Map::new(),
+            net_attr: PyDict::new(py).unbind(),
         })
     }
 
     /// An empty hypergraph with no network attributes.
-    pub(crate) fn empty() -> Self {
+    pub(crate) fn empty(py: Python<'_>) -> Self {
         Self {
-            inner: CoreHg::new(),
+            inner: CoreHypergraph::new(),
             node_ids: PyIdMap::new(),
             edge_ids: PyIdMap::new(),
-            net_attr: serde_json::Map::new(),
+            net_attr: PyDict::new(py).unbind(),
         }
     }
 
@@ -1320,12 +1415,16 @@ impl PyHypergraph {
             return self.add_edges_from(py, data.clone(), None);
         }
         // XGI 1.1 `to_hypergraph` copies another hypergraph (a simplicial complex too) with its
-        // network attributes.
+        // network attributes (`convert/higher_order_network.py:58-81`): `add_nodes_from` of
+        // `(node, attrs)` pairs, which copies each node's dict; each edge with a deep copy of its
+        // dict; a deep copy of the network attributes.
         if let Ok(other) = data.extract::<PyRef<PyHypergraph>>() {
-            self.inner = other.inner.copy();
+            self.inner = other
+                .inner
+                .try_map_attrs(|a| a.shallow_copy(py), |a| a.deep_copy(py))?;
             self.node_ids = other.node_ids.clone_via_py(py);
             self.edge_ids = other.edge_ids.clone_via_py(py);
-            self.net_attr = other.net_attr.clone();
+            self.net_attr = attrs::deepcopy(py, other.net_attr.bind(py))?;
             return Ok(());
         }
         // Anything else goes to XGI's `to_hypergraph`, ported in Python
@@ -1338,7 +1437,7 @@ impl PyHypergraph {
             .getattr("to_hypergraph")?
             .call1((data,))?;
         let mut fresh = fresh.cast::<PyHypergraph>()?.try_borrow_mut()?;
-        *self = std::mem::replace(&mut *fresh, Self::empty());
+        *self = std::mem::replace(&mut *fresh, Self::empty(py));
         Ok(())
     }
 
@@ -1359,7 +1458,7 @@ impl PyHypergraph {
         py: Python<'_>,
         members_obj: &Bound<'_, PyAny>,
         idx_obj: Option<&Bound<'_, PyAny>>,
-        attrs: serde_json::Map<String, Value>,
+        attrs: Attrs,
         warn_with_period: bool,
         set_order: bool,
     ) -> PyResult<()> {
@@ -1408,7 +1507,7 @@ impl PyHypergraph {
         };
         match self
             .inner
-            .add_edge(core_members, requested_core.clone(), Value::Object(attrs))
+            .add_edge(core_members, requested_core.clone(), attrs)
         {
             Ok(core_id) => {
                 if requested_core.is_none() {
@@ -1421,86 +1520,56 @@ impl PyHypergraph {
         }
     }
 
-    /// `set_node_attributes`/`set_edge_attributes` shared implementation
-    /// (hypergraph.py:503-561, 863-917).
+    /// The attribute dict of node (`is_node`) or edge `id`, or `None` when there is no such
+    /// node or edge (XGI's `IDNotFound`). An unhashable `id` is a `TypeError`.
+    pub(crate) fn attrs_of<'py>(
+        &self,
+        py: Python<'py>,
+        is_node: bool,
+        id: &Bound<'py, PyAny>,
+    ) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let ids = if is_node {
+            &self.node_ids
+        } else {
+            &self.edge_ids
+        };
+        let Some(k) = ids.get_key(id)? else {
+            return Ok(None);
+        };
+        let attrs = if is_node {
+            self.inner.node_attrs(&k)
+        } else {
+            self.inner.edge_attrs(&k)
+        };
+        Ok(attrs.map(|a| a.dict(py).clone()))
+    }
+
+    /// The ids of the nodes (`is_node`) or edges, in order.
+    fn ids_of<'py>(&self, py: Python<'py>, is_node: bool) -> Vec<Bound<'py, PyAny>> {
+        let (core, ids) = if is_node {
+            (self.inner.node_ids(), &self.node_ids)
+        } else {
+            (self.inner.edge_ids(), &self.edge_ids)
+        };
+        core.iter().filter_map(|k| ids.get_obj(py, k)).collect()
+    }
+
+    /// `set_node_attributes`/`set_edge_attributes`: see [`set_attributes`].
     fn set_attrs_impl(
-        &mut self,
+        &self,
         py: Python<'_>,
         is_node: bool,
         values: Bound<'_, PyAny>,
-        name: Option<&str>,
+        name: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        let kind = if is_node { "Node" } else { "Edge" };
-        if let Some(name) = name {
-            if let Ok(dict) = values.cast::<PyDict>() {
-                for (k, v) in dict.iter() {
-                    let core = if is_node {
-                        self.node_ids.get_key(&k)?
-                    } else {
-                        self.edge_ids.get_key(&k)?
-                    };
-                    match core {
-                        Some(c) => self.assign_attr(&c, is_node, name, py_any_to_json(&v)?),
-                        None => warn_user(py, &format!("{kind} {} does not exist!", k.str()?))?,
-                    }
-                }
-            } else {
-                let jv = py_any_to_json(&values)?;
-                let ids = if is_node {
-                    self.inner.node_ids()
-                } else {
-                    self.inner.edge_ids()
-                };
-                for c in ids {
-                    self.assign_attr(&c, is_node, name, jv.clone());
-                }
-            }
-            Ok(())
-        } else {
-            let Ok(dict) = values.cast::<PyDict>() else {
-                return Err(xgi_error("Must pass a dictionary of dictionaries"));
-            };
-            for (k, v) in dict.iter() {
-                let core = if is_node {
-                    self.node_ids.get_key(&k)?
-                } else {
-                    self.edge_ids.get_key(&k)?
-                };
-                match core {
-                    None => warn_user(py, &format!("{kind} {} does not exist!", k.str()?))?,
-                    Some(c) => {
-                        let Ok(inner_dict) = v.cast::<PyDict>() else {
-                            return Err(xgi_error("Must pass a dictionary of dictionaries"));
-                        };
-                        for (kk, vv) in inner_dict.iter() {
-                            self.assign_attr(
-                                &c,
-                                is_node,
-                                &kk.str()?.to_string(),
-                                py_any_to_json(&vv)?,
-                            );
-                        }
-                    }
-                }
-            }
-            Ok(())
-        }
-    }
-
-    fn assign_attr(&mut self, core_id: &str, is_node: bool, key: &str, value: Value) {
-        let attrs = if is_node {
-            self.inner.node_attrs_mut(core_id)
-        } else {
-            self.inner.edge_attrs_mut(core_id)
-        };
-        if let Some(attrs) = attrs {
-            if !attrs.is_object() {
-                *attrs = Value::Object(serde_json::Map::new());
-            }
-            if let Some(obj) = attrs.as_object_mut() {
-                obj.insert(key.to_string(), value);
-            }
-        }
+        set_attributes(
+            py,
+            is_node,
+            &values,
+            name,
+            |id| self.attrs_of(py, is_node, id),
+            || self.ids_of(py, is_node),
+        )
     }
 
     /// `H.merge_duplicate_edges(...)` core algorithm, implemented at the binding level (see the
@@ -1510,15 +1579,8 @@ impl PyHypergraph {
         py: Python<'_>,
         rename: &str,
         merge_rule: &str,
-        multiplicity: Option<&str>,
+        multiplicity: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
-        if !["first", "tuple", "new"].contains(&rename) {
-            return Err(xgi_error("Invalid ID renaming scheme!"));
-        }
-        if !["first", "union", "intersection"].contains(&merge_rule) {
-            return Err(xgi_error("Invalid merge rule!"));
-        }
-
         let mut groups: indexmap::IndexMap<Vec<String>, Vec<String>> = indexmap::IndexMap::new();
         for eid in self.inner.edge_ids() {
             let mut mem = self.inner.members(&eid).unwrap_or_default();
@@ -1529,11 +1591,19 @@ impl PyHypergraph {
         struct NewEdge {
             members: Vec<String>,
             id_obj: Py<PyAny>,
-            attrs: Value,
+            attrs: Attrs,
         }
         let mut dups_to_remove: Vec<String> = Vec::new();
         let mut new_edges: Vec<NewEdge> = Vec::new();
+        fn edge_dict<'py>(inner: &CoreHypergraph, py: Python<'py>, id: &str) -> Bound<'py, PyDict> {
+            match inner.edge_attrs(id) {
+                Some(a) => a.dict(py).clone(),
+                None => PyDict::new(py),
+            }
+        }
 
+        // XGI 1.1 (`hypergraph.py:1445-1491`): the scheme and the rule are checked at the first
+        // group of duplicates, so with none an unknown one is not an error.
         for (members, dup_ids) in groups.iter() {
             if dup_ids.len() <= 1 {
                 continue;
@@ -1556,71 +1626,59 @@ impl PyHypergraph {
                 "first" => sorted_objs[0].clone(),
                 "tuple" => PyTuple::new(py, &sorted_objs)?.into_any(),
                 "new" => {
-                    let placeholder = self.inner.add_empty_edge(None, Value::Null);
+                    let placeholder = self.inner.add_empty_edge(None, Attrs::new(py));
                     let _ = self.inner.remove_edge(&placeholder);
                     int_or_str_pyobj(py, &placeholder)?
                 }
-                _ => unreachable!(),
+                _ => return Err(xgi_error("Invalid ID renaming scheme!")),
             };
 
-            let min_core = &sorted_core[0];
-            let attrs: Value = match merge_rule {
-                "first" => self
-                    .inner
-                    .edge_attrs(min_core)
-                    .cloned()
-                    .unwrap_or(Value::Object(serde_json::Map::new())),
+            // `min(dup_ids)` is the first of the sorted ids.
+            let new_attrs = match merge_rule {
+                "first" => edge_dict(&self.inner, py, &sorted_core[0]),
                 "union" | "intersection" => {
-                    use std::collections::BTreeSet;
-                    let mut keys: BTreeSet<String> = BTreeSet::new();
+                    // `{field for idx in dup_ids for field in self._edge_attr[idx]}`, then per
+                    // field the set of the values (`None` where an edge lacks it): a Python set,
+                    // so an unhashable value is a `TypeError` as in XGI.
+                    let fields = PySet::empty(py)?;
                     for id in dup_ids {
-                        if let Some(obj) = self.inner.edge_attrs(id).and_then(|a| a.as_object()) {
-                            keys.extend(obj.keys().cloned());
+                        for k in edge_dict(&self.inner, py, id).keys() {
+                            fields.add(k)?;
                         }
                     }
-                    let mut out = serde_json::Map::new();
-                    for k in keys {
-                        let mut distinct: Vec<Value> = Vec::new();
+                    let out = PyDict::new(py);
+                    for field in fields.iter() {
+                        let vals = PySet::empty(py)?;
                         for id in dup_ids {
-                            let val = self
-                                .inner
-                                .edge_attrs(id)
-                                .and_then(|a| a.get(&k))
-                                .cloned()
-                                .unwrap_or(Value::Null);
-                            if !distinct.contains(&val) {
-                                distinct.push(val);
+                            match edge_dict(&self.inner, py, id).get_item(&field)? {
+                                Some(v) => vals.add(v)?,
+                                None => vals.add(py.None())?,
                             }
                         }
-                        // DEVIATION (documented, cited test_merge_duplicate_edges exclusion):
-                        // real XGI's merge_rule="union" stores a Python `set` per key; the JSON
-                        // attr channel (serde_json::Value) has no Set variant, so a dedup'd array
-                        // stands in. merge_rule="intersection" needs no set (scalar-or-null) and
-                        // is fully correct.
-                        let merged = if merge_rule == "union" {
-                            Value::Array(distinct)
-                        } else if distinct.len() == 1 {
-                            distinct.into_iter().next().unwrap()
+                        if merge_rule == "union" {
+                            out.set_item(field, vals)?;
+                        } else if vals.len() == 1 {
+                            out.set_item(field, vals.iter().next())?;
                         } else {
-                            Value::Null
-                        };
-                        out.insert(k, merged);
+                            out.set_item(field, py.None())?;
+                        }
                     }
-                    Value::Object(out)
+                    out
                 }
-                _ => unreachable!(),
+                _ => return Err(xgi_error("Invalid merge rule!")),
             };
-            let mut attrs_obj = match attrs {
-                Value::Object(m) => m,
-                _ => serde_json::Map::new(),
+            let new_attrs = if merge_rule == "first" {
+                attrs::deepcopy(py, &new_attrs)?.into_bound(py)
+            } else {
+                new_attrs
             };
             if let Some(mkey) = multiplicity {
-                attrs_obj.insert(mkey.to_string(), serde_json::json!(dup_ids.len()));
+                new_attrs.set_item(mkey, dup_ids.len())?;
             }
             new_edges.push(NewEdge {
                 members: members.clone(),
                 id_obj: id_obj.unbind(),
-                attrs: Value::Object(attrs_obj),
+                attrs: Attrs::adopt(&new_attrs),
             });
         }
 
@@ -1643,122 +1701,80 @@ impl PyHypergraph {
         Ok(())
     }
 
-    /// Compute a cleaned-up COPY (never mutates `self`); `cleanup()` decides whether to swap it
-    /// back into `self` (`in_place=True`) or return it fresh.
-    #[allow(clippy::too_many_arguments)]
-    fn cleanup_computed(
-        &self,
-        py: Python<'_>,
-        isolates: bool,
-        singletons: bool,
-        empties: bool,
-        multiedges: bool,
-        connected: bool,
-        relabel: bool,
-    ) -> PyResult<PyHypergraph> {
-        let mut work = PyHypergraph {
-            inner: self.inner.copy(),
+    /// A deep copy that is not frozen, for `cleanup(in_place=False)` of a frozen network: the
+    /// nodes, then the edges, re-added in order with deep copies of their dicts, and the
+    /// edge-id counter restored.
+    fn unfrozen_copy(&self, py: Python<'_>) -> PyResult<PyHypergraph> {
+        let mut inner = CoreHypergraph::new();
+        for nid in self.inner.node_ids() {
+            let attrs = match self.inner.node_attrs(&nid) {
+                Some(a) => a.deep_copy(py)?,
+                None => Attrs::new(py),
+            };
+            inner.add_node(&nid, attrs);
+        }
+        for eid in self.inner.edge_ids() {
+            let attrs = match self.inner.edge_attrs(&eid) {
+                Some(a) => a.deep_copy(py)?,
+                None => Attrs::new(py),
+            };
+            let members = self.inner.members(&eid).unwrap_or_default();
+            inner
+                .add_edge(members, Some(eid.clone()), attrs)
+                .map_err(|e| xgi_error(format!("{e:?}")))?;
+        }
+        if let Some(last) = self.inner.next_edge_id().checked_sub(1) {
+            inner.update_uid_counter(last);
+        }
+        Ok(PyHypergraph {
+            inner,
             node_ids: self.node_ids.clone_via_py(py),
             edge_ids: self.edge_ids.clone_via_py(py),
-            net_attr: self.net_attr.clone(),
-        };
-        if !multiedges {
-            work.merge_duplicate_edges_impl(py, "first", "first", None)?;
-        }
-        if !singletons {
-            let s = work.inner.singleton_edge_ids();
-            let _ = work.inner.remove_edges_from(&s);
-            for e in &s {
-                work.edge_ids.forget(e);
-            }
-        }
-        if !empties {
-            let e: Vec<String> = work
-                .inner
-                .edge_ids()
-                .into_iter()
-                .filter(|id| work.inner.members(id).is_some_and(|m| m.is_empty()))
-                .collect();
-            let _ = work.inner.remove_edges_from(&e);
-            for id in &e {
-                work.edge_ids.forget(id);
-            }
-        }
-        if !isolates {
-            let i = work.inner.isolate_node_ids();
-            let _ = work.inner.remove_nodes_from(&i, false, true);
-            for n in &i {
-                work.node_ids.forget(n);
-            }
-        }
-        if connected {
-            let giant: std::collections::HashSet<String> = largest_connected_component(&work.inner)
-                .into_iter()
-                .collect();
-            let nodes_before = work.inner.node_ids();
-            let edges_before = work.inner.edge_ids();
-            let to_remove: Vec<String> = nodes_before
-                .iter()
-                .filter(|n| !giant.contains(*n))
-                .cloned()
-                .collect();
-            let _ = work.inner.remove_nodes_from(&to_remove, false, true);
-            for n in &nodes_before {
-                if !work.inner.has_node(n) {
-                    work.node_ids.forget(n);
-                }
-            }
-            for e in &edges_before {
-                if !work.inner.has_edge(e) {
-                    work.edge_ids.forget(e);
-                }
-            }
-        }
-        if relabel {
-            work = work.relabel_to_integers(py)?;
-        }
-        Ok(work)
+            net_attr: attrs::deepcopy(py, self.net_attr.bind(py))?,
+        })
     }
+}
 
-    /// Relabel nodes/edges to sequential integers `0..N`/`0..M` in current iteration order.
-    /// XGI parity: `xgi.utils.convert_labels_to_integers` (utils/utilities.py:377+) minus the
-    /// `label` provenance attribute (not exercised by the P0 conformance tests; documented
-    /// deviation).
-    fn relabel_to_integers(&self, py: Python<'_>) -> PyResult<PyHypergraph> {
-        let mut out = PyHypergraph {
-            inner: CoreHg::new(),
-            node_ids: PyIdMap::new(),
-            edge_ids: PyIdMap::new(),
-            net_attr: self.net_attr.clone(),
-        };
-        let mut node_map: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
-        for (i, nid) in self.inner.node_ids().into_iter().enumerate() {
-            let new_core = i.to_string();
-            let attrs = self.inner.node_attrs(&nid).cloned().unwrap_or(Value::Null);
-            out.inner.add_node(&new_core, attrs);
-            let obj = (i as i64).into_pyobject(py)?.into_any();
-            out.node_ids.intern(&obj)?;
-            node_map.insert(nid, new_core);
-        }
-        for (i, eid) in self.inner.edge_ids().into_iter().enumerate() {
-            let members: Vec<String> = self
-                .inner
-                .members(&eid)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|n| node_map.get(&n).cloned().unwrap_or(n))
-                .collect();
-            let attrs = self.inner.edge_attrs(&eid).cloned().unwrap_or(Value::Null);
-            let _ = out
-                .inner
-                .add_edge(members, Some(i.to_string()), attrs)
-                .map_err(|e| xgi_error(format!("{e:?}")))?;
-            let obj = (i as i64).into_pyobject(py)?.into_any();
-            out.edge_ids.intern(&obj)?;
-        }
-        Ok(out)
+/// XGI's `cleanup` steps on the network `h`, in place (`hypergraph.py:1585-1600`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cleanup_steps(
+    h: &Bound<'_, PyAny>,
+    isolates: bool,
+    singletons: bool,
+    empties: bool,
+    multiedges: bool,
+    connected: bool,
+    relabel: bool,
+) -> PyResult<()> {
+    let py = h.py();
+    let in_place = PyDict::new(py);
+    in_place.set_item("in_place", true)?;
+    if !multiedges {
+        h.call_method0("merge_duplicate_edges")?;
     }
+    if !singletons {
+        let s = h.getattr("edges")?.call_method0("singletons")?;
+        h.call_method1("remove_edges_from", (s,))?;
+    }
+    if !empties {
+        let e = h.getattr("edges")?.call_method0("empty")?;
+        h.call_method1("remove_edges_from", (e,))?;
+    }
+    if !isolates {
+        let i = h.getattr("nodes")?.call_method0("isolates")?;
+        h.call_method1("remove_nodes_from", (i,))?;
+    }
+    if connected {
+        py.import("hypergraph_rs.algorithms")?
+            .getattr("largest_connected_hypergraph")?
+            .call((h,), Some(&in_place))?;
+    }
+    if relabel {
+        py.import("hypergraph_rs.utils")?
+            .getattr("convert_labels_to_integers")?
+            .call((h,), Some(&in_place))?;
+    }
+    Ok(())
 }
 
 /// Auto-assigned core ids are numeric strings ("0", "1", …) — register them as Python `int`
@@ -1808,12 +1824,7 @@ fn reconstruct_hypergraph<'py>(
 }
 
 fn reconstruct_hypergraph_data(py: Python<'_>, state: Bound<'_, PyDict>) -> PyResult<PyHypergraph> {
-    let mut hg = PyHypergraph {
-        inner: CoreHg::new(),
-        node_ids: PyIdMap::new(),
-        edge_ids: PyIdMap::new(),
-        net_attr: serde_json::Map::new(),
-    };
+    let mut hg = PyHypergraph::empty(py);
     let nodes: Bound<PyDict> = state
         .get_item("nodes")?
         .ok_or_else(|| xgi_error("missing 'nodes' in pickled state"))?
@@ -1823,7 +1834,9 @@ fn reconstruct_hypergraph_data(py: Python<'_>, state: Bound<'_, PyDict>) -> PyRe
         let attrd: Bound<PyDict> = v
             .cast_into()
             .map_err(|_| xgi_error("node attrs must be a dict"))?;
-        hg.add_node(&k, Some(attrd))?;
+        // XGI's `__setstate__` assigns the unpickled dicts themselves.
+        let core_id = hg.node_ids.intern(&k)?;
+        hg.inner.add_node(&core_id, Attrs::adopt(&attrd));
     }
     let edges: Bound<PyList> = state
         .get_item("edges")?
@@ -1840,21 +1853,14 @@ fn reconstruct_hypergraph_data(py: Python<'_>, state: Bound<'_, PyDict>) -> PyRe
             .get_item(2)?
             .cast_into()
             .map_err(|_| xgi_error("edge attrs must be a dict"))?;
-        let mut m = serde_json::Map::new();
-        for (k, v) in attrd.iter() {
-            m.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-        }
-        hg.try_add_one_edge(py, &members, Some(&idx), m, false, false)?;
+        hg.try_add_one_edge(py, &members, Some(&idx), Attrs::adopt(&attrd), false, false)?;
     }
     let net: Bound<PyDict> = state
         .get_item("net_attr")?
         .ok_or_else(|| xgi_error("missing 'net_attr' in pickled state"))?
         .cast_into()
         .map_err(|_| xgi_error("'net_attr' must be a dict"))?;
-    for (k, v) in net.iter() {
-        hg.net_attr
-            .insert(k.str()?.to_string(), py_any_to_json(&v)?);
-    }
+    hg.net_attr = net.unbind();
     restore_edge_uid(&state, |i| hg.inner.update_uid_counter(i))?;
     Ok(hg)
 }

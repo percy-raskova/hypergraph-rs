@@ -32,7 +32,9 @@ pub enum SpectralError {
 /// XGI parity: `normalized_hypergraph_laplacian` (`linalg/laplacian_matrix.py:187-254`),
 /// unweighted. `L = I − Dv^{-1/2} H De^{-1} Hᵀ Dv^{-1/2}`, with `Dv` = node degrees,
 /// `De` = edge sizes. Errors on any isolated node.
-pub fn normalized_laplacian(h: &Hypergraph) -> Result<(Array2<f64>, Vec<String>), SpectralError> {
+pub fn normalized_laplacian<N, E, M>(
+    h: &Hypergraph<N, E, M>,
+) -> Result<(Array2<f64>, Vec<String>), SpectralError> {
     let node_ids = h.node_ids();
     let edge_ids = h.edge_ids();
     let n = node_ids.len();
@@ -353,8 +355,8 @@ pub fn kmeans(x: &Array2<f64>, k: usize, max_iter: usize, seed: Option<u64>) -> 
 /// normalized Laplacian, embeds nodes via the `k` smallest-eigenvalue eigenvectors, and
 /// k-means-clusters them. Returns an insertion-ordered node-id→cluster map (clusters
 /// begin at 0). Deterministic under `seed`; structural (not exact-XGI) parity (§9.4).
-pub fn spectral_clustering(
-    h: &Hypergraph,
+pub fn spectral_clustering<N, E, M>(
+    h: &Hypergraph<N, E, M>,
     k: usize,
     max_iter: usize,
     seed: Option<u64>,
