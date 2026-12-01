@@ -88,42 +88,6 @@ class = "core-gap"
 reason = "deferred (documented deviation, algorithms.rs module doc): degree_assortativity(exact=False) (random-sampling path) awaits the Phase-4 rand_pcg pin; raises NotImplementedError."
 
 [[test_exclusion]]
-path = "algorithms/test_simpliciality.py"
-test = "test_is_simplex"
-class = "deferred-symbol"
-reason = "deferred: utils.trie.Trie not ported (Phase 6)."
-
-[[test_exclusion]]
-path = "algorithms/test_simpliciality.py"
-test = "test_count_simplices"
-class = "deferred-symbol"
-reason = "deferred: utils.trie.Trie not ported (Phase 6)."
-
-[[test_exclusion]]
-path = "algorithms/test_simpliciality.py"
-test = "test_potential_simplices"
-class = "deferred-symbol"
-reason = "deferred: utils.trie.Trie not ported (Phase 6)."
-
-[[test_exclusion]]
-path = "algorithms/test_simpliciality.py"
-test = "test_count_missing_subfaces"
-class = "deferred-symbol"
-reason = "deferred: utils.trie.Trie not ported (Phase 6)."
-
-[[test_exclusion]]
-path = "algorithms/test_simpliciality.py"
-test = "test_powerset"
-class = "upstream-private"
-reason = "imports private algorithms.simpliciality._powerset helper; not part of the port (same category as test_is_simplex/Trie — private XGI internal, Task 15 triage bucket 3)."
-
-[[test_exclusion]]
-path = "algorithms/test_simpliciality.py"
-test = "test_max_number_of_subfaces"
-class = "upstream-private"
-reason = "imports private algorithms.simpliciality._max_number_of_subfaces helper; not part of the port (same category as test_powerset)."
-
-[[test_exclusion]]
 path = "utils/test_utilities.py"
 test = "test_iddict"
 class = "binding-gap"

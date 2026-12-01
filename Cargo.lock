@@ -2572,6 +2572,7 @@ dependencies = [
  "h3o",
  "indexmap",
  "ndarray",
+ "num-bigint",
  "png",
  "rand",
  "rand_core",

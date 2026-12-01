@@ -27,6 +27,11 @@ and the sampling helpers of `generators::rng`); they come first.
   `copy`, `dual`, `subhypergraph`, the constructors, `<<` and pickling copy the dicts deep or shallow as XGI does.
   `merge_duplicate_edges(merge_rule="union")` stores a set (it stored a list), and `cleanup(relabel=True)` stamps
   each node and edge with its old id under `"label"`, as `convert_labels_to_integers` does.
+- **The simpliciality measures count subfaces instead of listing them**, so they are exact for edges of any
+  size (XGI's enumeration does not finish past about 30 nodes) and agree with XGI bit for bit wherever XGI
+  finishes. `simplicial_edit_distance(normalize=False)` returns the exact `int`, as XGI does (it returned a
+  `float`). `mean_face_edit_distance` and `face_edit_simpliciality` of a network with no face to measure
+  return the `int`s 0 and 1, as XGI does, and so do the local stats.
 - **A network keeps its views, and a view its stats**, as XGI does: `H.nodes is H.nodes` and
   `H.nodes.degree is H.nodes.degree` (each access made a new one). A stat is lazy, so a kept one still reads the
   network as it is. A view has a `__dict__`, which holds its stats. Networks and views take weak references,
@@ -107,7 +112,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 65 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 66 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -121,7 +126,8 @@ and the sampling helpers of `generators::rng`); they come first.
   and `cut_to_order` refuse a `DiHypergraph`), D70 to D77 (the tensor centralities, listed under Added), D78 to
   D84 (a block of probability 1 in the uniform SBM, `node_swap` in place, the Chung-Lu and DCSBM skip, tiny
   probabilities and large candidate counts, `shuffle_hyperedges` redraws a repeated edge, Chung-Lu's degenerate
-  sequences, an edge size of 0) and D85 (`density` with more possible edges than a float holds). D5 (now all
+  sequences, an edge size of 0), D85 (`density` with more possible edges than a float holds) and D86 (with
+  `min_size=0` the empty set is a missing subface once). D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
   `_node_attr` and `_edge_attr` are built on each access), D41, D47 (now `from_incidence_matrix` and the
   constructors), D43 (the generators ported in Python draw from numpy), D50 (the total is a Python `float`), D55
@@ -131,7 +137,7 @@ and the sampling helpers of `generators::rng`); they come first.
   evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
   `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md`,
   `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md`, `2026-12-01-generators-parity.md`,
-  `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md` and `2026-12-01-stat-caching.md`.
+  `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md`, `2026-12-01-stat-caching.md` and `2026-12-01-simpliciality-exact.md`.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
@@ -145,6 +151,11 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Added
 
+- **`algorithms::simpliciality::missing_subface_count`** in Rust gives the number of missing subfaces as an
+  exact `BigUint` (re-exported there; the `algorithms` feature now depends on `num-bigint`).
+- **`hypergraph_rs.utils.trie.Trie`** (also `hypergraph_rs.utils.Trie`) and the module
+  `hypergraph_rs.algorithms.simpliciality` with XGI's private helpers (`_is_simplex`, `_count_simplices`,
+  `_count_missing_subfaces` and the rest), ported as is. XGI's whole `test_simpliciality.py` now runs.
 - **`Hypergraph::try_map_attrs` and `DiHypergraph::try_map_attrs`** in Rust copy a network into other attribute
   types (or fail with the first error), keeping the slots, the id order, the edge counter and the frozen state.
   `normalized_hypergraph_laplacian_by` takes the edge weights from a function. `spectral_clustering`,
@@ -252,6 +263,9 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Fixed
 
+- **Simpliciality on edges of 64 or more nodes** was wrong with no error in release builds, the Python wheel
+  among them: the subsets were listed with a 64-bit mask whose shift wrapped, so an edge of 64 nodes counted as
+  a simplex with nothing missing. The measures are now exact at any size.
 - **`H.nodes(bunch)[n]` for a node outside `bunch`** returned its attributes. It raises `IDNotFound`, as in XGI;
   the same for edges and `DiHypergraph` views.
 - **`H == H2` compared ids by their internal keys**, so networks with tuple or other non-`int`, non-`str` ids

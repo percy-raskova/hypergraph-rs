@@ -49,3 +49,6 @@ ndarray = "0.17"
 sprs = "0.11.4"
 h3o = { version = "0.11", default-features = false }
 png = "0.18"
+# Exact counts of subfaces past u128 (algorithms::simpliciality); 0.4.6 is the floor the
+# minimal-versions job checks.
+num-bigint = "0.4.6"

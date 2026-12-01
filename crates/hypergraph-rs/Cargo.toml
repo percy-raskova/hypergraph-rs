@@ -25,11 +25,12 @@ ndarray.workspace = true
 sprs.workspace = true
 h3o = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
+num-bigint = { workspace = true, optional = true }
 
 [features]
 default = ["algorithms", "generators", "stats", "readwrite", "layout", "viz", "raster", "geometry"]
 all = ["default", "dynamics", "communities", "convert", "network", "cells3d", "raster-png", "geometry"]
-algorithms = []
+algorithms = ["dep:num-bigint"]
 generators = ["dep:rand_pcg", "dep:rand_core"]
 stats = []
 readwrite = []

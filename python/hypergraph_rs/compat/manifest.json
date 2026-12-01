@@ -519,6 +519,14 @@
       "ours": "The quotient of exact counts: the possible edges are counted exactly in 128 bits and as a scaled float past that, so the density is the rational's value within n units of 2**-52, subnormal or 0. For 1040 nodes and an edge of 520 nodes, density(H, order=519) is 3.431511947555e-312, which is 1 / C(1040, 520).",
       "reason": "The density is a number in [0, 1], and XGI counts the possible edges with exact integers; only its final conversion fails. Before this pass the library computed C(n, k) as two unchecked 128-bit products, which wrap in release builds: on 99 nodes, density(H, order=20) was 6.3e-17 where the density is 4.9e-20. Found by the 2026-12-01 combinatorics overflow pass.",
       "xgi": "float(numer) / denom converts the integer count to a float and raises OverflowError('int too large to convert to float'), whether or not an edge has the order."
+    },
+    {
+      "api": "simplicial_edit_distance(H, min_size=0, ...) and edit_simpliciality(H, min_size=0, ...) when the empty set is missing (H has no empty edge) and two maximal faces share no node",
+      "class": "upstream-bug",
+      "id": "D86",
+      "ours": "The empty set is a subface of every face, and is counted missing once, as any other subface: the number of subfaces to add to make H a simplicial complex. Hypergraph([[1, 2], [0], [1], [1, 2]]) with min_size=0, exclude_min_size=False gives 2 missing (the empty set and {2}) and a distance of 2 / (4 - 3 + 2) = 0.6666666666666666.",
+      "reason": "XGI's correction for subfaces shared between maximal faces looks only at faces that share a node (maxH.edges.neighbors), and the empty set is shared by all of them. The library counts each missing subface once, which for min_size >= 1 is exactly XGI's total. Found by the 2026-12-01 exact simpliciality pass.",
+      "xgi": "The empty set is counted once for each maximal face that shares no node with an earlier one in edge order, so the count depends on the order of the edges: the same call gives 3 and 0.75. With no such face, or with min_size >= 1, the two agree."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -613,42 +621,6 @@
         "path": "algorithms/test_assortativity.py",
         "reason": "deferred (documented deviation, algorithms.rs module doc): degree_assortativity(exact=False) (random-sampling path) awaits the Phase-4 rand_pcg pin; raises NotImplementedError.",
         "test": "test_degree_assortativity"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "algorithms/test_simpliciality.py",
-        "reason": "deferred: utils.trie.Trie not ported (Phase 6).",
-        "test": "test_is_simplex"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "algorithms/test_simpliciality.py",
-        "reason": "deferred: utils.trie.Trie not ported (Phase 6).",
-        "test": "test_count_simplices"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "algorithms/test_simpliciality.py",
-        "reason": "deferred: utils.trie.Trie not ported (Phase 6).",
-        "test": "test_potential_simplices"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "algorithms/test_simpliciality.py",
-        "reason": "deferred: utils.trie.Trie not ported (Phase 6).",
-        "test": "test_count_missing_subfaces"
-      },
-      {
-        "class": "upstream-private",
-        "path": "algorithms/test_simpliciality.py",
-        "reason": "imports private algorithms.simpliciality._powerset helper; not part of the port (same category as test_is_simplex/Trie \u2014 private XGI internal, Task 15 triage bucket 3).",
-        "test": "test_powerset"
-      },
-      {
-        "class": "upstream-private",
-        "path": "algorithms/test_simpliciality.py",
-        "reason": "imports private algorithms.simpliciality._max_number_of_subfaces helper; not part of the port (same category as test_powerset).",
-        "test": "test_max_number_of_subfaces"
       },
       {
         "class": "binding-gap",
@@ -843,7 +815,6 @@
       "algorithms.clustering",
       "algorithms.connected",
       "algorithms.shortest_path",
-      "algorithms.simpliciality",
       "communities.spectral",
       "convert.bipartite_edges",
       "convert.bipartite_graph",
@@ -871,6 +842,7 @@
       "algorithms.assortativity",
       "algorithms.centrality",
       "algorithms.properties",
+      "algorithms.simpliciality",
       "communities",
       "convert",
       "convert.encapsulation_dag",

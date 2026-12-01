@@ -34,6 +34,8 @@ OVERFLOW_DOC = EVIDENCE_DIR / "2026-12-01-combinatorics-overflow.md"
 """The 2026-12-01 combinatorics overflow pass: the text of the entry it added. It wins over GENERATORS_DOC."""
 ATTRIBUTE_DOC = EVIDENCE_DIR / "2026-12-01-attribute-store.md"
 """The 2026-12-01 attribute-store pass: the text of the entries it reworded. It wins over OVERFLOW_DOC."""
+SIMPLICIALITY_DOC = EVIDENCE_DIR / "2026-12-01-simpliciality-exact.md"
+"""The 2026-12-01 exact simpliciality pass: the text of the entry it added. It wins over ATTRIBUTE_DOC."""
 
 RETIRED = {
     "D2", "D3", "D4", "D11", "D14", "D17", "D20", "D22", "D23", "D26", "D28", "D29", "D31", "D33", "D34",
@@ -86,9 +88,9 @@ def test_register_is_populated() -> None:
     retired 3 and added 5; the convert pass added 4; the linalg and
     centrality pass added 8; the generators pass added 7; the combinatorics
     overflow pass added 1; the attribute-store pass retired 5; the
-    stat-caching pass retired 1."""
-    assert len(_register()) == 65, (
-        "the measured register is 65 entries; a short register reads as "
+    stat-caching pass retired 1; the exact simpliciality pass added 1."""
+    assert len(_register()) == 66, (
+        "the measured register is 66 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -153,9 +155,10 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(GENERATORS_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(OVERFLOW_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(ATTRIBUTE_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(SIMPLICIALITY_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 65 shipped entries.
+    # Bounded: one pass over the 66 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -240,3 +243,8 @@ def test_the_overflow_pass_names_every_entry_it_touched() -> None:
 def test_the_attribute_pass_names_every_entry_it_touched() -> None:
     """The 2026-12-01 attribute-store pass's block holds exactly the entries it reworded."""
     assert {e["id"] for e in _evidence_entries(ATTRIBUTE_DOC)} == {"D27", "D50"}
+
+
+def test_the_simpliciality_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-01 exact simpliciality pass's block holds exactly its new entry."""
+    assert {e["id"] for e in _evidence_entries(SIMPLICIALITY_DOC)} == {"D86"}
