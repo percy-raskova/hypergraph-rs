@@ -29,17 +29,8 @@ use hypergraph_rs::core::simplicialcomplex as closure;
 use hypergraph_rs::SimplicialComplex as CoreSC;
 
 use crate::errors::{id_not_found, xgi_error};
-use crate::hypergraph::PyHypergraph;
+use crate::hypergraph::{int_or_str_pyobj, PyHypergraph};
 use crate::pyid::{json_to_py, py_any_to_json, PyIdMap};
-
-/// Auto-assigned core ids are numeric strings ("0", "1", …) — register them as Python `int`
-/// (XGI auto-ids are ints), falling back to `str` for the (unreachable in practice) non-numeric case.
-fn int_or_str_pyobj<'py>(py: Python<'py>, core_id: &str) -> PyResult<Bound<'py, PyAny>> {
-    if let Ok(n) = core_id.parse::<i64>() {
-        return Ok(n.into_pyobject(py)?.into_any());
-    }
-    Ok(core_id.into_pyobject(py)?.into_any())
-}
 
 /// The `XGIError` XGI's `SimplicialComplex` raises for a `Hypergraph` method it refuses.
 fn not_available(method: &str, instead: &str) -> PyErr {
@@ -244,7 +235,7 @@ impl PySimplicialComplex {
     fn remove_simplex_id(mut slf: PyRefMut<'_, Self>, idx: &Bound<'_, PyAny>) -> PyResult<()> {
         let base = slf.as_super();
         base.frozen_check()?;
-        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
+        let repr = crate::errors::id_str(idx);
         let core = base
             .edge_ids
             .get_key(idx)?
@@ -265,7 +256,7 @@ impl PySimplicialComplex {
         let mut base = base.borrow_mut();
         let mut cores = Vec::with_capacity(items.len());
         for id in &items {
-            let repr = id.repr().map(|r| r.to_string()).unwrap_or_default();
+            let repr = crate::errors::id_str(id);
             cores.push(
                 base.edge_ids
                     .get_key(id)?
@@ -537,7 +528,7 @@ impl PyHypergraph {
     /// XGI's `SimplicialComplex.remove_node`: the node and every simplex that holds it.
     fn sc_remove_node(&mut self, n: &Bound<'_, PyAny>) -> PyResult<()> {
         self.frozen_check()?;
-        let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
+        let repr = crate::errors::id_str(n);
         let core = self
             .node_ids
             .get_key(n)?

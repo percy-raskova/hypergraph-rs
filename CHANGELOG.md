@@ -10,8 +10,9 @@ mirrors; the README's "Versions and XGI" section has the table.
 Mirrors XGI 1.1.
 
 Call signatures now match XGI 1.1, checked by a new signature audit, the stats are XGI 1.1's own stats
-package, ported over Rust kernels, and `SimplicialComplex` is a subclass of `Hypergraph`, as in XGI. Several changes break code written against 0.3.0, in Python (parameter names,
-the network stat methods) and in Rust (the edgelist, bipartite and incidence readers); they come first.
+package, ported over Rust kernels, `SimplicialComplex` is a subclass of `Hypergraph`, as in XGI, and HIF covers
+all three network classes. Several changes break code written against 0.3.0, in Python (parameter names,
+the network stat methods) and in Rust (the edgelist, bipartite and incidence readers, `dual`); they come first.
 
 ### Changed
 
@@ -60,16 +61,31 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
   hypergraph again. It dropped the node.
 - In Rust, `SimplicialComplex::add_simplices_from` numbers the simplices given before their faces, as XGI does.
   It added each simplex's faces right after it.
-- The divergence register has 49 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- **`H.dual()` orders its nodes as XGI does**: the dual's nodes, and each dual edge's members, come in the order
+  of each node's memberships as a Python set. In Rust, `Hypergraph::dual` takes each node's memberships in edge
+  order (it took them in the order they were made), and `Hypergraph::dual_by` takes the order from the caller.
+- **HIF is read and written in Python**, ported from XGI 1.1: `write_hif` writes a `SimplicialComplex` as
+  `"asc"` (it wrote `"undirected"`) and a `DiHypergraph` as `"directed"` (it raised `TypeError`), and `read_hif`
+  reads all three types and keeps each id's JSON type (a `str` id that looked like an integer came back as an
+  `int`). The node and edge records come in the network's order (D61). In Rust, `readwrite::to_hif_dict` and
+  `from_hif_dict` are unchanged; the binding no longer uses them.
+- **Missing-id errors are worded as XGI words them**, with the id as `str()` prints it: `H.nodes[x]` raises
+  `IDNotFound("The ID x is not in this view")`, `members(x)` `'ID "x" not in this view'`, `H.nodes([x])`
+  `"IDs {'x'} not in the hypergraph"`, `remove_node(x)` `"ID x not found"`; a `str` id was quoted with `repr()`.
+- The divergence register has 51 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
-  attribute name) and D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
+  attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
   `SimplicialComplex(H)` keeps H's network attributes, `remove_node_from_edge` and `double_edge_swap` are
   refused on a complex, `dual`, `subhypergraph` and `largest_connected_hypergraph` of a complex work,
   `remove_simplex_ids_from` checks every id first, a repeated node gives no singleton face, an empty first
-  simplex is skipped). D28 is reworded. D26, D29 and D38 (subclassing) are retired, and D49 (stat arguments bound
-  eagerly) came and went within 0.4.0. The evidence is in `docs/superpowers/specs/evidence/`
-  `2026-11-30-signature-parity.md`, `2026-11-30-stats-parity.md` and `2026-12-01-simplicial-parity.md`.
+  simplex is skipped) and D61 to D65 (HIF records in the network's order, `geometric` checks p and is exact for
+  a small p, an unknown HIF network type raises `XGIError`, `add_edges_from` keeps the counter past every id, an
+  edge id `float()` refuses is accepted). D5 (now all three classes), D23 (NaN and infinity are stored as
+  `None`), D28 and D41 are reworded. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the
+  counter), D26, D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went
+  within 0.4.0. The evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
+  `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md` and `2026-12-01-hif-and-utils-parity.md`.
 - **Dependency floors are honest.** The lowest versions `Cargo.toml` allowed did not resolve, build or pass
   the tests. The floors are now `indexmap` 2.13, `serde` 1.0.228, `serde_json` 1.0.85, `thiserror` 2.0.12 and
   `sprs` 0.11.4. With the newest versions, which Cargo picks by default, nothing changes. CI now builds and
@@ -110,6 +126,13 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
   `into_hypergraph`.
 - `tests/ported/test_simplicial_differential.py` compares `SimplicialComplex` with XGI 1.1 on random complexes
   built every way XGI allows, and subclassing, pickling and network attributes on every class.
+- `to_hif_dict`, `from_hif_dict`, `write_hif_collection` and `read_hif_collection`, which were deferred, for all
+  three classes. `Hypergraph.update(edges=None, nodes=None)`, `utils.update_uid_counter(H, idx)` and
+  `utils.geometric(p, rng=None)` (D62), which were deferred; `utils.IDDict` is XGI's.
+- `repr` and `str` on every node and edge view: `NodeView((1, 2))` and `[1, 2]`, as in XGI.
+- `tests/ported/test_hif_and_utils_differential.py` compares HIF (dicts, files, compressed files, collections),
+  `update`, `update_uid_counter`, `geometric`, the view `repr`, `dual`, edge ids and the automatic ids after them,
+  the edgelist readers and every missing-id error with XGI 1.1.
 - `tests/ported/test_stats_differential.py` compares every built-in stat with XGI 1.1 on random hypergraphs and
   directed hypergraphs: values and their types, reductions, names, multi-stats, `filterby`.
 - A stress layout in `geometry`: `stress_layout` (from a `Hypergraph`, with a length for each
@@ -168,6 +191,21 @@ Silent differences that the `SimplicialComplex` pass and its differential test f
   the last one; XGI's `max` keeps the first.
 - **`add_simplices_from` added an empty simplex**, and warned for a simplex already present given with a taken
   id. XGI skips both silently.
+
+Silent differences that the HIF and utilities pass and its differential test found:
+
+- **An edge id equal to an integer hid the automatic id equal to it.** A `bool`, a NumPy integer or an integral
+  `float` id did not advance the counter, so `H.add_edge([1], idx=np.int64(0)); H.add_edge([2])` listed one edge
+  and counted two. Such an id now advances the counter as in XGI, and a numeric `str` id (`"5"`) no longer does:
+  the automatic ids after any id are XGI's.
+- **The edgelist readers made two nodes of one id**: with `nodetype=int`, `"1"` and `"01"` gave two nodes `1`
+  (and `read_bipartite_edgelist` two edges for `"0"` and `"00"` with `edgetype=int`). They are one, as in XGI.
+  `read_bipartite_edgelist` with `str` edge ids moved the counter past the numeric ones; `read_edgelist` added a
+  line's nodes in file order where XGI adds them in the order of the line's set; a failed cast raised a message
+  of its own.
+- **A NaN id could not be found again** after it was added.
+- **`double_edge_swap`** with a node outside its edge raises XGI's `IDNotFound`, and the removal warnings print
+  ids as XGI does.
 
 ### Rust version
 

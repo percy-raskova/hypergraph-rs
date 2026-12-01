@@ -121,12 +121,6 @@ class = "binding-gap"
 reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
 
 [[gap]]
-subject = "Hypergraph"
-name = "update"
-class = "binding-gap"
-reason = "The core has this method; the Python class does not bind it."
-
-[[gap]]
 subject = "Hypergraph.edges"
 name = "get"
 class = "binding-gap"
@@ -209,12 +203,6 @@ subject = "Hypergraph.nodes"
 name = "z_eigenvector_centrality"
 class = "deferred-symbol"
 reason = "XGI's view reaches this statistic through its stat registry; the library does not bind it on the view."
-
-[[gap]]
-subject = "SimplicialComplex"
-name = "update"
-class = "binding-gap"
-reason = "Inherited from Hypergraph, as in XGI. The core has this method; the Python class does not bind it."
 
 [[gap]]
 subject = "SimplicialComplex.edges"

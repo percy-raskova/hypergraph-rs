@@ -1164,25 +1164,52 @@ impl<M> Hypergraph<serde_json::Value, serde_json::Value, M> {
 impl Hypergraph<Value, Value, Value> {
     /// The dual: nodes become edges and edges become nodes. An isolated node
     /// becomes an empty edge, so the dual of the dual is the hypergraph again.
-    /// XGI parity: `H.dual()` (hypergraph.py:1446-1466). Before 0.4.0 an
-    /// isolated node was dropped (deviation #8, from when an edge could not be
-    /// empty).
+    /// Walking the nodes in order, each node's edges in edge order, an edge
+    /// becomes a dual node where it first appears; the edges no node is in come
+    /// last. Each dual edge lists its members in that order. XGI parity:
+    /// `H.dual()` (hypergraph.py:1525-1545), which walks each node's
+    /// memberships as a Python set; [`Hypergraph::dual_by`] takes that order.
+    /// Before 0.4.0 an isolated node was dropped (deviation #8, from when an
+    /// edge could not be empty), and the dual's nodes came in edge order.
     pub fn dual(&self) -> Self {
-        let mut d = Self::new();
+        let position: std::collections::HashMap<String, usize> = self
+            .edge_ids()
+            .into_iter()
+            .enumerate()
+            .map(|(i, e)| (e, i))
+            .collect();
+        self.dual_by(|_, mut memberships| {
+            memberships.sort_by_key(|e| position.get(e).copied().unwrap_or(usize::MAX));
+            memberships
+        })
+    }
 
-        // Original edges -> dual nodes (id = edge id, attrs = edge attrs).
-        // Done FIRST so their attrs survive the auto-node-creation in add_edge.
-        for eid in self.edge_ids() {
-            let attrs = self.edge_attrs(&eid).cloned().unwrap_or(Value::Null);
-            d.add_node(&eid, attrs);
-        }
+    /// [`Hypergraph::dual`], with each node's edges walked in the order
+    /// `order(node, memberships)` returns them. It must return the same edges.
+    pub fn dual_by(&self, mut order: impl FnMut(&str, Vec<String>) -> Vec<String>) -> Self {
+        let mut d = Self::new();
+        let edge_ids = self.edge_ids();
+        let add_dual_node = |d: &mut Self, eid: &str| {
+            if !d.has_node(eid) {
+                let attrs = self.edge_attrs(eid).cloned().unwrap_or(Value::Null);
+                d.add_node(eid, attrs);
+            }
+        };
 
         // Original nodes -> dual edges (id = node id, members = memberships),
-        // an isolated node -> an empty dual edge.
+        // an isolated node -> an empty dual edge. Each member is added as a
+        // dual node, with its edge's attrs, before the edge that holds it.
         for nid in self.node_ids() {
-            let memberships = self.memberships(&nid).unwrap_or_default();
+            let memberships = order(&nid, self.memberships(&nid).unwrap_or_default());
+            for eid in &memberships {
+                add_dual_node(&mut d, eid);
+            }
             let attrs = self.node_attrs(&nid).cloned().unwrap_or(Value::Null);
             let _ = d.add_edge(memberships, Some(nid.clone()), attrs);
+        }
+        // The edges no node is in (empty edges) -> the remaining dual nodes.
+        for eid in &edge_ids {
+            add_dual_node(&mut d, eid);
         }
 
         // Graph attrs.

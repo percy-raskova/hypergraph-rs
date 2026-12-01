@@ -83,7 +83,7 @@ fn node_set<'py>(py: Python<'py>, ids: &[String], map: &PyIdMap) -> PyResult<Bou
 }
 
 fn resolve_node(h: &PyHypergraph, n: &Bound<'_, PyAny>) -> PyResult<String> {
-    let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
+    let repr = crate::errors::id_str(n);
     h.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))
 }
 
