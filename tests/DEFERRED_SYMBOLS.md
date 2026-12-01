@@ -15,16 +15,15 @@
 - `request_from_url` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `request_from_url_cached` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 
-# Bound-partial symbols (4/165)
+# Bound-partial symbols (3/165)
 
 These are bound, but some argument shapes or environments raise. See `compat/partial_symbols.toml` for the exact triggers.
 
-- `degree_assortativity`
 - `draw`
 - `draw_hyperedges`
 - `draw_nodes`
 
-# Bound symbols (147/165)
+# Bound symbols (148/165)
 
 Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed through the `_deferred` stub factory. Absence from the partial list above is not evidence a symbol never raises — it may simply be unmeasured.
 
@@ -49,6 +48,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `connected_components`
 - `convert_labels_to_integers`
 - `cut_to_order`
+- `degree_assortativity`
 - `degree_corrected_stochastic_block_model_hypergraph`
 - `degree_counts`
 - `degree_histogram`

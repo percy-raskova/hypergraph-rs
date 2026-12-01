@@ -38,10 +38,12 @@ SIMPLICIALITY_DOC = EVIDENCE_DIR / "2026-12-01-simpliciality-exact.md"
 """The 2026-12-01 exact simpliciality pass: the text of the entry it added. It wins over ATTRIBUTE_DOC."""
 LAYOUT_DOC = EVIDENCE_DIR / "2026-12-01-layout-parity.md"
 """The 2026-12-01 layout pass: the text of the entries it reworded or added. It wins over SIMPLICIALITY_DOC."""
+RETURN_TYPES_DOC = EVIDENCE_DIR / "2026-12-01-return-types-parity.md"
+"""The 2026-12-01 return-types pass: the text of the entries it reworded or added. It wins over LAYOUT_DOC."""
 
 RETIRED = {
-    "D2", "D3", "D4", "D11", "D14", "D17", "D20", "D21", "D22", "D23", "D26", "D28", "D29", "D31", "D33",
-    "D34", "D38", "D49",
+    "D2", "D3", "D4", "D11", "D14", "D17", "D20", "D21", "D22", "D23", "D24", "D25", "D26", "D28", "D29",
+    "D31", "D33", "D34", "D36", "D37", "D38", "D49",
 }
 """Entries retired because XGI 1.1 now agrees with the library: D11, D14 and D17 by the XGI 1.1 pass, D34
 (cleanup's return value) by the 2026-11-30 parity audit, D26 (stats froze their ids), D29 (stat docstrings)
@@ -52,7 +54,10 @@ the counter), also in the binding. The 2026-12-01 attribute-store pass closed D2
 D22 (a DiHypergraph edge moved when its attributes changed), D23 (attributes stored as JSON), D31 (a union
 merge stored a list) and D33 (a write to H.nodes[n] was lost), all binding gaps. The 2026-12-01 stat-caching
 pass closed D28 (a network made a new view, and a view a new stat, on each access), also a binding gap. The
-2026-12-01 layout pass closed D21 (bipartite_spring_layout was not force-directed) by porting XGI's layouts."""
+2026-12-01 layout pass closed D21 (bipartite_spring_layout was not force-directed) by porting XGI's layouts. The
+2026-12-01 return-types pass closed D24 (powerset was a list), D25 (connected_components was a list), D36 (the
+matrices were float64) and D37 (katz_centrality gave Python floats, intersection_profile a csr_array) by
+returning XGI's types."""
 
 # D39 (draw/draw_nodes/draw_hyperedges return shape) was found AFTER the
 # evidence document froze: the document's §7 gap 2 anticipated it in prose
@@ -92,9 +97,10 @@ def test_register_is_populated() -> None:
     centrality pass added 8; the generators pass added 7; the combinatorics
     overflow pass added 1; the attribute-store pass retired 5; the
     stat-caching pass retired 1; the exact simpliciality pass added 1; the
-    layout pass retired 1 and added 1."""
-    assert len(_register()) == 66, (
-        "the measured register is 66 entries; a short register reads as "
+    layout pass retired 1 and added 1; the return-types pass retired 4 and
+    added 1."""
+    assert len(_register()) == 63, (
+        "the measured register is 63 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -161,9 +167,10 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(ATTRIBUTE_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(SIMPLICIALITY_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(LAYOUT_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(RETURN_TYPES_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 66 shipped entries.
+    # Bounded: one pass over the 63 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -258,3 +265,8 @@ def test_the_simpliciality_pass_names_every_entry_it_touched() -> None:
 def test_the_layout_pass_names_every_entry_it_touched() -> None:
     """The 2026-12-01 layout pass's block holds exactly the entries it reworded or added."""
     assert {e["id"] for e in _evidence_entries(LAYOUT_DOC)} == {"D37", "D87"}
+
+
+def test_the_return_types_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-01 return-types pass's block holds exactly the entries it reworded or added."""
+    assert {e["id"] for e in _evidence_entries(RETURN_TYPES_DOC)} == {"D1-ripple", "D88"}

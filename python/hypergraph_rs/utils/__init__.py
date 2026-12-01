@@ -1,6 +1,6 @@
 """Utils (mirrors xgi/utils/__init__.py)."""
 from copy import deepcopy
-from itertools import combinations
+from itertools import chain, combinations
 from math import ceil, log1p, log
 
 import numpy as np
@@ -8,13 +8,71 @@ import numpy as np
 from .._deferred import make_deferred
 from ..exception import IDNotFound, XGIError
 
-_BOUND = ['dual_dict', 'get_network_type', 'powerset', 'subfaces', 'update_uid_counter']
+_BOUND = ['dual_dict', 'get_network_type', 'subfaces', 'update_uid_counter']
 for _n in _BOUND:
     try:
         globals()[_n] = getattr(__import__("hypergraph_rs._hypergraph_rs_core", fromlist=[_n]), _n)
     except (ImportError, AttributeError):
         globals()[_n] = make_deferred(_n)  # until Task 12 binds it
 
+
+
+# XGI's code (``xgi/utils/utilities.py``): a lazy ``itertools.chain`` of tuples, single use, as in XGI.
+def powerset(
+    iterable,
+    include_empty=False,
+    include_full=False,
+    include_singletons=True,
+    max_size=None,
+):
+    """Returns all possible subsets of the elements in iterable, with options
+    to include the empty set and the set containing all elements, and to set
+    the maximum subset size.
+
+    Parameters
+    ----------
+    iterable : list-like
+        List of elements
+    include_empty: bool, default: False
+        Whether to include the empty set
+    include_singletons: bool, default: True
+        Whether to include singletons
+    include_full: bool, default: False
+        Whether to include the set containing all elements of iterable
+    max_size: int, default: None
+        Maximum size of the returned subsets.
+
+    Returns
+    -------
+    itertools.chain
+
+    Notes
+    -----
+    include_empty overrides include_singletons if True: singletons will always
+    be included if the empty set is.
+    Likewise, max_size will override other arguments: if set to -1, no subset
+    will be returned.
+
+    Examples
+    --------
+    >>> import xgi
+    >>> list(xgi.powerset([1,2,3,4])) # doctest: +NORMALIZE_WHITESPACE
+    [(1,), (2,), (3,), (4,), (1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4),
+     (1, 2, 3), (1, 2, 4), (1, 3, 4), (2, 3, 4)]
+
+    """
+
+    start = 1 if include_singletons else 2
+    start = 0 if include_empty else start  # overrides include_singletons if True
+
+    s = list(iterable)
+
+    if max_size is None:
+        max_size = len(s) if include_full else len(s) - 1
+    else:
+        max_size = min(max_size, len(s))
+
+    return chain.from_iterable(combinations(s, r) for r in range(start, max_size + 1))
 
 
 def convert_labels_to_integers(net, label_attribute="label", in_place=False):

@@ -4,7 +4,7 @@ Every built-in stat of both network kinds is evaluated on the same random networ
 libraries, and the values, their Python types, the reductions, names, reprs, multi-stats,
 `filterby` and the network-level proxies are compared. Registered divergences are compared as
 the register says: a weighted degree with a float weight is correctly rounded here (D50), and
-Katz centrality gives Python floats (D37) and 0 for a network of singleton edges (D51).
+Katz centrality gives 0 for a network of singleton edges (D51).
 """
 
 import math
@@ -190,7 +190,8 @@ def test_centralities(seed):
     if G.num_edges == 0:
         return
     for name in ("clique_eigenvector_centrality", "katz_centrality"):
-        # D37: XGI's katz_centrality gives numpy.float64 values, this one Python floats.
+        # The value types are XGI's: float for the clique eigenvector centrality, numpy.float64
+        # for the Katz centrality.
         ours, theirs = getattr(H.nodes, name).asdict(), getattr(G.nodes, name).asdict()
         assert list(ours) == list(theirs)
         if name == "katz_centrality" and all(math.isnan(v) for v in theirs.values()):
@@ -198,7 +199,7 @@ def test_centralities(seed):
             assert all(v == 0.0 for v in ours.values())
             continue
         for n in theirs:
-            assert type(ours[n]) is float and isinstance(theirs[n], float)
+            assert type(ours[n]) is type(theirs[n])
             assert ours[n] == pytest.approx(theirs[n], abs=1e-6, nan_ok=True)
 
 

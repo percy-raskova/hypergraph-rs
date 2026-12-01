@@ -1,12 +1,12 @@
 {
   "divergences": [
     {
-      "api": "normalized_hypergraph_laplacian(H, sparse=False)",
+      "api": "normalized_hypergraph_laplacian(H) when H has an empty edge",
       "class": "upstream-bug",
       "id": "D1-ripple",
-      "ours": "Edge-axis zero-guard yields a finite matrix when a size-0 edge is present.",
-      "reason": "Deliberate zero-guard (laplacian.rs). Only the default sparse=True path agrees; sparse=False diverges NaN-vs-finite.",
-      "xgi": "np.diag(1/De) with De=0 gives inf, then 0*inf=nan: an all-NaN matrix. With an ONLY-empty-edge graph xgi raises ValueError instead."
+      "ours": "The empty edge adds nothing: its column of the incidence matrix is zero, so the Laplacian is XGI's for H without that edge, sparse or dense, with no warning. With no nodes and only empty edges, the empty 0 x 0 matrix that XGI gives for a network without nodes.",
+      "reason": "The Laplacian sums a term over each edge's members, and an empty edge has none; XGI's NaN is 0 * inf, not the formula. The guard is the one change from XGI's code in linalg/laplacian_matrix.py. Measured again on XGI 1.1's code by the 2026-12-01 return-types pass.",
+      "xgi": "1 / De is infinite for the empty edge: the dense matrix (sparse=False) is all NaN, and the sparse one is finite (the product never reaches the empty column) with a RuntimeWarning for the division. With no nodes and only empty edges, ValueError from the product of the 0 x 0 incidence matrix with the 1 x 1 edge weights."
     },
     {
       "api": "to_bipartite_edgelist(H) for a Hypergraph, SimplicialComplex or DiHypergraph, and to_bipartite_pandas_dataframe(H)",
@@ -81,22 +81,6 @@
       "xgi": "classic.py:264 asserts end >= start unconditionally: bare AssertionError."
     },
     {
-      "api": "powerset(iterable, ...)",
-      "class": "divergence",
-      "id": "D24",
-      "ours": "Materialized list: len() works, re-iterable.",
-      "reason": "Documented deviation (utils.rs:59-61). No ported test checks the return type or re-iteration.",
-      "xgi": "itertools.chain: len() raises TypeError, single-use (second list() is empty)."
-    },
-    {
-      "api": "connected_components(H)",
-      "class": "divergence",
-      "id": "D25",
-      "ours": "Materialized list[set]; len() works; next() raises TypeError ('list' is not an iterator).",
-      "reason": "Stated plainly in algorithms.rs:21. Component order matched in the case tested; only the container and its laziness differ.",
-      "xgi": "Generator of sets; len() raises."
-    },
-    {
       "api": "Hypergraph._node / _edge / _node_attr / _edge_attr and the same on DiHypergraph (the outer dicts)",
       "class": "binding-gap",
       "id": "D27",
@@ -127,22 +111,6 @@
       "ours": "A distinct class: `xgi.exception.XGIError is hypergraph_rs.exception.XGIError` is False and it is not a subclass.",
       "reason": "Cross-cutting: every `except xgi.exception.XGIError:` written against real xgi lets ours escape uncaught. Harmless for a full import-swap, fatal for a partial one. Means 'raises XGIError' is nowhere in this register a parity statement by itself.",
       "xgi": "Its own XGIError."
-    },
-    {
-      "api": "adjacency_matrix / degree_matrix / incidence_matrix / clique_motif_matrix",
-      "class": "divergence",
-      "id": "D36",
-      "ours": "dtype float64 on every path, weighted or not.",
-      "reason": "Silent: values agree, dtype does not. Breaks integer-indexing and exact-equality downstream. Re-measured 2026-11-30 against XGI 1.1: incidence_matrix with float weights now agrees (float64 on both); every other path still differs.",
-      "xgi": "dtype int64 for the unweighted matrices and for adjacency_matrix(weighted=True); incidence_matrix(weight=f) takes the dtype of f's values (int64 for int weights, float64 for float weights)."
-    },
-    {
-      "api": "katz_centrality / intersection_profile return containers",
-      "class": "divergence",
-      "id": "D37",
-      "ours": "centralities are Python float; intersection_profile is csr_array.",
-      "reason": "Same family as D24/D25 \u2014 the value is right, the container or scalar type is not. Enumerated sites verified individually; other members of this family may exist and should be swept before T1 closes. circular_layout left the family in the 2026-12-01 layout pass, which ported XGI's layouts.",
-      "xgi": "numpy.float64 centralities; csc_array."
     },
     {
       "api": "draw / draw_nodes / draw_hyperedges",
@@ -527,6 +495,14 @@
       "ours": "The phantom nodes skip every id equal to a node's, so the projection has one node per node and one per edge of two or more nodes: Hypergraph([[np.int64(0), np.int64(1), np.int64(2)], [np.int64(1), np.int64(3)]]) projects to 6 nodes (phantoms 4 and 5) and 5 edges, no self-loop. Without such an id the projection and the positions are XGI's.",
       "reason": "The phantom nodes stand for the edges and are meant to be new nodes; a node that is also a phantom node is a different graph from the one the layout describes. Found by the 2026-12-01 layout pass.",
       "xgi": "Phantom ids start one past the largest int node id, or at 0, and take no account of other node ids: the same hypergraph projects to 4 nodes, nodes 0 and 1 relabelled bipartite='hyperedge', with 2 self-loops, so each of those nodes is laid out as its edge's barycenter."
+    },
+    {
+      "api": "spectral_clustering(H, k, max_iter, seed) and communities.spectral._kmeans(X, k, max_iter, seed)",
+      "class": "upstream-bug",
+      "id": "D88",
+      "ours": "Lloyd's k-means from XGI's Forgy centroids: each centroid is its cluster's mean in every dimension, the loop stops when an assignment repeats the one before it, the empty clusters take the vectors farthest from their centroids, and k=1 labels every node 0. _kmeans([[0, 10], [0, 11], [10, 0], [11, 0]], 2) gives {0: 0, 1: 0, 2: 1, 3: 1} for every seed. spectral_clustering with k equal to the number of nodes uses the full eigendecomposition. The random draws, the first assignment, the numpy.int64 labels and the errors are XGI's.",
+      "reason": "XGI's docstrings describe k-means and clusters that begin at 0, and raise only for more clusters than nodes; the code averages each cluster into a scalar and never updates its stopping test. The corrected algorithm keeps every random draw, so a Generator seed advances as in XGI. Found by the 2026-12-01 return-types pass.",
+      "xgi": "Each centroid is np.mean of its cluster without an axis, one number on the diagonal; the stopping test compares with random initial labels that are never updated, so the loop runs max_iter rounds; k=1 labels every node 1; an empty cluster's centroid is NaN, with a RuntimeWarning. The same _kmeans gives {0: 0, 1: 1, 2: 0, 3: 1} for seed 0 and one cluster for seeds 1 and 2. spectral_clustering with k equal to the number of nodes raises TypeError from eigsh."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -611,40 +587,10 @@
         "test": "test_katz_centrality"
       },
       {
-        "class": "upstream-private",
-        "path": "algorithms/test_assortativity.py",
-        "reason": "imports private _choose_degrees; helper not part of the port.",
-        "test": "test_choose_degrees"
-      },
-      {
-        "class": "core-gap",
-        "path": "algorithms/test_assortativity.py",
-        "reason": "deferred (documented deviation, algorithms.rs module doc): degree_assortativity(exact=False) (random-sampling path) awaits the Phase-4 rand_pcg pin; raises NotImplementedError.",
-        "test": "test_degree_assortativity"
-      },
-      {
         "class": "binding-gap",
         "path": "utils/test_utilities.py",
         "reason": "deferred: `H._edge`/`H._node` return snapshot copies, not a live mutable reference into the binding's Rust-side store \u2014 `H._edge[None] = {1,2,3}` (expected to raise XGIError) and `del H._node[\"test\"]` (expected IDNotFound) mutate a throwaway dict instead. Same category as algorithms/test_properties.py::test_equal's `_net_attr` gap (Task 17 execution note) \u2014 a live-reference fix needs a custom mutable-mapping proxy type, out of scope for this pass.",
         "test": "test_iddict"
-      },
-      {
-        "class": "upstream-private",
-        "path": "communities/test_spectral.py",
-        "reason": "imports private communities.spectral._kmeans helper; not part of the port.",
-        "test": "TestKMeans::test_k_is_1"
-      },
-      {
-        "class": "upstream-private",
-        "path": "communities/test_spectral.py",
-        "reason": "imports private communities.spectral._kmeans helper; not part of the port.",
-        "test": "TestKMeans::test_perfectly_separable_low_dimensions"
-      },
-      {
-        "class": "upstream-private",
-        "path": "communities/test_spectral.py",
-        "reason": "imports private communities.spectral._kmeans helper; not part of the port.",
-        "test": "TestKMeans::test_perfectly_separable_high_dimensions"
       },
       {
         "class": "deferred-symbol",
@@ -835,14 +781,6 @@
   },
   "partial_symbols": [
     {
-      "class": "core-gap",
-      "exception": "NotImplementedError",
-      "reason": "Random-sampling assortativity path awaits the Phase-4 rand_pcg pin (module doc, algorithms.rs). Only exact=True is ported. xgi's exact=False path returns a Python float when the sampled degree pairs have variance (measured: -0.647 on a varied-degree fixture) but returns the literal int 0, not a float, when corrcoef is NaN from zero variance \u2014 the uniform-triangle fixture this entry's own test uses hits exactly that path, with a 'RuntimeWarning: invalid value encountered in divide'. Verified against real xgi 0.10.2.",
-      "site": "crates/hypergraph-rs-python/src/algorithms.rs:163",
-      "symbol": "degree_assortativity",
-      "trigger": "exact=False (the default) \u2014 any kind/num_samples/seed; the bare call degree_assortativity(H) already hits this"
-    },
-    {
       "class": "env",
       "exception": "ImportError",
       "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time. xgi 0.10.2 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host xgi at all. This entry records the raise-on-missing-matplotlib path only \u2014 it is NOT the only divergence: with matplotlib present, the call site itself diverges too (draw returns a bare Axes where xgi returns a tuple; see D39, compat/divergences.toml).",
@@ -891,7 +829,7 @@
     "connected_components": "bound",
     "convert_labels_to_integers": "bound",
     "cut_to_order": "bound",
-    "degree_assortativity": "bound-partial",
+    "degree_assortativity": "bound",
     "degree_corrected_stochastic_block_model_hypergraph": "bound",
     "degree_counts": "bound",
     "degree_histogram": "bound",

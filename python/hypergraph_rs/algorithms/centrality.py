@@ -26,8 +26,8 @@ from .._hypergraph_rs_core import (
     _z_eigenvector_centrality,
     clique_eigenvector_centrality,
     is_connected,
+    _katz_centrality,
     is_uniform,
-    katz_centrality,
 )
 from ..exception import XGIError
 
@@ -336,3 +336,70 @@ def apply(H, x, g=lambda v, e: np.sum(v[list(e)])):
         for shift in range(len(edge)):
             new_x[edge[shift]] += g(x, edge[shift + 1 :] + edge[:shift])
     return new_x
+
+
+def katz_centrality(H, cutoff=100):
+    r"""Returns the Katz-centrality vector of a non-empty hypergraph H.
+
+    The Katz-centrality measures the relative importance of a node by counting
+    how many distinct walks start from it. The longer the walk is the smaller
+    its contribution will be (attenuation factor :math:`\alpha`).
+    Initially defined for graphs, the Katz-centrality is here generalized to
+    hypergraphs using the most basic definition of neighbors: two nodes that
+    share an hyperedge.
+
+    Parameters
+    ----------
+    H : xgi.Hypergraph
+        Hypergraph on which to compute the Katz-centralities.
+    cutoff : int
+        Power at which to stop the series :math:`A + \alpha A^2 + \alpha^2 A^3 + \dots`
+        Default value is 100.
+
+    Returns
+    -------
+    c : dict
+        `c` is a dictionary with node IDs as keys and centrality values
+        as values. The centralities are 1-normalized.
+
+    Raises
+    ------
+    XGIError
+        If the hypergraph is empty.
+
+    Notes
+    -----
+    [1] The Katz-centrality is defined as
+
+    .. math::
+        c = [(I - \alpha A^{t})^{-1} - I]{\bf 1},
+
+    where :math:`A` is the adjacency matrix of the the (hyper)graph.
+    Since :math:`A^{t} = A` for undirected graphs (our case), we have:
+
+
+    .. math::
+        &[I + A + \alpha A^2 + \alpha^2 A^3 + \dots](I - \alpha A^{t})
+
+        & = [I + A + \alpha A^2 + \alpha^2 A^3 + \dots](I - \alpha A)
+
+        & = (I + A + \alpha A^2 + \alpha^2 A^3 + \dots) - A - \alpha A^2
+
+        & - \alpha^2 A^3 - \alpha^3 A^4 - \dots
+
+        & = I
+
+    And :math:`(I - \alpha A^{t})^{-1} = I + A + \alpha A^2 + \alpha^2 A^3 + \dots`
+    Thus we can use the power series to compute the Katz-centrality.
+    [2] The Katz-centrality of isolated nodes (no hyperedges contains them) is
+    zero. The Katz-centrality of an empty hypergraph is not defined.
+
+    Also accessible via the stats interface as ``H.nodes.katz_centrality``.
+
+    References
+    ----------
+    See https://en.wikipedia.org/wiki/Katz_centrality#Alpha_centrality (visited
+    May 20 2023) for a clear definition of Katz centrality.
+    """
+    # The series runs in the Rust core; the values are XGI's numpy.float64.
+    return {n: np.float64(c) for n, c in _katz_centrality(H, cutoff).items()}
