@@ -113,14 +113,6 @@
       "xgi": "These are the network's own IDDicts: `del H._node['test']` removes the entry (leaving the network inconsistent), `H._edge[None] = ...` raises XGIError, and assigning an entry replaces it."
     },
     {
-      "api": "H.nodes.degree object identity",
-      "class": "binding-gap",
-      "id": "D28",
-      "ours": "`H.nodes.degree is H.nodes.degree` -> False: H.nodes builds a new view on each access, and the view a new stat.",
-      "reason": "Already in exclusions.toml (core/test_views.py::test_stat_caching). Values agree: a stat is lazy in both, so a new one reads the network as it is. Since the 2026-11-30 stats pass dict(H.nodes.degree) gives the mapping in both.",
-      "xgi": "-> True; each network keeps one NodeView, which caches a stat in its __dict__ on first access."
-    },
-    {
       "api": "uniform_configuration_model(k, m, seed)",
       "class": "divergence",
       "id": "D30",
@@ -591,12 +583,6 @@
         "path": "linalg/test_matrix.py",
         "reason": "network: calls load_xgi_data(dataset='email-enron'), gated off (spec \u00a74.3).",
         "test": "test_fix_649"
-      },
-      {
-        "class": "binding-gap",
-        "path": "core/test_views.py",
-        "reason": "D28: asserts H.nodes.degree returns the same cached stat on repeated access; H.nodes builds a new view on each access and the view a new stat (values agree, the stats are lazy). A cache needs the network to hold its views.",
-        "test": "test_stat_caching"
       },
       {
         "class": "divergence",

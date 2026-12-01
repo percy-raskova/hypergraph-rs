@@ -34,13 +34,15 @@ fn parse_direction(direction: &str) -> PyResult<DiRole> {
     }
 }
 
-#[pyclass(name = "DiHypergraph", module = "hypergraph_rs", subclass)]
+#[pyclass(name = "DiHypergraph", module = "hypergraph_rs", subclass, weakref)]
 pub struct PyDiHypergraph {
     pub inner: CoreDiHypergraph,
     pub node_ids: PyIdMap,
     pub edge_ids: PyIdMap,
     /// The network attributes: XGI's `_net_attr` dict itself.
     pub net_attr: Py<PyDict>,
+    /// `DH.nodes` and `DH.edges`, kept once made.
+    pub views: crate::views::ViewCache<PyDiNodeView, PyDiEdgeView>,
 }
 
 #[pymethods]
@@ -53,11 +55,12 @@ impl PyDiHypergraph {
         attrs::traverse(self.inner.attrs(), &visit)?;
         self.node_ids.traverse(&visit)?;
         self.edge_ids.traverse(&visit)?;
+        self.views.traverse(&visit)?;
         visit.call(&self.net_attr)
     }
 
-    /// Breaks a cycle the collector found: the network lets go of its nodes, edges, ids and
-    /// attribute dicts, and is left empty. The dicts are not emptied, since one may still be in
+    /// Breaks a cycle the collector found: the network lets go of its nodes, edges, ids, views
+    /// and attribute dicts, and is left empty. The dicts are not emptied, since one may still be in
     /// use elsewhere (`d = H.nodes[1]`), and they are released after the borrow ends, so a
     /// finalizer that runs then and reaches the network finds it empty rather than borrowed.
     fn __clear__(slf: &Bound<'_, Self>) {
@@ -69,6 +72,7 @@ impl PyDiHypergraph {
             std::mem::take(&mut net.node_ids),
             std::mem::take(&mut net.edge_ids),
             std::mem::replace(&mut net.net_attr, PyDict::new(slf.py()).unbind()),
+            std::mem::take(&mut net.views),
         );
         drop(net);
         drop(released);
@@ -757,16 +761,26 @@ impl PyDiHypergraph {
         )
     }
 
-    /// `DH.nodes` — the directed `DiNodeView` proxy (Task 6, mirrors Task 5's `NodeView`).
+    /// `DH.nodes`: the network's `DiNodeView`, made on first access and kept, as XGI's `_nodeview`.
     #[getter]
-    fn nodes(slf: Py<Self>) -> PyDiNodeView {
-        PyDiNodeView { dh: slf, ids: None }
+    fn nodes(slf: &Bound<'_, Self>) -> PyResult<Py<PyDiNodeView>> {
+        crate::views::kept_view(
+            slf,
+            |n| &n.views.nodes,
+            |n, v| n.views.nodes = Some(v),
+            |dh| PyDiNodeView { dh, ids: None },
+        )
     }
 
-    /// `DH.edges` — the directed `DiEdgeView` proxy (Task 6, mirrors Task 5's `EdgeView`).
+    /// `DH.edges`: the network's `DiEdgeView`, made on first access and kept, as XGI's `_edgeview`.
     #[getter]
-    fn edges(slf: Py<Self>) -> PyDiEdgeView {
-        PyDiEdgeView { dh: slf, ids: None }
+    fn edges(slf: &Bound<'_, Self>) -> PyResult<Py<PyDiEdgeView>> {
+        crate::views::kept_view(
+            slf,
+            |n| &n.views.edges,
+            |n, v| n.views.edges = Some(v),
+            |dh| PyDiEdgeView { dh, ids: None },
+        )
     }
 
     /// Pickle support (OQ-4): the data and the class, as XGI pickles it, with the attribute
@@ -840,6 +854,7 @@ impl PyDiHypergraph {
             node_ids: PyIdMap::new(),
             edge_ids: PyIdMap::new(),
             net_attr: PyDict::new(py).unbind(),
+            views: Default::default(),
         }
     }
 
@@ -866,6 +881,7 @@ impl PyDiHypergraph {
     /// and the network's attributes.
     pub(crate) fn clone_data(&self, py: Python<'_>) -> PyResult<PyDiHypergraph> {
         Ok(PyDiHypergraph {
+            views: Default::default(),
             inner: attrs::deep_copy_dinetwork(py, &self.inner)?,
             node_ids: self.node_ids.clone_via_py(py),
             edge_ids: self.edge_ids.clone_via_py(py),
@@ -899,6 +915,7 @@ impl PyDiHypergraph {
             inner.update_uid_counter(last);
         }
         Ok(PyDiHypergraph {
+            views: Default::default(),
             inner,
             node_ids: self.node_ids.clone_via_py(py),
             edge_ids: self.edge_ids.clone_via_py(py),
@@ -1206,7 +1223,7 @@ fn reconstruct_dihypergraph_data(
 // DiNodeView
 // ---------------------------------------------------------------------------------------------
 
-#[pyclass(name = "DiNodeView", module = "hypergraph_rs")]
+#[pyclass(name = "DiNodeView", module = "hypergraph_rs", dict, weakref)]
 pub struct PyDiNodeView {
     pub dh: Py<PyDiHypergraph>,
     pub ids: Option<Vec<String>>,
@@ -1227,7 +1244,7 @@ impl PyDiNodeView {
     /// The node stat `name` of this view.
     fn stat<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
         let net = slf.borrow().dh.clone_ref(slf.py()).into_any();
-        crate::views::dispatch_stat(slf.as_any(), "dinode", &net, name)
+        crate::views::view_stat(slf.as_any(), "dinode", &net, name)
     }
 
     /// The (core id, Python id) pairs of this view, in its order.
@@ -1571,7 +1588,7 @@ fn warn_deprecated(py: Python<'_>, old: &str, new: &str) -> PyResult<()> {
     )
 }
 
-#[pyclass(name = "DiEdgeView", module = "hypergraph_rs")]
+#[pyclass(name = "DiEdgeView", module = "hypergraph_rs", dict, weakref)]
 pub struct PyDiEdgeView {
     pub dh: Py<PyDiHypergraph>,
     pub ids: Option<Vec<String>>,
@@ -1585,7 +1602,7 @@ impl PyDiEdgeView {
     /// The edge stat `name` of this view.
     fn stat<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
         let net = slf.borrow().dh.clone_ref(slf.py()).into_any();
-        crate::views::dispatch_stat(slf.as_any(), "diedge", &net, name)
+        crate::views::view_stat(slf.as_any(), "diedge", &net, name)
     }
 
     /// The (core id, Python id) pairs of this view, in its order.

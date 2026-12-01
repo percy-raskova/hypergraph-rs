@@ -1057,6 +1057,7 @@ fn subhypergraph<'py>(
 
     // XGI's `new._net_attr = H._net_attr.copy()`.
     let data = PyHypergraph {
+        views: Default::default(),
         inner: new_inner,
         node_ids,
         edge_ids,
