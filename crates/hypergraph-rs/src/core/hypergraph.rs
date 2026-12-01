@@ -402,6 +402,34 @@ impl<N, E, M> Hypergraph<N, E, M> {
         }
     }
 
+    /// Every node's and every edge's attributes, each once, in storage order (not id order):
+    /// `NodeKind::Agent` holds a node's, `NodeKind::Hyperedge` an edge's. For visiting every
+    /// value the network owns, such as the Python references a binding must report to a garbage
+    /// collector, without allocating.
+    ///
+    /// ```
+    /// use hypergraph_rs::{Hypergraph, NodeKind};
+    ///
+    /// let mut h: Hypergraph<u32, u32, ()> = Hypergraph::new();
+    /// h.add_node("a", 1);
+    /// h.add_node("b", 2);
+    /// h.add_empty_edge(None, 10);
+    /// let (mut nodes, mut edges) = (0, 0);
+    /// for a in h.attrs() {
+    ///     match a {
+    ///         NodeKind::Agent(n) => nodes += n,
+    ///         NodeKind::Hyperedge(e) => edges += e,
+    ///     }
+    /// }
+    /// assert_eq!((nodes, edges), (3, 10));
+    /// ```
+    pub fn attrs(&self) -> impl Iterator<Item = NodeKind<&N, &E>> + '_ {
+        self.inner.node_weights().map(|w| match w {
+            NodeKind::Agent(n) => NodeKind::Agent(n),
+            NodeKind::Hyperedge(e) => NodeKind::Hyperedge(e),
+        })
+    }
+
     /// Read a graph-level attribute. XGI parity: `H["name"]`.
     pub fn graph_attr(&self, key: &str) -> Option<&serde_json::Value> {
         self.graph_attrs.get(key)

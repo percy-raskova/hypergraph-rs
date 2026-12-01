@@ -7,14 +7,30 @@
 //! tuple, `nan` and `inf` stay floats, an `int` key stays an `int`, and the insertion order is
 //! kept.
 
+use hypergraph_rs::NodeKind;
+use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use pyo3::PyTraverseError;
 use serde_json::Value;
 
 use crate::pyid::json_to_py;
 
 /// The attributes of one node or edge: a handle to its Python `dict`.
 pub struct Attrs(Py<PyDict>);
+
+/// Reports each attribute dict of a network to Python's garbage collector, for a network's
+/// `__traverse__`: no allocation and no call into the interpreter, as `tp_traverse` requires.
+pub fn traverse<'a>(
+    attrs: impl Iterator<Item = NodeKind<&'a Attrs, &'a Attrs>>,
+    visit: &PyVisit<'_>,
+) -> Result<(), PyTraverseError> {
+    for a in attrs {
+        let (NodeKind::Agent(a) | NodeKind::Hyperedge(a)) = a;
+        visit.call(&a.0)?;
+    }
+    Ok(())
+}
 
 impl Attrs {
     /// An empty dict, XGI's `_node_attr_dict_factory()`.

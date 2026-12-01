@@ -11,8 +11,10 @@
 //! stats package, whose stat functions call the kernels in `crate::stats`.
 
 use pyo3::exceptions::PyValueError;
+use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString};
+use pyo3::PyTraverseError;
 
 use hypergraph_rs::FilterMode;
 
@@ -314,6 +316,12 @@ impl PyNodeView {
 
 #[pymethods]
 impl PyNodeView {
+    /// Reports the network this view reads to Python's garbage collector, so a cycle through the
+    /// view (`H["v"] = H.nodes`) is collected. The network's `__clear__` breaks such a cycle.
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.hg)
+    }
+
     fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
         id_view_repr(slf.as_any())
     }
@@ -798,6 +806,12 @@ impl PyEdgeView {
 
 #[pymethods]
 impl PyEdgeView {
+    /// Reports the network this view reads to Python's garbage collector, so a cycle through the
+    /// view (`H["v"] = H.nodes`) is collected. The network's `__clear__` breaks such a cycle.
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.hg)
+    }
+
     fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
         id_view_repr(slf.as_any())
     }

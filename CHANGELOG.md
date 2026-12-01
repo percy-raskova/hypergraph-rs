@@ -146,6 +146,8 @@ and the sampling helpers of `generators::rng`); they come first.
   `normalized_hypergraph_laplacian_by` takes the edge weights from a function. `spectral_clustering`,
   `communities::normalized_laplacian`, the `to_*` converters of `convert`, `complement` and
   `write_incidence_matrix_to` take a network of any attribute types.
+- **`Hypergraph::attrs` and `DiHypergraph::attrs`** in Rust visit every node's and edge's attributes without
+  allocating.
 - `create_using` (and `default`) on `empty_hypergraph`, `trivial_hypergraph`, `from_hyperedge_list` (with
   `max_order`), `from_hyperedge_dict`, the edgelist and bipartite parsers and readers, and
   `read_incidence_matrix`: an instance is cleared and filled, a class is called.
@@ -251,6 +253,9 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`H == H2` compared ids by their internal keys**, so networks with tuple or other non-`int`, non-`str` ids
   could compare wrong.
 - **`cleanup(in_place=False)` of a frozen network** raised `PanicException`.
+- **A network in a reference cycle was never freed.** Networks and their views now take part in Python's cycle
+  collection, so a network that refers to itself through an attribute, a view, a stat or a node id is freed, as
+  XGI's is. In 0.3.0 a node id that referred back to its network kept it alive.
 
 Silent differences from XGI 1.1 that the signature audit found. Each gave a wrong result with no error.
 

@@ -84,6 +84,12 @@ Each of these now agrees with XGI.
   equal or unequal by their key strings. It is now XGI's `equal`, over the Python objects.
 - **`cleanup(in_place=False)` of a frozen network raised `PanicException`.** It cleans an unfrozen deep copy.
   Under D13 the network's own `copy()` stays frozen.
+- **A network in a reference cycle was never freed.** With attributes stored as Python objects, `H["self"] = H`,
+  a node attribute holding `H`, `H["v"] = H.nodes` or a stat kept `H` alive forever (and a node id that referred
+  back to `H` already did in 0.3.0). The networks and the four views now report what they hold to the cycle
+  collector (`__traverse__`), and a network breaks a cycle by letting go of its nodes, edges, ids and dicts
+  (`__clear__`) without emptying a dict still held elsewhere. Checked against XGI for all three classes, a
+  Python subclass, and each kind of cycle.
 
 ## Verdicts
 

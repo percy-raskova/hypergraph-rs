@@ -492,3 +492,87 @@ def test_hif_keeps_attributes():
         return [lib.to_hif_dict(H), lib.to_hif_dict(H, convert_nans=True)]
 
     _assert_same(build)
+
+
+# ---------------------------------------------------------------------------------------------
+# Reference cycles
+# ---------------------------------------------------------------------------------------------
+
+
+class _SameHash:
+    """A hashable id that refers back to its network."""
+
+    def __init__(self, net):
+        self.net = net
+
+    def __hash__(self):
+        return 7
+
+    def __eq__(self, other):
+        return self is other
+
+
+@pytest.mark.parametrize("cls", ["Hypergraph", "DiHypergraph", "SimplicialComplex"])
+@pytest.mark.parametrize(
+    "how", ["net", "node", "edge", "node view", "edge view", "id", "stat", "subclass"]
+)
+def test_a_network_in_a_cycle_is_collected(cls, how):
+    """A network that refers to itself through a network, node or edge attribute, a view, an id
+    or a stat is freed by the cycle collector, with what it holds, as XGI's is."""
+
+    def build(lib):
+        import gc
+        import weakref
+
+        net_cls = getattr(lib, cls)
+        if how == "subclass":
+            net_cls = type("Sub", (net_cls,), {})
+        N = net_cls()
+        if cls == "DiHypergraph":
+            N.add_edge(([1], [2]))
+        elif cls == "SimplicialComplex":
+            N.add_simplex([1, 2])
+        else:
+            N.add_edge([1, 2])
+        held = Opaque()
+        alive = weakref.ref(held)
+        edge = next(iter(N.edges))
+        if how in ("net", "subclass"):
+            N["held"], N["self"] = held, N
+        elif how == "node":
+            N.set_node_attributes({1: {"held": held, "net": N}})
+        elif how == "edge":
+            N.set_edge_attributes({edge: {"held": held, "net": N}})
+        elif how == "node view":
+            N["held"], N["view"] = held, N.nodes.filterby("degree", 1)
+        elif how == "edge view":
+            N["held"], N["view"] = held, N.edges
+        elif how == "id":
+            N["held"] = held
+            N.add_node(_SameHash(N))
+        elif how == "stat":
+            N["held"], N["stat"] = held, N.nodes.degree
+        del N, held
+        gc.collect()
+        return alive() is None
+
+    ours, theirs = _both(build)
+    assert ours == theirs == (("ok", ("bool", "True")), [])
+
+
+def test_a_collected_network_leaves_a_dict_held_elsewhere_intact():
+    """Breaking a cycle drops the network's references to its attribute dicts but does not empty
+    them: a dict still held elsewhere keeps its items."""
+    import gc
+
+    def build(lib):
+        H = lib.Hypergraph([[1, 2]])
+        H["self"] = H
+        H.set_node_attributes({1: {"color": "red"}})
+        H.set_edge_attributes({0: {"w": 2}})
+        node, edge = H.nodes[1], H.edges[0]
+        del H
+        gc.collect()
+        return [node, edge]
+
+    _assert_same(build)

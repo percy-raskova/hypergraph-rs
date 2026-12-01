@@ -4,8 +4,10 @@ use hypergraph_rs::core::error::EdgeError;
 use hypergraph_rs::layout::{BipartiteAlign, LayoutStrategy};
 use hypergraph_rs::{MembershipError, SwapError};
 use pyo3::exceptions::PyValueError;
+use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
+use pyo3::PyTraverseError;
 use serde_json::Value;
 
 use crate::attrs::{self, Attrs, CoreHypergraph};
@@ -32,6 +34,35 @@ pub(crate) fn warn_user(py: Python<'_>, msg: &str) -> PyResult<()> {
 
 #[pymethods]
 impl PyHypergraph {
+    /// Python's garbage collector asks for every object the network refers to, so that a cycle
+    /// through it (`H["self"] = H`, an attribute holding `H.nodes`, an id that refers to `H`) is
+    /// collected, as an XGI network's is. Without allocation or the interpreter, as `tp_traverse`
+    /// requires.
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        attrs::traverse(self.inner.attrs(), &visit)?;
+        self.node_ids.traverse(&visit)?;
+        self.edge_ids.traverse(&visit)?;
+        visit.call(&self.net_attr)
+    }
+
+    /// Breaks a cycle the collector found: the network lets go of its nodes, edges, ids and
+    /// attribute dicts, and is left empty. The dicts are not emptied, since one may still be in
+    /// use elsewhere (`d = H.nodes[1]`), and they are released after the borrow ends, so a
+    /// finalizer that runs then and reaches the network finds it empty rather than borrowed.
+    fn __clear__(slf: &Bound<'_, Self>) {
+        let Ok(mut net) = slf.try_borrow_mut() else {
+            return;
+        };
+        let released = (
+            std::mem::take(&mut net.inner),
+            std::mem::take(&mut net.node_ids),
+            std::mem::take(&mut net.edge_ids),
+            std::mem::replace(&mut net.net_attr, PyDict::new(slf.py()).unbind()),
+        );
+        drop(net);
+        drop(released);
+    }
+
     /// XGI builds a network in `__init__`, and so does this class: `__new__` takes any arguments
     /// and makes an empty network, and `__init__` fills it. A subclass's own `__init__` can then
     /// take other arguments and call `super().__init__(data, **attr)`, as with XGI's classes.

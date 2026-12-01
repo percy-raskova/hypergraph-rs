@@ -164,6 +164,34 @@ impl<N, E, M> DiHypergraph<N, E, M> {
         }
     }
 
+    /// Every node's and every edge's attributes, each once, in storage order (not id order):
+    /// `NodeKind::Agent` holds a node's, `NodeKind::Hyperedge` an edge's. For visiting every
+    /// value the network owns, such as the Python references a binding must report to a garbage
+    /// collector, without allocating.
+    ///
+    /// ```
+    /// use hypergraph_rs::{DiHypergraph, NodeKind};
+    ///
+    /// let mut dh: DiHypergraph<u32, u32, ()> = DiHypergraph::new();
+    /// dh.add_node("a", 1);
+    /// dh.add_node("b", 2);
+    /// dh.add_edge(vec!["a".into()], vec!["b".into()], None, 10).unwrap();
+    /// let (mut nodes, mut edges) = (0, 0);
+    /// for a in dh.attrs() {
+    ///     match a {
+    ///         NodeKind::Agent(n) => nodes += n,
+    ///         NodeKind::Hyperedge(e) => edges += e,
+    ///     }
+    /// }
+    /// assert_eq!((nodes, edges), (3, 10));
+    /// ```
+    pub fn attrs(&self) -> impl Iterator<Item = NodeKind<&N, &E>> + '_ {
+        self.inner.node_weights().map(|w| match w {
+            NodeKind::Agent(n) => NodeKind::Agent(n),
+            NodeKind::Hyperedge(e) => NodeKind::Hyperedge(e),
+        })
+    }
+
     /// The id the next edge added without an explicit id will get.
     /// XGI parity: `DH._edge_uid`.
     pub fn next_edge_id(&self) -> u64 {

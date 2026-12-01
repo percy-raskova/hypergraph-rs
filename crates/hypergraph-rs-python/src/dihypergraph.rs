@@ -7,8 +7,10 @@ use hypergraph_rs::core::error::EdgeError;
 use hypergraph_rs::core::kinds::DiRole;
 use hypergraph_rs::MembershipError;
 use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
+use pyo3::PyTraverseError;
 
 use crate::attrs::{self, Attrs, CoreDiHypergraph};
 use crate::errors::{id_not_found, xgi_error};
@@ -43,6 +45,35 @@ pub struct PyDiHypergraph {
 
 #[pymethods]
 impl PyDiHypergraph {
+    /// Python's garbage collector asks for every object the network refers to, so that a cycle
+    /// through it (`H["self"] = H`, an attribute holding `H.nodes`, an id that refers to `H`) is
+    /// collected, as an XGI network's is. Without allocation or the interpreter, as `tp_traverse`
+    /// requires.
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        attrs::traverse(self.inner.attrs(), &visit)?;
+        self.node_ids.traverse(&visit)?;
+        self.edge_ids.traverse(&visit)?;
+        visit.call(&self.net_attr)
+    }
+
+    /// Breaks a cycle the collector found: the network lets go of its nodes, edges, ids and
+    /// attribute dicts, and is left empty. The dicts are not emptied, since one may still be in
+    /// use elsewhere (`d = H.nodes[1]`), and they are released after the borrow ends, so a
+    /// finalizer that runs then and reaches the network finds it empty rather than borrowed.
+    fn __clear__(slf: &Bound<'_, Self>) {
+        let Ok(mut net) = slf.try_borrow_mut() else {
+            return;
+        };
+        let released = (
+            std::mem::take(&mut net.inner),
+            std::mem::take(&mut net.node_ids),
+            std::mem::take(&mut net.edge_ids),
+            std::mem::replace(&mut net.net_attr, PyDict::new(slf.py()).unbind()),
+        );
+        drop(net);
+        drop(released);
+    }
+
     /// `DH.clear(remove_net_attr=True)`: removes every node and edge with their attributes, and the
     /// network attributes unless `remove_net_attr` is false. XGI parity (`dihypergraph.py:1066`):
     /// the edge-id counter is not reset.
@@ -1213,6 +1244,12 @@ impl PyDiNodeView {
 
 #[pymethods]
 impl PyDiNodeView {
+    /// Reports the network this view reads to Python's garbage collector, so a cycle through the
+    /// view (`H["v"] = H.nodes`) is collected. The network's `__clear__` breaks such a cycle.
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.dh)
+    }
+
     fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
         crate::views::id_view_repr(slf.as_any())
     }
@@ -1587,6 +1624,12 @@ impl PyDiEdgeView {
 
 #[pymethods]
 impl PyDiEdgeView {
+    /// Reports the network this view reads to Python's garbage collector, so a cycle through the
+    /// view (`H["v"] = H.nodes`) is collected. The network's `__clear__` breaks such a cycle.
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.dh)
+    }
+
     fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
         crate::views::id_view_repr(slf.as_any())
     }

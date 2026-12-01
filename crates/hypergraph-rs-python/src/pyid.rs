@@ -6,8 +6,10 @@
 //! original Python objects while the core stays String-keyed.
 
 use indexmap::IndexMap;
+use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyString, PyTuple};
+use pyo3::PyTraverseError;
 use serde_json::Value;
 use std::hash::{Hash, Hasher};
 
@@ -97,6 +99,19 @@ pub struct PyIdMap {
 }
 
 impl PyIdMap {
+    /// Reports each id object to Python's garbage collector, once per reference the map holds
+    /// (it holds two to each id), so an id that refers back to its network does not keep a cycle
+    /// alive.
+    pub fn traverse(&self, visit: &PyVisit<'_>) -> Result<(), PyTraverseError> {
+        for key in self.to_key.keys() {
+            visit.call(&key.obj)?;
+        }
+        for obj in self.from_key.values() {
+            visit.call(obj)?;
+        }
+        Ok(())
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
