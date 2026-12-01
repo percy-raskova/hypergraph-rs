@@ -183,7 +183,39 @@ fn convert_labels_to_integers(
     }
 }
 
+/// `xgi.update_uid_counter(H, idx)`: when `idx` is an integral number (neither a `str` nor a
+/// `tuple`, and `float(idx).is_integer()`) and `H._edge_uid <= idx`, the next id an edge added
+/// without one gets becomes `int(idx) + 1`. The counter only rises, so no automatic id can
+/// collide with an existing one. XGI parity: `utilities.py:162-187`, whose checks run in this
+/// order and raise what they raise there (`float(idx)` on a non-number is a `TypeError`).
+#[pyfunction]
+#[allow(non_snake_case)]
+fn update_uid_counter(H: &Bound<'_, PyAny>, idx: &Bound<'_, PyAny>) -> PyResult<()> {
+    if idx.is_instance_of::<pyo3::types::PyString>() || idx.is_instance_of::<PyTuple>() {
+        return Ok(());
+    }
+    let py = H.py();
+    let as_float = py.get_type::<pyo3::types::PyFloat>().call1((idx,))?;
+    if !as_float.call_method0("is_integer")?.is_truthy()? {
+        return Ok(());
+    }
+    if !H.getattr("_edge_uid")?.le(idx)? {
+        return Ok(());
+    }
+    let int_idx = py.get_type::<pyo3::types::PyInt>().call1((idx,))?;
+    if let Ok(h) = H.cast::<PyHypergraph>() {
+        h.borrow_mut().inner.update_uid_counter(int_idx.extract()?);
+    } else if let Ok(d) = H.cast::<crate::dihypergraph::PyDiHypergraph>() {
+        d.borrow_mut().inner.update_uid_counter(int_idx.extract()?);
+    } else {
+        // Any other object with an `_edge_uid`, as XGI's assignment allows.
+        H.setattr("_edge_uid", int_idx.add(1)?)?;
+    }
+    Ok(())
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(pyo3::wrap_pyfunction!(update_uid_counter, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(dual_dict, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(powerset, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(subfaces, m)?)?;

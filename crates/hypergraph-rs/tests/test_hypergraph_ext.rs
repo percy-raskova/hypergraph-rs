@@ -154,6 +154,23 @@ fn test_dual_maps_an_isolated_node_to_an_empty_edge() {
     assert_eq!(dd.members("e1"), h.members("e1"));
 }
 
+#[test]
+fn test_dual_orders_its_nodes_as_xgi_adds_them() {
+    // Edges 0: [x, y], 1: [y], 2: [z], 3: []; then x joins 2. Walking x, y, z with each node's
+    // edges in edge order gives 0, 2 (from x), 1 (from y), then the empty edge 3.
+    let mut h: Hypergraph = Hypergraph::new();
+    h.add_edge(vec!["x".into(), "y".into()], Some("0".into()), v())
+        .unwrap();
+    h.add_edge(vec!["y".into()], Some("1".into()), v()).unwrap();
+    h.add_edge(vec!["z".into()], Some("2".into()), v()).unwrap();
+    h.add_empty_edge(Some("3".into()), v());
+    h.add_node_to_edge("2", "x").unwrap();
+    let d = h.dual();
+    assert_eq!(d.node_ids(), vec!["0", "2", "1", "3"]);
+    assert_eq!(d.members("x"), Some(vec!["0".to_string(), "2".to_string()]));
+    assert_eq!(d.members("z"), Some(vec!["2".to_string()]));
+}
+
 use hypergraph_rs::SwapError;
 
 #[test]

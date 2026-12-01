@@ -19,11 +19,6 @@ class = "deferred-symbol"
 reason = "deferred: to_encapsulation_dag (convert, §A ledger)."
 
 [[file_exclusion]]
-path = "convert/test_hif_dict.py"
-class = "deferred-symbol"
-reason = "deferred: to_hif_dict/from_hif_dict CONVERT dispatchers (xgi.convert.to_hif_dict, distinct from the bound xgi.write_hif/read_hif) not ported (§A ledger)."
-
-[[file_exclusion]]
 path = "convert/test_higher_order_network.py"
 class = "deferred-symbol"
 reason = "deferred: to_hypergraph/to_dihypergraph/to_simplicial_complex dispatchers not ported (§A ledger); also exercises pandas (spec §4.4)."
@@ -157,30 +152,6 @@ path = "generators/test_uniform.py"
 test = "test_uniform_planted_partition_model"
 class = "deferred-symbol"
 reason = "deferred: uniform_planted_partition_model (XGI 1.0 renamed uniform_HPPM; generators, §A ledger). No task of the raise to XGI 1.1 builds it."
-
-[[test_exclusion]]
-path = "readwrite/test_hif.py"
-test = "test_write_hif_collection_compressed"
-class = "deferred-symbol"
-reason = "deferred: write_hif_collection/read_hif_collection are not bound (no phase built core to_hif_dict/from_hif_dict for SimplicialComplex or DiHypergraph — only the Hypergraph/undirected branch exists, per hif.rs's own module doc: 'Undirected only; directed HIF requires DiHypergraph (deferred)'); compounded by the compression gap."
-
-[[test_exclusion]]
-path = "readwrite/test_hif.py"
-test = "test_write_hif"
-class = "core-gap"
-reason = "deferred: to_hif_dict only exists for (undirected) Hypergraph (hif.rs module doc); SimplicialComplex ('asc' network-type) and DiHypergraph ('directed') HIF export are genuinely unbuilt, not a binding-level fix — not pre-approved this pass (Task 15 triage bucket 2). The Hypergraph portion of this test (verified separately) is green; the SC/DiHypergraph portions in the same test function are not."
-
-[[test_exclusion]]
-path = "readwrite/test_hif.py"
-test = "test_read_hif"
-class = "core-gap"
-reason = "deferred: same core gap as test_write_hif — exercises write_hif on SimplicialComplex/DiHypergraph."
-
-[[test_exclusion]]
-path = "readwrite/test_hif.py"
-test = "test_read_hif_collection"
-class = "core-gap"
-reason = "same core gap as test_write_hif (needs DiHypergraph HIF export), plus write_hif_collection/read_hif_collection are unbound deferred symbols."
 
 [[test_exclusion]]
 path = "linalg/test_matrix.py"
@@ -331,12 +302,6 @@ path = "utils/test_utilities.py"
 test = "test_binomial_sequence"
 class = "deferred-symbol"
 reason = "deferred: binomial_sequence (utils, §A ledger)."
-
-[[test_exclusion]]
-path = "utils/test_utilities.py"
-test = "test_geometric"
-class = "deferred-symbol"
-reason = "deferred: geometric (utils, §A ledger)."
 
 [[test_exclusion]]
 path = "utils/test_utilities.py"

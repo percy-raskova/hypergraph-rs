@@ -50,6 +50,11 @@ impl PartialEq for PyKey {
         if self.hash != o.hash {
             return false;
         }
+        // Identity first, as a dict lookup does: `nan != nan`, yet `{nan: 1}[nan]` finds the key
+        // when it is the same object.
+        if self.obj.as_ptr() == o.obj.as_ptr() {
+            return true;
+        }
         Python::attach(|py| self.obj.bind(py).eq(o.obj.bind(py)).unwrap_or(false))
     }
 }
@@ -58,6 +63,30 @@ impl Hash for PyKey {
     fn hash<H: Hasher>(&self, s: &mut H) {
         self.hash.hash(s);
     }
+}
+
+/// The decimal of the integer `obj` equals in Python (`int(obj)` when `obj == int(obj)`), for an
+/// id that is not a `str`: `1` for `True`, `9` for `np.int32(9)`, `7` for `7.0`. `None` for
+/// anything else (`7.5`, a tuple, `b"5"`, NaN).
+fn integer_value(obj: &Bound<'_, PyAny>) -> Option<String> {
+    if obj.is_exact_instance_of::<PyInt>() {
+        return Some(match obj.extract::<i64>() {
+            Ok(v) => v.to_string(),
+            Err(_) => obj.str().ok()?.to_string(),
+        });
+    }
+    if obj.is_instance_of::<PyTuple>() {
+        return None;
+    }
+    let py = obj.py();
+    let k = py.get_type::<PyInt>().call1((obj,)).ok()?;
+    if !obj.eq(&k).unwrap_or(false) {
+        return None;
+    }
+    Some(match k.extract::<i64>() {
+        Ok(v) => v.to_string(),
+        Err(_) => k.str().ok()?.to_string(),
+    })
 }
 
 #[derive(Default)]
@@ -72,17 +101,30 @@ impl PyIdMap {
         Self::default()
     }
 
+    /// The core key a new id gets. The core advances its edge-id counter past every key that
+    /// parses as a `u64` and mints its automatic ids as decimals, so the key of an id must parse as
+    /// the integer `k` exactly when the id equals `k` in Python:
+    ///
+    /// - an id equal to an integer (`int`, `bool`, a NumPy integer, an integral `float`) gets the
+    ///   decimal of that integer. It is the same dict key as the integer, and XGI's
+    ///   `update_uid_counter` advances the counter past it, as the core then does;
+    /// - a `str` that parses as a `u64` (`"5"`, `"+5"`, `"05"`) gets a key that does not, since
+    ///   XGI never advances the counter for a `str`, and a minted id must not land on its key;
+    /// - any other `str` is its own key, and anything else gets `__idN`.
+    ///
+    /// Before 0.4.0, a `bool`, a NumPy integer or an integral `float` got a key of its own, so an
+    /// automatic id equal to it (`H.add_edge([1], idx=np.int64(0)); H.add_edge([2])`) was hidden
+    /// behind it, and a numeric `str` advanced the counter.
     fn canonical(&mut self, obj: &Bound<'_, PyAny>) -> String {
         if let Ok(s) = obj.cast::<PyString>() {
-            return s.to_string_lossy().into_owned();
-        }
-        if obj.is_instance_of::<PyBool>() {
-            return obj.str().map(|s| s.to_string()).unwrap_or_default();
-        }
-        if obj.is_instance_of::<PyInt>() {
-            if let Ok(v) = obj.extract::<i64>() {
-                return v.to_string();
+            let s = s.to_string_lossy().into_owned();
+            if s.parse::<u64>().is_ok() {
+                return format!("{s}\u{1}str"); // U+0001 never appears in real ids
             }
+            return s;
+        }
+        if let Some(k) = integer_value(obj) {
+            return k;
         }
         let n = self.counter;
         self.counter += 1;

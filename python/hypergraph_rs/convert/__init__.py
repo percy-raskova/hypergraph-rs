@@ -8,9 +8,9 @@ for _n in _BOUND:
     except (ImportError, AttributeError):
         globals()[_n] = make_deferred(_n)  # until Task 12 binds it
 
+from .hif_dict import from_hif_dict, to_hif_dict  # noqa: E402
+
 # Phase 6 'Deferred'; pandas pair never ported per spec Sec4.4
-to_hif_dict = make_deferred("to_hif_dict")
-from_hif_dict = make_deferred("from_hif_dict")
 to_encapsulation_dag = make_deferred("to_encapsulation_dag")
 empirical_subsets_filter = make_deferred("empirical_subsets_filter")
 to_line_graph = make_deferred("to_line_graph")

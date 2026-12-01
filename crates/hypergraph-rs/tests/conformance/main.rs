@@ -144,7 +144,9 @@ fn diverge_d3_str_numeric_idx_bumps_counter() {
     // D3: XGI does NOT bump its uid counter for a string idx ("5" → next
     // auto 0). Rust bumps iff `idx.parse::<u64>()` succeeds ("5" → "6").
     // Rationale: the ID boundary is stringly-typed (D7); XGI's int-idx
-    // behavior is the common case worth preserving.
+    // behavior is the common case worth preserving. Rust-only since 0.4.0: the
+    // Python binding keys a numeric `str` apart from the integer, so Python
+    // matches XGI and the shipped register retired D3.
     let gt = ground_truth();
     let v = vector(&gt, "add_edge_str_idx_no_bump");
     assert_eq!(ids(&v["edge_ids"]), vec!["5", "0"]); // XGI truth, pinned
@@ -160,6 +162,9 @@ fn diverge_d3_str_numeric_idx_bumps_counter() {
 fn diverge_d4_float_idx_does_not_bump() {
     // D4: XGI bumps for float idx 5.0 (float.is_integer()); Rust's
     // parse::<u64> rejects "5.0", so no bump — the D3 rule is exact.
+    // Rust-only since 0.4.0: the Python binding keys an id equal to an integer
+    // (5.0, True, a NumPy integer) as that integer, so Python matches XGI and
+    // the shipped register retired D4.
     let gt = ground_truth();
     let v = vector(&gt, "add_edge_float_idx_bumps");
     assert_eq!(ids(&v["edge_ids"]), vec!["5.0", "6"]); // XGI truth, pinned

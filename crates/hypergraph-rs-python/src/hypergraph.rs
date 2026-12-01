@@ -551,7 +551,7 @@ impl PyHypergraph {
         remove_empty: bool,
     ) -> PyResult<()> {
         self.frozen_check()?;
-        let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
+        let repr = crate::errors::id_str(n);
         let core = self
             .node_ids
             .get_key(n)?
@@ -597,7 +597,7 @@ impl PyHypergraph {
             };
             match core {
                 None => {
-                    warn_user(py, &format!("Node {} not in hypergraph", n.repr()?))?;
+                    warn_user(py, &format!("Node {} not in hypergraph", n.str()?))?;
                 }
                 Some(core) => {
                     let mut hg = slf.borrow_mut(py);
@@ -616,7 +616,7 @@ impl PyHypergraph {
     /// `H.remove_edge(e)`.
     fn remove_edge(&mut self, idx: &Bound<'_, PyAny>) -> PyResult<()> {
         self.frozen_check()?;
-        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
+        let repr = crate::errors::id_str(idx);
         let core = self
             .edge_ids
             .get_key(idx)?
@@ -645,7 +645,7 @@ impl PyHypergraph {
         }
         for item in items {
             let e = item.bind(py);
-            let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
+            let repr = crate::errors::id_str(e);
             let core = {
                 let hg = slf.borrow(py);
                 hg.edge_ids.get_key(e)?
@@ -683,8 +683,8 @@ impl PyHypergraph {
         remove_empty: bool,
     ) -> PyResult<()> {
         self.frozen_check()?;
-        let edge_repr = edge.repr()?.to_string();
-        let node_repr = node.repr()?.to_string();
+        let edge_repr = edge.str()?.to_string();
+        let node_repr = node.str()?.to_string();
         let ecore = self
             .edge_ids
             .get_key(edge)?
@@ -703,16 +703,39 @@ impl PyHypergraph {
                 }
                 Ok(())
             }
-            Err(MembershipError::EdgeNotFound { edge_id }) => {
-                Err(xgi_error(format!("Edge {edge_id} not in the hypergraph")))
+            Err(MembershipError::EdgeNotFound { .. }) => {
+                Err(xgi_error(format!("Edge {edge_repr} not in the hypergraph")))
             }
-            Err(MembershipError::NodeNotFound { node_id }) => {
-                Err(xgi_error(format!("Node {node_id} not in the hypergraph")))
+            Err(MembershipError::NodeNotFound { .. }) => {
+                Err(xgi_error(format!("Node {node_repr} not in the hypergraph")))
             }
-            Err(MembershipError::NotAMember { node_id, edge_id }) => Err(xgi_error(format!(
-                "Edge {edge_id} does not contain node {node_id}"
+            Err(MembershipError::NotAMember { .. }) => Err(xgi_error(format!(
+                "Edge {edge_repr} does not contain node {node_repr}"
             ))),
         }
+    }
+
+    /// `H.update(*, edges=None, nodes=None)`: `add_nodes_from(nodes)` when `nodes` is truthy, then
+    /// `add_edges_from(edges)` when `edges` is. Both go through the methods of the network's own
+    /// class, so a `SimplicialComplex` refuses edges as XGI's does. XGI parity:
+    /// `Hypergraph.update` (`hypergraph.py:1288-1307`).
+    #[pyo3(signature = (*, edges=None, nodes=None))]
+    fn update(
+        slf: &Bound<'_, Self>,
+        edges: Option<Bound<'_, PyAny>>,
+        nodes: Option<Bound<'_, PyAny>>,
+    ) -> PyResult<()> {
+        if let Some(nodes) = nodes {
+            if nodes.is_truthy()? {
+                slf.call_method1("add_nodes_from", (nodes,))?;
+            }
+        }
+        if let Some(edges) = edges {
+            if edges.is_truthy()? {
+                slf.call_method1("add_edges_from", (edges,))?;
+            }
+        }
+        Ok(())
     }
 
     /// `H.clear(remove_net_attr=True)`: removes every node and edge with their attributes, and the
@@ -771,8 +794,28 @@ impl PyHypergraph {
                 edge_ids.bind(&obj, nid.clone())?;
             }
         }
+        // XGI walks each node's memberships as a Python set: the dual's nodes, and each dual
+        // edge's members, come in that set's order.
+        let mut set_order: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for nid in this.inner.node_ids() {
+            let memberships = this.inner.memberships(&nid).unwrap_or_default();
+            let objs: Vec<Bound<'py, PyAny>> = memberships
+                .iter()
+                .filter_map(|e| this.edge_ids.get_obj(py, e))
+                .collect();
+            let mut ordered = Vec::with_capacity(objs.len());
+            for obj in PySet::new(py, &objs)?.iter() {
+                if let Some(core) = this.edge_ids.get_key(&obj)? {
+                    ordered.push(core);
+                }
+            }
+            set_order.insert(nid, ordered);
+        }
         let data = PyHypergraph {
-            inner: this.inner.dual(),
+            inner: this
+                .inner
+                .dual_by(|nid, memberships| set_order.remove(nid).unwrap_or(memberships)),
             node_ids,
             edge_ids,
             net_attr: this.net_attr.clone(),
@@ -813,15 +856,20 @@ impl PyHypergraph {
         let n2c = self.node_ids.get_key(n_id2)?;
         let e1c = self.edge_ids.get_key(e_id1)?;
         let e2c = self.edge_ids.get_key(e_id2)?;
+        // XGI raises this one `IDNotFound` for any `KeyError` on the way: a missing id, or a
+        // node that is not in its edge (`hypergraph.py:1051-1055`).
+        let not_in_edge = || {
+            crate::errors::IDNotFound::new_err(
+                "One of the nodes specified doesn't belong to the specified edge.",
+            )
+        };
         let (Some(n1c), Some(n2c), Some(e1c), Some(e2c)) = (n1c, n2c, e1c, e2c) else {
-            return Err(id_not_found(
-                "One of the nodes specified doesn't belong to the specified edge",
-            ));
+            return Err(not_in_edge());
         };
         self.inner
             .double_edge_swap(&n1c, &n2c, &e1c, &e2c)
             .map_err(|e| match e {
-                SwapError::IdNotFound { id } => id_not_found(&id),
+                SwapError::IdNotFound { .. } => not_in_edge(),
                 SwapError::SizeNotPreserved => xgi_error("This swap does not preserve edge sizes."),
             })
     }
@@ -838,15 +886,19 @@ impl PyHypergraph {
         self.frozen_check()?;
         let seed = crate::seed::extract_seed(seed)?;
         let e1c = match e_id1 {
-            Some(o) => Some(self.edge_ids.get_key(o)?.ok_or_else(|| {
-                id_not_found(&o.repr().map(|r| r.to_string()).unwrap_or_default())
-            })?),
+            Some(o) => Some(
+                self.edge_ids
+                    .get_key(o)?
+                    .ok_or_else(|| id_not_found(&crate::errors::id_str(o)))?,
+            ),
             None => None,
         };
         let e2c = match e_id2 {
-            Some(o) => Some(self.edge_ids.get_key(o)?.ok_or_else(|| {
-                id_not_found(&o.repr().map(|r| r.to_string()).unwrap_or_default())
-            })?),
+            Some(o) => Some(
+                self.edge_ids
+                    .get_key(o)?
+                    .ok_or_else(|| id_not_found(&crate::errors::id_str(o)))?,
+            ),
             None => None,
         };
         let seed = seed.unwrap_or_else(|| {
@@ -1703,8 +1755,13 @@ impl PyHypergraph {
 
 /// Auto-assigned core ids are numeric strings ("0", "1", …) — register them as Python `int`
 /// (XGI auto-ids are ints), falling back to `str` for the (unreachable in practice) non-numeric case.
+/// A minted id past `i64::MAX` (the counter is a `u64`) is an `int` too: as a `str` it would get
+/// another core key (`PyIdMap::canonical`) and hide the edge.
 pub(crate) fn int_or_str_pyobj<'py>(py: Python<'py>, core_id: &str) -> PyResult<Bound<'py, PyAny>> {
     if let Ok(n) = core_id.parse::<i64>() {
+        return Ok(n.into_pyobject(py)?.into_any());
+    }
+    if let Ok(n) = core_id.parse::<u64>() {
         return Ok(n.into_pyobject(py)?.into_any());
     }
     Ok(core_id.into_pyobject(py)?.into_any())

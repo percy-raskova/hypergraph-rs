@@ -13,6 +13,7 @@ use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 use serde_json::Value;
 
 use crate::errors::{id_not_found, xgi_error};
+use crate::hypergraph::int_or_str_pyobj;
 use crate::pyid::{json_to_py, node_items, py_any_to_json, split_node_item, PyIdMap};
 use crate::views::node_dtype_is_dict;
 
@@ -455,7 +456,7 @@ impl PyDiHypergraph {
         remove_empty: bool,
     ) -> PyResult<()> {
         self.frozen_check()?;
-        let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
+        let repr = crate::errors::id_str(n);
         let core = self
             .node_ids
             .get_key(n)?
@@ -496,7 +497,7 @@ impl PyDiHypergraph {
             };
             match core {
                 None => {
-                    warn_user(py, &format!("Node {} not in hypergraph", n.repr()?))?;
+                    warn_user(py, &format!("Node {} not in dihypergraph", n.str()?))?;
                 }
                 Some(core) => {
                     let mut dh = slf.borrow_mut(py);
@@ -515,7 +516,7 @@ impl PyDiHypergraph {
     /// `DH.remove_edge(e)`.
     fn remove_edge(&mut self, idx: &Bound<'_, PyAny>) -> PyResult<()> {
         self.frozen_check()?;
-        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
+        let repr = crate::errors::id_str(idx);
         let core = self
             .edge_ids
             .get_key(idx)?
@@ -539,7 +540,7 @@ impl PyDiHypergraph {
         }
         for item in items {
             let e = item.bind(py);
-            let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
+            let repr = crate::errors::id_str(e);
             let core = {
                 let dh = slf.borrow(py);
                 dh.edge_ids.get_key(e)?
@@ -583,8 +584,8 @@ impl PyDiHypergraph {
         self.frozen_check()?;
         let role = parse_direction(direction)?;
         let ed = if direction == "in" { "in" } else { "out" };
-        let edge_repr = edge.repr()?.to_string();
-        let node_repr = node.repr()?.to_string();
+        let edge_repr = edge.str()?.to_string();
+        let node_repr = node.str()?.to_string();
         let ecore = self
             .edge_ids
             .get_key(edge)?
@@ -603,14 +604,14 @@ impl PyDiHypergraph {
                 }
                 Ok(())
             }
-            Err(MembershipError::EdgeNotFound { edge_id }) => {
-                Err(xgi_error(format!("Edge {edge_id} not in the hypergraph")))
+            Err(MembershipError::EdgeNotFound { .. }) => {
+                Err(xgi_error(format!("Edge {edge_repr} not in the hypergraph")))
             }
-            Err(MembershipError::NodeNotFound { node_id }) => {
-                Err(xgi_error(format!("Node {node_id} not in the hypergraph")))
+            Err(MembershipError::NodeNotFound { .. }) => {
+                Err(xgi_error(format!("Node {node_repr} not in the hypergraph")))
             }
-            Err(MembershipError::NotAMember { node_id, edge_id }) => Err(xgi_error(format!(
-                "{ed}-edge {edge_id} does not contain node {node_id}"
+            Err(MembershipError::NotAMember { .. }) => Err(xgi_error(format!(
+                "{ed}-edge {edge_repr} does not contain node {node_repr}"
             ))),
         }
     }
@@ -1143,15 +1144,6 @@ impl PyDiHypergraph {
     }
 }
 
-/// Auto-assigned core ids are numeric strings ("0", "1", …) — register them as Python `int`
-/// (XGI auto-ids are ints), falling back to `str` for the (unreachable in practice) non-numeric case.
-fn int_or_str_pyobj<'py>(py: Python<'py>, core_id: &str) -> PyResult<Bound<'py, PyAny>> {
-    if let Ok(n) = core_id.parse::<i64>() {
-        return Ok(n.into_pyobject(py)?.into_any());
-    }
-    Ok(core_id.into_pyobject(py)?.into_any())
-}
-
 /// `hypergraph_rs._reconstruct_dihypergraph(state)` — pickle `__reduce__` reconstruction hook.
 /// `cls`, given for a subclass, is the class the network is rebuilt as.
 #[pyfunction(name = "_reconstruct_dihypergraph")]
@@ -1267,6 +1259,14 @@ impl PyDiNodeView {
 
 #[pymethods]
 impl PyDiNodeView {
+    fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        crate::views::id_view_repr(slf.as_any())
+    }
+
+    fn __str__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        crate::views::id_view_str(slf.as_any())
+    }
+
     fn __len__(&self, py: Python<'_>) -> usize {
         let dh = self.dh.borrow(py);
         self.effective_ids(&dh).len()
@@ -1330,15 +1330,23 @@ impl PyDiNodeView {
     /// known node id.
     fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PyDiNodeView> {
         let dh = self.dh.borrow(py);
+        let items: Vec<Bound<'_, PyAny>> = bunch.try_iter()?.collect::<PyResult<_>>()?;
         let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for item in bunch.try_iter()? {
-            let item = item?;
-            let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
-            let core = dh
-                .node_ids
-                .get_key(&item)?
-                .ok_or_else(|| id_not_found(&repr))?;
-            wanted.insert(core);
+        for item in &items {
+            match dh.node_ids.get_key(item)? {
+                Some(core) => {
+                    wanted.insert(core);
+                }
+                None => {
+                    let all = dh
+                        .inner
+                        .node_ids()
+                        .iter()
+                        .filter_map(|c| dh.node_ids.get_obj(py, c))
+                        .collect();
+                    return Err(crate::errors::ids_not_in_hypergraph(py, &items, all));
+                }
+            }
         }
         let ids: Vec<String> = dh
             .inner
@@ -1372,8 +1380,11 @@ impl PyDiNodeView {
     /// `DH.nodes[n]` -> attribute dict.
     fn __getitem__(&self, py: Python<'_>, n: &Bound<'_, PyAny>) -> PyResult<Py<PyDict>> {
         let dh = self.dh.borrow(py);
-        let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = dh.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))?;
+        let repr = crate::errors::id_str(n);
+        let core = dh
+            .node_ids
+            .get_key(n)?
+            .ok_or_else(|| crate::errors::not_in_view(&repr))?;
         let d = PyDict::new(py);
         if let Some(Value::Object(m)) = dh.inner.node_attrs(&core).cloned() {
             for (k, v) in m {
@@ -1396,7 +1407,7 @@ impl PyDiNodeView {
         let dh = self.dh.borrow(py);
         match n {
             Some(n) => {
-                let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
+                let repr = crate::errors::id_str(n);
                 let core = dh.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))?;
                 let set = PySet::empty(py)?;
                 for e in dh.inner.memberships(&core).unwrap_or_default() {
@@ -1459,7 +1470,7 @@ impl PyDiNodeView {
         };
         match n {
             Some(n) => {
-                let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
+                let repr = crate::errors::id_str(n);
                 let core = dh.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))?;
                 Ok(pair_for(py, &core)?.into_any())
             }
@@ -1654,6 +1665,14 @@ impl PyDiEdgeView {
 
 #[pymethods]
 impl PyDiEdgeView {
+    fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        crate::views::id_view_repr(slf.as_any())
+    }
+
+    fn __str__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        crate::views::id_view_str(slf.as_any())
+    }
+
     /// `DH.edges.empty()` — the sub-view of edges whose tail and head are both empty
     /// (XGI: `filterby("size", 0)`).
     fn empty(&self, py: Python<'_>) -> PyDiEdgeView {
@@ -1728,15 +1747,23 @@ impl PyDiEdgeView {
     /// `DH.edges(bunch)` — see `PyDiNodeView::__call__`.
     fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PyDiEdgeView> {
         let dh = self.dh.borrow(py);
+        let items: Vec<Bound<'_, PyAny>> = bunch.try_iter()?.collect::<PyResult<_>>()?;
         let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for item in bunch.try_iter()? {
-            let item = item?;
-            let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
-            let core = dh
-                .edge_ids
-                .get_key(&item)?
-                .ok_or_else(|| id_not_found(&repr))?;
-            wanted.insert(core);
+        for item in &items {
+            match dh.edge_ids.get_key(item)? {
+                Some(core) => {
+                    wanted.insert(core);
+                }
+                None => {
+                    let all = dh
+                        .inner
+                        .edge_ids()
+                        .iter()
+                        .filter_map(|c| dh.edge_ids.get_obj(py, c))
+                        .collect();
+                    return Err(crate::errors::ids_not_in_hypergraph(py, &items, all));
+                }
+            }
         }
         let ids: Vec<String> = dh
             .inner
@@ -1770,8 +1797,11 @@ impl PyDiEdgeView {
     /// `DH.edges[e]` -> attribute dict.
     fn __getitem__(&self, py: Python<'_>, e: &Bound<'_, PyAny>) -> PyResult<Py<PyDict>> {
         let dh = self.dh.borrow(py);
-        let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = dh.edge_ids.get_key(e)?.ok_or_else(|| id_not_found(&repr))?;
+        let repr = crate::errors::id_str(e);
+        let core = dh
+            .edge_ids
+            .get_key(e)?
+            .ok_or_else(|| crate::errors::not_in_view(&repr))?;
         let d = PyDict::new(py);
         if let Some(Value::Object(m)) = dh.inner.edge_attrs(&core).cloned() {
             for (k, v) in m {
@@ -1808,8 +1838,11 @@ impl PyDiEdgeView {
         };
         match e {
             Some(e) => {
-                let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-                let core = dh.edge_ids.get_key(e)?.ok_or_else(|| id_not_found(&repr))?;
+                let repr = crate::errors::id_str(e);
+                let core = dh
+                    .edge_ids
+                    .get_key(e)?
+                    .ok_or_else(|| crate::errors::not_in_this_view(&repr))?;
                 Ok(pair_for(py, &core)?.into_any())
             }
             None => {
@@ -1853,10 +1886,13 @@ impl PyDiEdgeView {
         };
         match e {
             Some(e) => {
-                let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-                let core = dh.edge_ids.get_key(e)?.ok_or_else(|| id_not_found(&repr))?;
+                let repr = crate::errors::id_str(e);
+                let core = dh
+                    .edge_ids
+                    .get_key(e)?
+                    .ok_or_else(|| crate::errors::not_in_this_view(&repr))?;
                 if !self.effective_ids(&dh).contains(&core) {
-                    return Err(id_not_found(&repr));
+                    return Err(crate::errors::not_in_this_view(&repr));
                 }
                 Ok(set_for(py, &core)?.into_any())
             }
@@ -1901,10 +1937,13 @@ impl PyDiEdgeView {
         };
         match e {
             Some(e) => {
-                let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-                let core = dh.edge_ids.get_key(e)?.ok_or_else(|| id_not_found(&repr))?;
+                let repr = crate::errors::id_str(e);
+                let core = dh
+                    .edge_ids
+                    .get_key(e)?
+                    .ok_or_else(|| crate::errors::not_in_this_view(&repr))?;
                 if !self.effective_ids(&dh).contains(&core) {
-                    return Err(id_not_found(&repr));
+                    return Err(crate::errors::not_in_this_view(&repr));
                 }
                 Ok(set_for(py, &core)?.into_any())
             }
@@ -1973,10 +2012,13 @@ impl PyDiEdgeView {
         };
         match e {
             Some(e) => {
-                let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-                let core = dh.edge_ids.get_key(e)?.ok_or_else(|| id_not_found(&repr))?;
+                let repr = crate::errors::id_str(e);
+                let core = dh
+                    .edge_ids
+                    .get_key(e)?
+                    .ok_or_else(|| crate::errors::not_in_this_view(&repr))?;
                 if !self.effective_ids(&dh).contains(&core) {
-                    return Err(id_not_found(&repr));
+                    return Err(crate::errors::not_in_this_view(&repr));
                 }
                 Ok(set_for(py, &core)?.into_any())
             }

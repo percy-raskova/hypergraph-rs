@@ -21,6 +21,20 @@ use crate::errors::id_not_found;
 use crate::hypergraph::PyHypergraph;
 use crate::pyid::json_to_py;
 
+/// XGI's `IDView.__repr__`: the class name and the ids as a tuple, `NodeView((1, 2, 3))`.
+pub(crate) fn id_view_repr(view: &Bound<'_, PyAny>) -> PyResult<String> {
+    let name = view.get_type().name()?;
+    let ids =
+        pyo3::types::PyTuple::new(view.py(), view.try_iter()?.collect::<PyResult<Vec<_>>>()?)?;
+    Ok(format!("{name}({})", ids.repr()?))
+}
+
+/// XGI's `IDView.__str__`: the ids as a list, `[1, 2, 3]`.
+pub(crate) fn id_view_str(view: &Bound<'_, PyAny>) -> PyResult<String> {
+    let ids = PyList::new(view.py(), view.try_iter()?.collect::<PyResult<Vec<_>>>()?)?;
+    Ok(ids.str()?.to_string())
+}
+
 fn parse_mode(mode: &str) -> PyResult<FilterMode> {
     match mode {
         "eq" => Ok(FilterMode::Eq),
@@ -288,6 +302,14 @@ impl PyNodeView {
 
 #[pymethods]
 impl PyNodeView {
+    fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        id_view_repr(slf.as_any())
+    }
+
+    fn __str__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        id_view_str(slf.as_any())
+    }
+
     fn __len__(&self, py: Python<'_>) -> usize {
         let hg = self.hg.borrow(py);
         self.effective_ids(&hg).len()
@@ -337,8 +359,11 @@ impl PyNodeView {
 
     fn __getitem__(&self, py: Python<'_>, n: &Bound<'_, PyAny>) -> PyResult<Py<PyDict>> {
         let hg = self.hg.borrow(py);
-        let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = hg.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))?;
+        let repr = crate::errors::id_str(n);
+        let core = hg
+            .node_ids
+            .get_key(n)?
+            .ok_or_else(|| crate::errors::not_in_view(&repr))?;
         let d = PyDict::new(py);
         if let Some(Value::Object(m)) = hg.inner.node_attrs(&core).cloned() {
             for (k, v) in m {
@@ -354,15 +379,23 @@ impl PyNodeView {
     /// `IDNotFound` (views.py:512-545: `wrong = bunch - all_ids`).
     fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PyNodeView> {
         let hg = self.hg.borrow(py);
+        let items: Vec<Bound<'_, PyAny>> = bunch.try_iter()?.collect::<PyResult<_>>()?;
         let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for item in bunch.try_iter()? {
-            let item = item?;
-            let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
-            let core = hg
-                .node_ids
-                .get_key(&item)?
-                .ok_or_else(|| id_not_found(&repr))?;
-            wanted.insert(core);
+        for item in &items {
+            match hg.node_ids.get_key(item)? {
+                Some(core) => {
+                    wanted.insert(core);
+                }
+                None => {
+                    let all = hg
+                        .inner
+                        .node_ids()
+                        .iter()
+                        .filter_map(|c| hg.node_ids.get_obj(py, c))
+                        .collect();
+                    return Err(crate::errors::ids_not_in_hypergraph(py, &items, all));
+                }
+            }
         }
         let ids: Vec<String> = hg
             .inner
@@ -468,7 +501,7 @@ impl PyNodeView {
         let hg = self.hg.borrow(py);
         match n {
             Some(n) => {
-                let repr = n.repr().map(|r| r.to_string()).unwrap_or_default();
+                let repr = crate::errors::id_str(n);
                 let core = hg.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))?;
                 let set = PySet::empty(py)?;
                 for e in hg.inner.memberships(&core).unwrap_or_default() {
@@ -507,7 +540,7 @@ impl PyNodeView {
     #[pyo3(signature = (idx, s=1))]
     fn neighbors(&self, py: Python<'_>, idx: &Bound<'_, PyAny>, s: i64) -> PyResult<Py<PySet>> {
         let hg = self.hg.borrow(py);
-        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
+        let repr = crate::errors::id_str(idx);
         let core = hg
             .node_ids
             .get_key(idx)?
@@ -812,6 +845,14 @@ impl PyEdgeView {
 
 #[pymethods]
 impl PyEdgeView {
+    fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        id_view_repr(slf.as_any())
+    }
+
+    fn __str__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        id_view_str(slf.as_any())
+    }
+
     fn __len__(&self, py: Python<'_>) -> usize {
         let hg = self.hg.borrow(py);
         self.effective_ids(&hg).len()
@@ -861,8 +902,11 @@ impl PyEdgeView {
     /// `H.edges[e]` -> attribute dict.
     fn __getitem__(&self, py: Python<'_>, e: &Bound<'_, PyAny>) -> PyResult<Py<PyDict>> {
         let hg = self.hg.borrow(py);
-        let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-        let core = hg.edge_ids.get_key(e)?.ok_or_else(|| id_not_found(&repr))?;
+        let repr = crate::errors::id_str(e);
+        let core = hg
+            .edge_ids
+            .get_key(e)?
+            .ok_or_else(|| crate::errors::not_in_view(&repr))?;
         let d = PyDict::new(py);
         if let Some(Value::Object(m)) = hg.inner.edge_attrs(&core).cloned() {
             for (k, v) in m {
@@ -875,15 +919,23 @@ impl PyEdgeView {
     /// `H.edges(bunch)` — see `PyNodeView::__call__`.
     fn __call__(&self, py: Python<'_>, bunch: &Bound<'_, PyAny>) -> PyResult<PyEdgeView> {
         let hg = self.hg.borrow(py);
+        let items: Vec<Bound<'_, PyAny>> = bunch.try_iter()?.collect::<PyResult<_>>()?;
         let mut wanted: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for item in bunch.try_iter()? {
-            let item = item?;
-            let repr = item.repr().map(|r| r.to_string()).unwrap_or_default();
-            let core = hg
-                .edge_ids
-                .get_key(&item)?
-                .ok_or_else(|| id_not_found(&repr))?;
-            wanted.insert(core);
+        for item in &items {
+            match hg.edge_ids.get_key(item)? {
+                Some(core) => {
+                    wanted.insert(core);
+                }
+                None => {
+                    let all = hg
+                        .inner
+                        .edge_ids()
+                        .iter()
+                        .filter_map(|c| hg.edge_ids.get_obj(py, c))
+                        .collect();
+                    return Err(crate::errors::ids_not_in_hypergraph(py, &items, all));
+                }
+            }
         }
         let ids: Vec<String> = hg
             .inner
@@ -978,7 +1030,7 @@ impl PyEdgeView {
     #[pyo3(signature = (idx, s=1))]
     fn neighbors(&self, py: Python<'_>, idx: &Bound<'_, PyAny>, s: i64) -> PyResult<Py<PySet>> {
         let hg = self.hg.borrow(py);
-        let repr = idx.repr().map(|r| r.to_string()).unwrap_or_default();
+        let repr = crate::errors::id_str(idx);
         let core = hg
             .edge_ids
             .get_key(idx)?
@@ -1043,10 +1095,13 @@ impl PyEdgeView {
         let hg = self.hg.borrow(py);
         match e {
             Some(e) => {
-                let repr = e.repr().map(|r| r.to_string()).unwrap_or_default();
-                let core = hg.edge_ids.get_key(e)?.ok_or_else(|| id_not_found(&repr))?;
+                let repr = crate::errors::id_str(e);
+                let core = hg
+                    .edge_ids
+                    .get_key(e)?
+                    .ok_or_else(|| crate::errors::not_in_this_view(&repr))?;
                 if !self.effective_ids(&hg).contains(&core) {
-                    return Err(id_not_found(&repr));
+                    return Err(crate::errors::not_in_this_view(&repr));
                 }
                 Ok(hg.member_set(py, &core, frozen)?.unbind())
             }

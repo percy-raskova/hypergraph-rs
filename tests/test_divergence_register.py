@@ -21,12 +21,17 @@ STATS_DOC = EVIDENCE_DIR / "2026-11-30-stats-parity.md"
 """The 2026-11-30 stats pass: the text of every entry it reworded or added. It wins over SIGNATURE_DOC."""
 SIMPLICIAL_DOC = EVIDENCE_DIR / "2026-12-01-simplicial-parity.md"
 """The 2026-12-01 SimplicialComplex pass: the text of every entry it added. It wins over STATS_DOC."""
+HIF_DOC = EVIDENCE_DIR / "2026-12-01-hif-and-utils-parity.md"
+"""The 2026-12-01 HIF and utilities pass: the text of every entry it reworded or added. It wins over
+SIMPLICIAL_DOC."""
 
-RETIRED = {"D11", "D14", "D17", "D26", "D29", "D34", "D38", "D49"}
+RETIRED = {"D2", "D3", "D4", "D11", "D14", "D17", "D26", "D29", "D34", "D38", "D49"}
 """Entries retired because XGI 1.1 now agrees with the library: D11, D14 and D17 by the XGI 1.1 pass, D34
 (cleanup's return value) by the 2026-11-30 parity audit, D26 (stats froze their ids), D29 (stat docstrings)
 and D49 (stat arguments bound eagerly) by the 2026-11-30 stats pass. D38 (the classes could not be
-subclassed) was a binding gap rather than an XGI change; the 2026-12-01 SimplicialComplex pass closed it."""
+subclassed) was a binding gap rather than an XGI change; the 2026-12-01 SimplicialComplex pass closed it. The
+2026-12-01 HIF and utilities pass closed D2 (missing ids quoted with repr) and D3 and D4 (which edge ids advance
+the counter), also in the binding."""
 
 # D39 (draw/draw_nodes/draw_hyperedges return shape) was found AFTER the
 # evidence document froze: the document's §7 gap 2 anticipated it in prose
@@ -61,9 +66,10 @@ def test_register_is_populated() -> None:
     document, plus D38 and D39 found after it froze); the XGI 1.1 pass retired
     3 and added 4; the 2026-11-30 parity audit retired 1 and added 1; the
     signature-parity pass added 5; the stats pass retired 3 and added 4; the
-    SimplicialComplex pass retired 1 and added 7."""
-    assert len(_register()) == 49, (
-        "the measured register is 49 entries; a short register reads as "
+    SimplicialComplex pass retired 1 and added 7; the HIF and utilities pass
+    retired 3 and added 5."""
+    assert len(_register()) == 51, (
+        "the measured register is 51 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -122,9 +128,10 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(SIGNATURE_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(STATS_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(SIMPLICIAL_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(HIF_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 49 shipped entries.
+    # Bounded: one pass over the 51 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -170,4 +177,11 @@ def test_the_simplicial_pass_names_every_entry_it_touched() -> None:
     """The 2026-12-01 SimplicialComplex pass's block holds exactly its new entries."""
     assert {e["id"] for e in _evidence_entries(SIMPLICIAL_DOC)} == {
         "D54", "D55", "D56", "D57", "D58", "D59", "D60"
+    }
+
+
+def test_the_hif_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-01 HIF and utilities pass's block holds exactly its reworded and new entries."""
+    assert {e["id"] for e in _evidence_entries(HIF_DOC)} == {
+        "D5", "D23", "D41", "D61", "D62", "D63", "D64", "D65"
     }
