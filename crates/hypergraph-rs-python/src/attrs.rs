@@ -88,7 +88,8 @@ impl Attrs {
 
 impl Attrs {
     /// The attributes as JSON, for a scene graph or a file format that holds JSON: a key is
-    /// written as its `str()`, and a value JSON cannot hold as its `repr()` (`nan` and `inf` as
+    /// written as its `str()` (its `repr()` when another key has that `str()`), and a value JSON
+    /// cannot hold as its `repr()` (`nan` and `inf` as
     /// `null`, as serde_json writes them).
     pub fn to_json_lossy(&self, py: Python<'_>) -> Value {
         crate::pyid::py_any_to_json_lossy(self.dict(py).as_any())

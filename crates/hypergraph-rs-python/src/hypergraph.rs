@@ -1688,8 +1688,8 @@ impl PyHypergraph {
                         }
                         if merge_rule == "union" {
                             out.set_item(field, vals)?;
-                        } else if vals.len() == 1 {
-                            out.set_item(field, vals.iter().next())?;
+                        } else if let (1, Some(only)) = (vals.len(), vals.iter().next()) {
+                            out.set_item(field, only)?;
                         } else {
                             out.set_item(field, py.None())?;
                         }

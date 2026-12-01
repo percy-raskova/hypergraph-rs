@@ -49,3 +49,21 @@ def test_render_unknown_strategy_raises_xgi_error():
     H = xgi.Hypergraph([[1, 2]])
     with pytest.raises(xgi.exception.XGIError):
         H.render("not-a-real-strategy")
+
+
+def test_render_writes_every_attribute_key_once():
+    """JSON keys are strings: a key is written as its str(), or its repr() when another key already
+    has that str() or str() fails, so no two attributes share an entry."""
+    import hypergraph_rs as xgi
+
+    class NoStr:
+        def __str__(self):
+            raise ValueError("no str")
+
+        def __repr__(self):
+            return "NoStr()"
+
+    H = xgi.Hypergraph([[1, 2]])
+    H.set_node_attributes({1: {1: "int", "1": "str", NoStr(): "no str", (1,): "tuple"}})
+    node = next(n for n in H.render()["nodes"] if n["id"] == "1")
+    assert node["attrs"] == {"1": "int", "'1'": "str", "NoStr()": "no str", "(1,)": "tuple"}
