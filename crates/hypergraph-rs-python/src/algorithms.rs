@@ -516,30 +516,107 @@ fn shortest_path_length(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<
     Ok(out.unbind())
 }
 
+/// Whether `h` has a maximal edge of `min_size + exclude_min_size` or more members, the faces
+/// the simpliciality measures look at: it has one exactly when it has any edge that large.
+fn has_faces<N, E, M>(
+    h: &hypergraph_rs::Hypergraph<N, E, M>,
+    min_size: usize,
+    exclude_min_size: bool,
+) -> bool {
+    let floor = min_size + usize::from(exclude_min_size);
+    h.edge_ids()
+        .iter()
+        .any(|e| h.edge_size(e).unwrap_or(0) >= floor)
+}
+
+/// A simpliciality measure of `h` as the Python object XGI returns: a `float`, except where
+/// XGI's arithmetic stays in integers. Those are the missing-subface count of
+/// `simplicial_edit_distance(normalize=False)`, exact at any size, and the `0` of
+/// `mean_face_edit_distance` and the `1` of `face_edit_simpliciality` when there is no face to
+/// measure.
+pub(crate) fn simpliciality_measure<'py, N, E, M>(
+    py: Python<'py>,
+    h: &hypergraph_rs::Hypergraph<N, E, M>,
+    which: &str,
+    min_size: usize,
+    exclude_min_size: bool,
+    normalize: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    use hypergraph_rs::algorithms::simpliciality as s;
+    let float = |x: f64| Ok(pyo3::types::PyFloat::new(py, x).into_any());
+    let int = |x: i64| Ok(x.into_pyobject(py)?.into_any());
+    match which {
+        "simplicial_fraction" => float(s::simplicial_fraction(h, min_size, exclude_min_size)),
+        "edit_simpliciality" => float(s::edit_simpliciality(h, min_size, exclude_min_size)),
+        "simplicial_edit_distance" if !normalize => {
+            match s::missing_subface_count(h, min_size, exclude_min_size) {
+                Some(count) => py.get_type::<pyo3::types::PyInt>().call_method1(
+                    "from_bytes",
+                    (
+                        pyo3::types::PyBytes::new(py, &count.to_bytes_le()),
+                        "little",
+                    ),
+                ),
+                None => float(f64::NAN),
+            }
+        }
+        "simplicial_edit_distance" => float(s::simplicial_edit_distance(
+            h,
+            min_size,
+            exclude_min_size,
+            true,
+        )),
+        "mean_face_edit_distance" if !has_faces(h, min_size, exclude_min_size) => int(0),
+        "mean_face_edit_distance" => float(s::mean_face_edit_distance(
+            h,
+            min_size,
+            exclude_min_size,
+            normalize,
+        )),
+        "face_edit_simpliciality" if !has_faces(h, min_size, exclude_min_size) => int(1),
+        "face_edit_simpliciality" => {
+            float(s::face_edit_simpliciality(h, min_size, exclude_min_size))
+        }
+        _ => Err(PyValueError::new_err(format!("unknown measure {which:?}"))),
+    }
+}
+
 /// `xgi.edit_simpliciality(H, min_size=2, exclude_min_size=True)`.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, min_size=2, exclude_min_size=true))]
-fn edit_simpliciality(H: PyRef<'_, PyHypergraph>, min_size: usize, exclude_min_size: bool) -> f64 {
-    hypergraph_rs::algorithms::simpliciality::edit_simpliciality(
+fn edit_simpliciality<'py>(
+    py: Python<'py>,
+    H: PyRef<'py, PyHypergraph>,
+    min_size: usize,
+    exclude_min_size: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    simpliciality_measure(
+        py,
         &H.inner,
+        "edit_simpliciality",
         min_size,
         exclude_min_size,
+        true,
     )
 }
 
-/// `xgi.simplicial_edit_distance(H, min_size=2, exclude_min_size=True, normalize=True)`.
+/// `xgi.simplicial_edit_distance(H, min_size=2, exclude_min_size=True, normalize=True)`: with
+/// `normalize=False`, the number of missing subfaces as an exact `int`.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, min_size=2, exclude_min_size=true, normalize=true))]
-fn simplicial_edit_distance(
-    H: PyRef<'_, PyHypergraph>,
+fn simplicial_edit_distance<'py>(
+    py: Python<'py>,
+    H: PyRef<'py, PyHypergraph>,
     min_size: usize,
     exclude_min_size: bool,
     normalize: bool,
-) -> f64 {
-    hypergraph_rs::algorithms::simpliciality::simplicial_edit_distance(
+) -> PyResult<Bound<'py, PyAny>> {
+    simpliciality_measure(
+        py,
         &H.inner,
+        "simplicial_edit_distance",
         min_size,
         exclude_min_size,
         normalize,
@@ -550,15 +627,19 @@ fn simplicial_edit_distance(
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, min_size=2, exclude_min_size=true))]
-fn face_edit_simpliciality(
-    H: PyRef<'_, PyHypergraph>,
+fn face_edit_simpliciality<'py>(
+    py: Python<'py>,
+    H: PyRef<'py, PyHypergraph>,
     min_size: usize,
     exclude_min_size: bool,
-) -> f64 {
-    hypergraph_rs::algorithms::simpliciality::face_edit_simpliciality(
+) -> PyResult<Bound<'py, PyAny>> {
+    simpliciality_measure(
+        py,
         &H.inner,
+        "face_edit_simpliciality",
         min_size,
         exclude_min_size,
+        true,
     )
 }
 
@@ -566,14 +647,17 @@ fn face_edit_simpliciality(
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, min_size=2, exclude_min_size=true, normalize=true))]
-fn mean_face_edit_distance(
-    H: PyRef<'_, PyHypergraph>,
+fn mean_face_edit_distance<'py>(
+    py: Python<'py>,
+    H: PyRef<'py, PyHypergraph>,
     min_size: usize,
     exclude_min_size: bool,
     normalize: bool,
-) -> f64 {
-    hypergraph_rs::algorithms::simpliciality::mean_face_edit_distance(
+) -> PyResult<Bound<'py, PyAny>> {
+    simpliciality_measure(
+        py,
         &H.inner,
+        "mean_face_edit_distance",
         min_size,
         exclude_min_size,
         normalize,
@@ -584,11 +668,19 @@ fn mean_face_edit_distance(
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, min_size=2, exclude_min_size=true))]
-fn simplicial_fraction(H: PyRef<'_, PyHypergraph>, min_size: usize, exclude_min_size: bool) -> f64 {
-    hypergraph_rs::algorithms::simpliciality::simplicial_fraction(
+fn simplicial_fraction<'py>(
+    py: Python<'py>,
+    H: PyRef<'py, PyHypergraph>,
+    min_size: usize,
+    exclude_min_size: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    simpliciality_measure(
+        py,
         &H.inner,
+        "simplicial_fraction",
         min_size,
         exclude_min_size,
+        true,
     )
 }
 

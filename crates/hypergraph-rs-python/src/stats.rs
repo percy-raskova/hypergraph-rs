@@ -17,7 +17,6 @@ use pyo3::basic::CompareOp;
 use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyFloat, PyInt, PyList};
-use serde_json::Value;
 
 use crate::attrs::Attrs;
 use crate::dihypergraph::PyDiHypergraph;
@@ -404,8 +403,9 @@ fn _stat_average_neighbor_degree<'py>(
 }
 
 /// `local_simplicial_fraction`, `local_edit_simpliciality` and `local_face_edit_simpliciality`:
-/// the measure `which` of the subhypergraph induced by each node and its neighbors; NaN for a
-/// node without neighbors, as XGI's `np.nan`.
+/// the measure `which` of the subhypergraph induced by each node and its neighbors, of XGI's
+/// type (an `int` 1 for a face edit simpliciality with no face to measure); NaN for a node
+/// without neighbors, as XGI's `np.nan`.
 #[pyfunction]
 #[pyo3(signature = (net, bunch, which, min_size, exclude_min_size))]
 fn _stat_local_simpliciality<'py>(
@@ -416,28 +416,33 @@ fn _stat_local_simpliciality<'py>(
     min_size: usize,
     exclude_min_size: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
-    use hypergraph_rs::algorithms::simpliciality as s;
-    let measure: fn(&hypergraph_rs::Hypergraph<Value, Value, Value>, usize, bool) -> f64 =
-        match which {
-            "simplicial_fraction" => s::simplicial_fraction,
-            "edit_simpliciality" => s::edit_simpliciality,
-            "face_edit_simpliciality" => s::face_edit_simpliciality,
-            _ => return Err(PyValueError::new_err(format!("unknown measure {which:?}"))),
-        };
+    if !matches!(
+        which,
+        "simplicial_fraction" | "edit_simpliciality" | "face_edit_simpliciality"
+    ) {
+        return Err(PyValueError::new_err(format!("unknown measure {which:?}")));
+    }
     let h = Net::undirected(net)?;
     let shape = crate::attrs::shape_network(&h.inner);
     let out = PyDict::new(py);
     for (obj, core) in resolve(&h.node_ids, |c| h.inner.has_node(c), bunch)? {
         let mut nbrs = neighbors(&h, &core);
         let value = if nbrs.is_empty() {
-            f64::NAN
+            pyo3::types::PyFloat::new(py, f64::NAN).into_any()
         } else {
             nbrs.insert(core);
             // `subhypergraph` keeps the network's own node and edge order, whatever the order
             // of `nodes`.
             let nodes: Vec<String> = nbrs.into_iter().collect();
             let sub = hypergraph_rs::subhypergraph(&shape, Some(&nodes), None, true);
-            measure(&sub, min_size, exclude_min_size)
+            crate::algorithms::simpliciality_measure(
+                py,
+                &sub,
+                which,
+                min_size,
+                exclude_min_size,
+                true,
+            )?
         };
         out.set_item(obj, value)?;
     }

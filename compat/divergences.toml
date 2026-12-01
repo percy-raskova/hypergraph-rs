@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 65 entries. First measured against XGI 0.10.2
+# both libraries. 66 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -28,7 +28,9 @@
 # D85. The attribute-store pass
 # (docs/superpowers/specs/evidence/2026-12-01-attribute-store.md) retired D20,
 # D22, D23, D31 and D33 and reworded D27 and D50. The stat-caching pass
-# (docs/superpowers/specs/evidence/2026-12-01-stat-caching.md) retired D28.
+# (docs/superpowers/specs/evidence/2026-12-01-stat-caching.md) retired D28, and the
+# exact simpliciality pass
+# (docs/superpowers/specs/evidence/2026-12-01-simpliciality-exact.md) added D86.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -524,3 +526,10 @@ ours = "The quotient of exact counts: the possible edges are counted exactly in 
 xgi = "float(numer) / denom converts the integer count to a float and raises OverflowError('int too large to convert to float'), whether or not an edge has the order."
 class = "upstream-bug"
 reason = "The density is a number in [0, 1], and XGI counts the possible edges with exact integers; only its final conversion fails. Before this pass the library computed C(n, k) as two unchecked 128-bit products, which wrap in release builds: on 99 nodes, density(H, order=20) was 6.3e-17 where the density is 4.9e-20. Found by the 2026-12-01 combinatorics overflow pass."
+[[divergence]]
+id = "D86"
+api = "simplicial_edit_distance(H, min_size=0, ...) and edit_simpliciality(H, min_size=0, ...) when the empty set is missing (H has no empty edge) and two maximal faces share no node"
+ours = "The empty set is a subface of every face, and is counted missing once, as any other subface: the number of subfaces to add to make H a simplicial complex. Hypergraph([[1, 2], [0], [1], [1, 2]]) with min_size=0, exclude_min_size=False gives 2 missing (the empty set and {2}) and a distance of 2 / (4 - 3 + 2) = 0.6666666666666666."
+xgi = "The empty set is counted once for each maximal face that shares no node with an earlier one in edge order, so the count depends on the order of the edges: the same call gives 3 and 0.75. With no such face, or with min_size >= 1, the two agree."
+class = "upstream-bug"
+reason = "XGI's correction for subfaces shared between maximal faces looks only at faces that share a node (maxH.edges.neighbors), and the empty set is shared by all of them. The library counts each missing subface once, which for min_size >= 1 is exactly XGI's total. Found by the 2026-12-01 exact simpliciality pass."

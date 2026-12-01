@@ -9,6 +9,7 @@ for _n in _BOUND:
         globals()[_n] = make_deferred(_n)  # until Task 9 binds it
 
 from .properties import equal  # noqa: E402
+from . import simpliciality  # noqa: E402,F401  (deep-import target, as xgi.algorithms.simpliciality)
 from .centrality import (  # noqa: E402
     h_eigenvector_centrality,
     line_vector_centrality,

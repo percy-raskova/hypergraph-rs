@@ -88,7 +88,8 @@ def _same_array(a, b):
 
 # Stats computed by a top-level algorithm that adds in another order than XGI's: the values
 # agree to the last few bits, not bit for bit (float parity, as in the algorithms' own tests).
-ROUNDING = {"two_node_clustering_coefficient", "local_face_edit_simpliciality"}
+# The simpliciality measures take XGI's floating-point steps, so the local ones agree bit for bit.
+ROUNDING = {"two_node_clustering_coefficient"}
 
 NODE_STATS = [
     ("degree", (), {}),

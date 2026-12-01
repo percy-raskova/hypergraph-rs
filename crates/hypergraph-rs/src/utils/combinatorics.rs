@@ -182,7 +182,7 @@ fn frexp(x: f64) -> (f64, i64) {
 
 /// `x * 2^e`, with the scaling done in steps so no intermediate overflows; rounding happens once
 /// unless the result is subnormal.
-fn ldexp(mut x: f64, mut e: i64) -> f64 {
+pub(crate) fn ldexp(mut x: f64, mut e: i64) -> f64 {
     let step = i64::from(SHIFT);
     // Bounded: |e| falls by 512 each step, and a finite nonzero x leaves f64's range (becoming
     // 0 or infinite) within 5 steps, which ends the loop.

@@ -254,3 +254,7 @@ __all__ = ['binomial_sequence', 'convert_labels_to_integers', 'dual_dict', 'find
 # `xgi.utils.utilities.min_where`. Imported LAST — `utilities.py` does `from . import *`,
 # so this module's own globals (above) must already be fully populated first.
 from . import utilities  # noqa: E402,F401
+
+# `xgi.utils.Trie` (from `from .trie import *`; not in `xgi.utils.__all__`, so not in ours).
+from . import trie  # noqa: E402,F401
+from .trie import Trie  # noqa: E402,F401
