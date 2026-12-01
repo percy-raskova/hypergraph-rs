@@ -40,19 +40,27 @@ fn gcd(mut a: u128, mut b: u128) -> u128 {
 
 /// A nonnegative count `mantissa * 2^exponent`, for counts past `u128` and past `f64`'s range.
 ///
-/// The mantissa is kept within `[2^-512, 2^512]` (or 0), so products and sums of counts never
-/// overflow; the relative error of a product of `k` factors is at most about `k` units of `2^-53`.
+/// The mantissa is 0 or in `[1, 2)`, so a product of two mantissas is below 4 and a sum below 4:
+/// no operation overflows, and none loops. Each operation rounds once, so the relative error of a
+/// product of `k` factors is at most about `k` units of `2^-53`. Exponents saturate at the ends
+/// of `i64`, far past any count whose ratio to another an `f64` can hold.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scaled {
     mantissa: f64,
     exponent: i64,
 }
 
-const SHIFT: i32 = 512;
-
 impl Scaled {
-    /// The count `x`, a finite nonnegative number.
+    /// The count `x`.
+    ///
+    /// # Panics
+    ///
+    /// If `x` is negative, NaN or infinite: a count is a finite nonnegative number.
     pub fn new(x: f64) -> Self {
+        assert!(
+            x.is_finite() && x >= 0.0,
+            "a count is finite and nonnegative, not {x}"
+        );
         Self {
             mantissa: x,
             exponent: 0,
@@ -60,11 +68,11 @@ impl Scaled {
         .normalized()
     }
 
-    /// `2^e`.
+    /// `2^e`. An `e` past `i64::MAX` is taken as `i64::MAX`.
     pub fn pow2(e: u64) -> Self {
         Self {
             mantissa: 1.0,
-            exponent: e as i64,
+            exponent: i64::try_from(e).unwrap_or(i64::MAX),
         }
     }
 
@@ -82,11 +90,16 @@ impl Scaled {
         out
     }
 
-    /// `self * x` for a finite nonnegative `x`.
+    /// `self * x`.
+    ///
+    /// # Panics
+    ///
+    /// If `x` is negative, NaN or infinite, as [`Scaled::new`].
     pub fn times(self, x: f64) -> Self {
+        let x = Self::new(x);
         Self {
-            mantissa: self.mantissa * x,
-            exponent: self.exponent,
+            mantissa: self.mantissa * x.mantissa,
+            exponent: self.exponent.saturating_add(x.exponent),
         }
         .normalized()
     }
@@ -105,16 +118,25 @@ impl Scaled {
             (other, self)
         };
         Self {
-            mantissa: big.mantissa + ldexp(small.mantissa, small.exponent - big.exponent),
+            mantissa: big.mantissa
+                + ldexp(small.mantissa, small.exponent.saturating_sub(big.exponent)),
             exponent: big.exponent,
         }
         .normalized()
     }
 
-    /// `self - x` for `x` at most `self`.
+    /// `self - x` for `x` at most `self`; 0 if `x` is above it.
     pub fn minus(self, x: f64) -> Self {
+        let x = Self::new(x);
+        if x.mantissa == 0.0 {
+            return self;
+        }
+        if self.mantissa == 0.0 || x.exponent > self.exponent {
+            return Self::new(0.0);
+        }
+        let rest = self.mantissa - ldexp(x.mantissa, x.exponent.saturating_sub(self.exponent));
         Self {
-            mantissa: self.mantissa - ldexp(x, -self.exponent),
+            mantissa: rest.max(0.0),
             exponent: self.exponent,
         }
         .normalized()
@@ -122,41 +144,64 @@ impl Scaled {
 
     /// `numer / self` as an `f64` (0 when the quotient is below the smallest subnormal).
     pub fn divide(numer: f64, denom: Self) -> f64 {
-        ldexp(numer / denom.mantissa, -denom.exponent)
+        ldexp(numer / denom.mantissa, denom.exponent.saturating_neg())
     }
 
-    fn normalized(mut self) -> Self {
-        let up = 2f64.powi(SHIFT);
-        let down = 2f64.powi(-SHIFT);
-        // Bounded: each step moves the mantissa 512 binades toward [2^-512, 2^512], and an f64
-        // spans fewer than 2200.
-        while self.mantissa > up {
-            self.mantissa *= down;
-            self.exponent += i64::from(SHIFT);
+    /// The same count with its mantissa in `[1, 2)`, or 0 with exponent 0. Without a loop: the
+    /// mantissa and the binary exponent are read from the bits.
+    fn normalized(self) -> Self {
+        if self.mantissa == 0.0 {
+            return Self {
+                mantissa: 0.0,
+                exponent: 0,
+            };
         }
-        while self.mantissa != 0.0 && self.mantissa < down {
-            self.mantissa *= up;
-            self.exponent -= i64::from(SHIFT);
+        let (mantissa, e) = frexp(self.mantissa);
+        Self {
+            mantissa,
+            exponent: self.exponent.saturating_add(e),
         }
-        self
     }
+}
+
+/// `(m, e)` with `x = m * 2^e` and `m` in `[1, 2)`, for a finite `x > 0`; exact.
+fn frexp(x: f64) -> (f64, i64) {
+    const FRACTION: u64 = (1 << 52) - 1;
+    let bits = x.to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i64;
+    if biased == 0 {
+        // Subnormal: scale into the normal range first (exact, a power of two).
+        let (m, e) = frexp(x * 2f64.powi(64));
+        return (m, e - 64);
+    }
+    (
+        f64::from_bits((bits & FRACTION) | (1023 << 52)),
+        biased - 1023,
+    )
 }
 
 /// `x * 2^e`, with the scaling done in steps so no intermediate overflows; rounding happens once
 /// unless the result is subnormal.
 fn ldexp(mut x: f64, mut e: i64) -> f64 {
     let step = i64::from(SHIFT);
-    // Bounded: |e| falls by 512 each step; a nonzero x leaves f64's range after about 4 steps.
+    // Bounded: |e| falls by 512 each step, and a finite nonzero x leaves f64's range (becoming
+    // 0 or infinite) within 5 steps, which ends the loop.
     while e > step && x.is_finite() && x != 0.0 {
         x *= 2f64.powi(SHIFT);
         e -= step;
     }
-    while e < -step && x != 0.0 {
+    while e < -step && x.is_finite() && x != 0.0 {
         x *= 2f64.powi(-SHIFT);
         e += step;
     }
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    // Here |e| <= 512.
     x * 2f64.powi(e as i32)
 }
+
+const SHIFT: i32 = 512;
 
 #[cfg(test)]
 mod tests {
@@ -206,5 +251,63 @@ mod tests {
         assert_eq!(Scaled::binomial(99, 21), Scaled::new(exact as f64));
         let sum = Scaled::pow2(700).plus(Scaled::pow2(699)).minus(0.0);
         assert_eq!(Scaled::divide(3.0, sum), 2f64.powi(-699));
+    }
+
+    #[test]
+    fn scaled_never_overflows_or_loops() {
+        // A product past f64's range: (2^1023)^2 = 2^2046, with an exact mantissa.
+        let big = Scaled::new(2f64.powi(1023)).times(2f64.powi(1023));
+        assert_eq!(big, Scaled::pow2(2046));
+        // 2^-1046 is subnormal: 2^28 units of the smallest subnormal, 2^-1074.
+        assert_eq!(
+            Scaled::divide(2f64.powi(1000), big),
+            f64::from_bits(1 << 28)
+        );
+        // f64::MAX squared, a thousand times over, stays finite and is never 0.
+        let mut huge = Scaled::new(f64::MAX);
+        for _ in 0..1000 {
+            huge = huge.times(f64::MAX);
+        }
+        assert_eq!(Scaled::divide(1.0, huge), 0.0);
+        // Exponents past i64: saturated, not wrapped to a negative exponent.
+        let top = Scaled::pow2(u64::MAX);
+        assert_eq!(top, Scaled::pow2(i64::MAX as u64));
+        assert_eq!(Scaled::divide(1.0, top), 0.0);
+        assert_eq!(Scaled::divide(1.0, top.times(4.0).plus(top)), 0.0);
+        // An exponent whose low 32 bits are large: no NaN from 0 times an infinite power.
+        assert_eq!(
+            Scaled::divide(1.0, Scaled::pow2((1 << 40) + (1 << 30))),
+            0.0
+        );
+        // Subnormal counts keep their exact value.
+        let tiny = Scaled::new(f64::from_bits(1));
+        assert_eq!(
+            Scaled::divide(1.0, tiny.times(2f64.powi(1000)).times(2f64.powi(74))),
+            1.0
+        );
+        // Taking 0 away from a count below 1 leaves it.
+        assert_eq!(Scaled::new(0.5).minus(0.0), Scaled::new(0.5));
+        // minus with x above self, or at self, gives 0.
+        assert_eq!(Scaled::new(3.0).minus(5.0), Scaled::new(0.0));
+        assert_eq!(Scaled::pow2(80).minus(2f64.powi(80)), Scaled::new(0.0));
+        assert_eq!(Scaled::new(0.0).minus(0.0), Scaled::new(0.0));
+    }
+
+    #[test]
+    #[should_panic(expected = "a count is finite and nonnegative")]
+    fn scaled_refuses_nan() {
+        let _ = Scaled::new(f64::NAN);
+    }
+
+    #[test]
+    #[should_panic(expected = "a count is finite and nonnegative")]
+    fn scaled_refuses_a_negative_factor() {
+        let _ = Scaled::new(2.0).times(-1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "a count is finite and nonnegative")]
+    fn scaled_refuses_infinity() {
+        let _ = Scaled::new(f64::INFINITY);
     }
 }
