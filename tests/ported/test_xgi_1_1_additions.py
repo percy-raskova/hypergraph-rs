@@ -288,6 +288,7 @@ SEEDED = [
     .edges.members(dtype=list),
     lambda s: xgi.random_simplicial_complex(20, [0.3, 0.05], seed=s).edges.members(dtype=list),
     lambda s: xgi.spectral_clustering(xgi.random_hypergraph(40, [0.2, 0.1], seed=3), 3, seed=s),
+    lambda s: xgi.degree_assortativity(_H3, exact=False, num_samples=200, seed=s),
     lambda s: xgi.random_layout(_BIG, seed=s),
     lambda s: xgi.pairwise_spring_layout(_BIG, seed=s),
     lambda s: xgi.bipartite_spring_layout(_BIG, seed=s),
@@ -353,16 +354,6 @@ def test_degree_assortativity_accepts_a_generator():
         xgi.degree_assortativity(_H3, exact=True, seed="x")
     with pytest.raises(ValueError):
         xgi.degree_assortativity(_H3, exact=True, seed=-1)
-
-
-def test_degree_assortativity_sampling_is_not_ported_and_draws_nothing():
-    # The sampling path (`exact=False`) is a recorded gap (compat/partial_symbols.toml): there is no
-    # draw for a seed to steer, so the same-seed / different-seed checks of SEEDED do not apply to it.
-    rng = np.random.default_rng(5)
-    before = rng.bit_generator.state
-    with pytest.raises(NotImplementedError):
-        xgi.degree_assortativity(_H3, exact=False, seed=rng)
-    assert rng.bit_generator.state == before
 
 
 def test_a_frozen_graph_refuses_random_edge_shuffle_without_drawing():

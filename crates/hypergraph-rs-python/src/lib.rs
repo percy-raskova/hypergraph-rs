@@ -7,7 +7,6 @@ use pyo3::prelude::*;
 
 mod algorithms; // Task 9
 mod attrs;
-mod communities; // Task 12
 mod convert; // Task 12
 mod dihypergraph; // Task 6
 mod errors;
@@ -42,7 +41,6 @@ fn _hypergraph_rs_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     convert::register(m)?;
     readwrite::register(m)?;
     utils::register(m)?;
-    communities::register(m)?;
     #[cfg(feature = "cells3d")]
     raster::register(m)?;
     Ok(())

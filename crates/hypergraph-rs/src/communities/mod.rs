@@ -281,7 +281,10 @@ pub fn kmeans(x: &Array2<f64>, k: usize, max_iter: usize, seed: Option<u64>) -> 
         .map(|&r| (0..dim).map(|d| x[[r, d]]).collect())
         .collect();
 
-    let mut labels = vec![0usize; n];
+    // The assignment of the previous round; none before the first, so the first round's
+    // assignment never counts as converged (an all-zero start would match an all-zero first
+    // assignment and stop before any centroid moved).
+    let mut labels: Option<Vec<usize>> = None;
 
     for _ in 0..max_iter {
         // Assignment step.
@@ -339,14 +342,14 @@ pub fn kmeans(x: &Array2<f64>, k: usize, max_iter: usize, seed: Option<u64>) -> 
         }
         centroids = next;
 
-        let changed = new_labels != labels;
-        labels = new_labels;
-        if !changed {
+        let converged = labels.as_ref() == Some(&new_labels);
+        labels = Some(new_labels);
+        if converged {
             break;
         }
     }
 
-    labels
+    labels.unwrap_or_else(|| vec![0; n])
 }
 
 /// Spectral clustering of a hypergraph into `k` partitions.

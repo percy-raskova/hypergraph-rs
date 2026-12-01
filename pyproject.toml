@@ -31,7 +31,8 @@ dynamic = ["version"]
 dependencies = ["numpy>=1.24", "scipy>=1.10"]
 
 [project.optional-dependencies]
-mpl = ["matplotlib>=3.7"]  # spec Sec6.3: the matplotlib drawing shim is opt-in.
+# The matplotlib drawing functions (XGI's draw.py); networkx for their default layouts.
+mpl = ["matplotlib>=3.7", "networkx>=3.2"]
 # The DataFrame pair (from_/to_bipartite_pandas_dataframe) and DataFrame input to the constructors.
 pandas = ["pandas>=2.1"]
 # to_graph, the bipartite graph pair, to_line_graph and to_encapsulation_dag.

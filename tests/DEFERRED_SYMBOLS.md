@@ -1,13 +1,6 @@
-# Deferred symbols (14/165 not built by any phase)
+# Deferred symbols (7/165 not built by any phase)
 
 - `download_xgi_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `draw_bipartite` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `draw_directed_dyads` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `draw_hyperedge_labels` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `draw_multilayer` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `draw_node_labels` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `draw_simplices` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `draw_undirected_dyads` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_ahorn_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_bigg_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_hypergraphx_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -15,16 +8,22 @@
 - `request_from_url` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `request_from_url_cached` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 
-# Bound-partial symbols (4/165)
+# Bound-partial symbols (10/165)
 
 These are bound, but some argument shapes or environments raise. See `compat/partial_symbols.toml` for the exact triggers.
 
-- `degree_assortativity`
 - `draw`
+- `draw_bipartite`
+- `draw_directed_dyads`
+- `draw_hyperedge_labels`
 - `draw_hyperedges`
+- `draw_multilayer`
+- `draw_node_labels`
 - `draw_nodes`
+- `draw_simplices`
+- `draw_undirected_dyads`
 
-# Bound symbols (147/165)
+# Bound symbols (148/165)
 
 Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed through the `_deferred` stub factory. Absence from the partial list above is not evidence a symbol never raises — it may simply be unmeasured.
 
@@ -49,6 +48,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `connected_components`
 - `convert_labels_to_integers`
 - `cut_to_order`
+- `degree_assortativity`
 - `degree_corrected_stochastic_block_model_hypergraph`
 - `degree_counts`
 - `degree_histogram`

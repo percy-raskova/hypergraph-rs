@@ -30,20 +30,12 @@
 # it may simply be unmeasured.
 
 [[partial_symbol]]
-symbol = "degree_assortativity"
-class = "core-gap"
-exception = "NotImplementedError"
-site = "crates/hypergraph-rs-python/src/algorithms.rs:163"
-trigger = "exact=False (the default) — any kind/num_samples/seed; the bare call degree_assortativity(H) already hits this"
-reason = "Random-sampling assortativity path awaits the Phase-4 rand_pcg pin (module doc, algorithms.rs). Only exact=True is ported. xgi's exact=False path returns a Python float when the sampled degree pairs have variance (measured: -0.647 on a varied-degree fixture) but returns the literal int 0, not a float, when corrcoef is NaN from zero variance — the uniform-triangle fixture this entry's own test uses hits exactly that path, with a 'RuntimeWarning: invalid value encountered in divide'. Verified against real xgi 0.10.2."
-
-[[partial_symbol]]
 symbol = "draw"
 class = "env"
 exception = "ImportError"
 site = "hypergraph_rs.drawing"
 trigger = "any call in an environment without matplotlib installed"
-reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time. xgi 0.10.2 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host xgi at all. This entry records the raise-on-missing-matplotlib path only — it is NOT the only divergence: with matplotlib present, the call site itself diverges too (draw returns a bare Axes where xgi returns a tuple; see D39, compat/divergences.toml)."
+reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw is XGI's code (drawing/draw.py) and behaves as XGI's does."
 
 [[partial_symbol]]
 symbol = "draw_nodes"
@@ -51,7 +43,7 @@ class = "env"
 exception = "ImportError"
 site = "hypergraph_rs.drawing"
 trigger = "any call in an environment without matplotlib installed"
-reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time. xgi 0.10.2 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host xgi at all. This entry records the raise-on-missing-matplotlib path only — it is NOT the only divergence: with matplotlib present, draw_nodes is a literal alias of draw, not xgi's dedicated node-only renderer (see D39, compat/divergences.toml)."
+reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_nodes is XGI's code (drawing/draw.py) and behaves as XGI's does."
 
 [[partial_symbol]]
 symbol = "draw_hyperedges"
@@ -59,4 +51,60 @@ class = "env"
 exception = "ImportError"
 site = "hypergraph_rs.drawing"
 trigger = "any call in an environment without matplotlib installed"
-reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time. xgi 0.10.2 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host xgi at all. This entry records the raise-on-missing-matplotlib path only — it is NOT the only divergence: with matplotlib present, draw_hyperedges is a literal alias of draw, not xgi's dedicated hyperedges-only renderer (see D39, compat/divergences.toml)."
+reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_hyperedges is XGI's code (drawing/draw.py) and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "draw_simplices"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.drawing"
+trigger = "any call in an environment without matplotlib installed"
+reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_simplices is XGI's code (drawing/draw.py) and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "draw_node_labels"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.drawing"
+trigger = "any call in an environment without matplotlib installed"
+reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_node_labels is XGI's code (drawing/draw.py) and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "draw_hyperedge_labels"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.drawing"
+trigger = "any call in an environment without matplotlib installed"
+reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_hyperedge_labels is XGI's code (drawing/draw.py) and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "draw_multilayer"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.drawing"
+trigger = "any call in an environment without matplotlib installed"
+reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_multilayer is XGI's code (drawing/draw.py) and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "draw_bipartite"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.drawing"
+trigger = "any call in an environment without matplotlib installed"
+reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_bipartite is XGI's code (drawing/draw.py) and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "draw_undirected_dyads"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.drawing"
+trigger = "any call in an environment without matplotlib installed"
+reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_undirected_dyads is XGI's code (drawing/draw.py) and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "draw_directed_dyads"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.drawing"
+trigger = "any call in an environment without matplotlib installed"
+reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_directed_dyads is XGI's code (drawing/draw.py) and behaves as XGI's does."

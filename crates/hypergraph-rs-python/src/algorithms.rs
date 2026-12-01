@@ -1,31 +1,23 @@
-//! `algorithms` bindings — the non-tensor subset Phase 3 built (plan Task 9).
+//! `algorithms` bindings: the structural algorithms of `hypergraph_rs::algorithms` for the
+//! Python package `hypergraph_rs.algorithms`.
 //!
-//! `tests/algorithms/` (centrality, clustering, shortest_path, connected, assortativity,
-//! properties, simpliciality). Node-keyed dict results translate keys back to original Python
-//! ids via the `PyHypergraph::node_ids` bimap. Deferred (Phase 3 "Deferred", `make_deferred`
-//! Python-side stubs — see `python/hypergraph_rs/algorithms/__init__.py`):
-//! `h_eigenvector_centrality`, `z_eigenvector_centrality`, `uniform_h_eigenvector_centrality`,
-//! `node_edge_centrality`, `line_vector_centrality`.
+//! Node-keyed dict results translate keys back to original Python ids via the
+//! `PyHypergraph::node_ids` bimap. Where XGI's results are numpy scalars, generators or `int`
+//! distances, the Python modules (`python/hypergraph_rs/algorithms/`) wrap the private bindings
+//! here (`_katz_centrality`, `_single_source_shortest_path_length`) in XGI's code; the
+//! assortativities are XGI's code in Python.
 //!
 //! **Deviations (documented):**
-//! - `degree_assortativity(H, kind="uniform", exact=False, ...)`: the core only implements the
-//!   exact (deterministic) path (`degree_assortativity_exact`) — the random-sampling path awaits
-//!   the Phase-4 `rand_pcg` pin (`assortativity.rs` module doc). `exact=False` raises
-//!   `NotImplementedError` instead of silently sampling.
 //! - `clique_eigenvector_centrality(H, tol=1e-6)`: XGI has no `max_iter` (uses scipy `eigsh`'s
 //!   unbounded default); the core's hand-rolled power iteration (deviation #5) needs a bound
 //!   (Power-of-10 rule 2), so `max_iter` is accepted as an extra keyword, default `1000`.
-//! - `connected_components` returns a materialized `list[set]`, not XGI's generator of sets.
 //! - `density`/`incidence_density` precondition checks (`ValueError`/`XGIError`) are duplicated
 //!   here (mirroring the Task 8 `multiorder_laplacian` pattern) so violations raise catchable
 //!   Python exceptions instead of an uncatchable `PanicException` from the core's `assert!`s.
 
-use pyo3::exceptions::PyNotImplementedError;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PySet};
-
-use hypergraph_rs::algorithms::assortativity::AssortKind;
 
 use crate::errors::{id_not_found, xgi_error};
 use crate::hypergraph::PyHypergraph;
@@ -83,51 +75,6 @@ fn resolve_node(h: &PyHypergraph, n: &Bound<'_, PyAny>) -> PyResult<String> {
     h.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))
 }
 
-fn parse_assort_kind(kind: &str) -> PyResult<AssortKind> {
-    match kind {
-        "uniform" => Ok(AssortKind::Uniform),
-        "top-2" => Ok(AssortKind::Top2),
-        "top-bottom" => Ok(AssortKind::TopBottom),
-        _ => Err(PyValueError::new_err(
-            "Invalid type of degree assortativity!",
-        )),
-    }
-}
-
-/// `xgi.dynamical_assortativity(H)`.
-#[pyfunction]
-#[allow(non_snake_case)]
-fn dynamical_assortativity(H: PyRef<'_, PyHypergraph>) -> PyResult<f64> {
-    hypergraph_rs::algorithms::assortativity::dynamical_assortativity(&H.inner)
-        .map_err(|e| xgi_error(e.to_string()))
-}
-
-/// `xgi.degree_assortativity(H, kind="uniform", exact=False, num_samples=1000, seed=None)`.
-#[pyfunction]
-#[allow(non_snake_case)]
-#[pyo3(signature = (H, kind="uniform", exact=false, num_samples=1000, seed=None))]
-fn degree_assortativity(
-    H: PyRef<'_, PyHypergraph>,
-    kind: &str,
-    exact: bool,
-    num_samples: usize,
-    seed: Option<Bound<'_, PyAny>>,
-) -> PyResult<f64> {
-    let _ = num_samples; // only the exact path is ported (see module doc)
-                         // Neither path draws today (the sampling path is not ported): the seed is checked, and a Generator
-                         // is left as it was. XGI's exact path never draws either (`default_rng(gen)` hands the same
-                         // Generator back and nothing uses it).
-    crate::seed::check_seed(seed.as_ref())?;
-    if !exact {
-        return Err(PyNotImplementedError::new_err(
-            "degree_assortativity(exact=False) (random sampling) is not ported; call with exact=True",
-        ));
-    }
-    let k = parse_assort_kind(kind)?;
-    hypergraph_rs::algorithms::assortativity::degree_assortativity_exact(&H.inner, k)
-        .map_err(|e| xgi_error(e.to_string()))
-}
-
 /// `xgi.clique_eigenvector_centrality(H, tol=1e-6, max_iter=1000)` (`max_iter` extra; see module doc).
 #[pyfunction]
 #[allow(non_snake_case)]
@@ -144,10 +91,11 @@ fn clique_eigenvector_centrality(
     node_f64_dict(py, m, &H.node_ids)
 }
 
-/// `xgi.katz_centrality(H, cutoff=100)`.
+/// The Katz centrality of each node, as `float`s, for `hypergraph_rs.algorithms.centrality`'s
+/// `katz_centrality` (XGI's `numpy.float64` values).
 #[pyfunction]
 #[allow(non_snake_case)]
-#[pyo3(signature = (H, cutoff=100))]
+#[pyo3(name = "_katz_centrality", signature = (H, cutoff=100))]
 fn katz_centrality(
     py: Python<'_>,
     H: PyRef<'_, PyHypergraph>,
@@ -208,18 +156,6 @@ fn two_node_clustering_coefficient(
 #[allow(non_snake_case)]
 fn is_connected(H: PyRef<'_, PyHypergraph>) -> bool {
     hypergraph_rs::algorithms::connected::is_connected(&H.inner)
-}
-
-/// `xgi.connected_components(H)` — materialized `list[set]` (deviation: XGI yields a generator).
-#[pyfunction]
-#[allow(non_snake_case)]
-fn connected_components(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyList>> {
-    let comps = hypergraph_rs::algorithms::connected::connected_components(&H.inner);
-    let out = PyList::empty(py);
-    for c in comps {
-        out.append(node_set(py, &c, &H.node_ids)?)?;
-    }
-    Ok(out.unbind())
 }
 
 /// `xgi.largest_connected_component(H)`.
@@ -483,9 +419,11 @@ fn incidence_density(
     ))
 }
 
-/// `xgi.single_source_shortest_path_length(H, source)`. XGI raises for a missing source.
+/// The distance from `source` to each node, as `float`s (`inf` when unreachable), for
+/// `hypergraph_rs.algorithms.shortest_path` (XGI's `int` distances). XGI raises for a missing source.
 #[pyfunction]
 #[allow(non_snake_case)]
+#[pyo3(name = "_single_source_shortest_path_length")]
 fn single_source_shortest_path_length<'py>(
     py: Python<'py>,
     H: PyRef<'_, PyHypergraph>,
@@ -497,23 +435,6 @@ fn single_source_shortest_path_length<'py>(
     )
     .ok_or_else(|| id_not_found(&core))?;
     node_f64_dict(py, dist, &H.node_ids)
-}
-
-/// `xgi.shortest_path_length(H)` → `{source: {target: dist}}`.
-#[pyfunction]
-#[allow(non_snake_case)]
-fn shortest_path_length(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyList>> {
-    // XGI parity: "a generator of tuples (source, dists)" (shortest_path.py:82-96), not a dict
-    // keyed by source — iterating `for source, dists in shortest_path_length(H)` unpacks tuples.
-    let all = hypergraph_rs::algorithms::shortest_path::shortest_path_length(&H.inner);
-    let out = PyList::empty(py);
-    for (src, dist) in all {
-        if let Some(o) = H.node_ids.get_obj(py, &src) {
-            let dists = node_f64_dict(py, dist, &H.node_ids)?;
-            out.append((o, dists))?;
-        }
-    }
-    Ok(out.unbind())
 }
 
 /// Whether `h` has a maximal edge of `min_size + exclude_min_size` or more members, the faces
@@ -685,15 +606,12 @@ fn simplicial_fraction<'py>(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(pyo3::wrap_pyfunction!(dynamical_assortativity, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(degree_assortativity, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(clique_eigenvector_centrality, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(katz_centrality, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(clustering_coefficient, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(local_clustering_coefficient, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(two_node_clustering_coefficient, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(is_connected, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(connected_components, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(largest_connected_component, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(largest_connected_hypergraph, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(number_connected_components, m)?)?;
@@ -712,7 +630,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         single_source_shortest_path_length,
         m
     )?)?;
-    m.add_function(pyo3::wrap_pyfunction!(shortest_path_length, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(edit_simpliciality, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(simplicial_edit_distance, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(face_edit_simpliciality, m)?)?;

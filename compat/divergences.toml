@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 66 entries. First measured against XGI 0.10.2
+# both libraries. 62 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -32,7 +32,10 @@
 # exact simpliciality pass
 # (docs/superpowers/specs/evidence/2026-12-01-simpliciality-exact.md) added D86.
 # The layout pass (docs/superpowers/specs/evidence/2026-12-01-layout-parity.md)
-# retired D21, reworded D37 and added D87.
+# retired D21, reworded D37 and added D87, and the return-types pass
+# (docs/superpowers/specs/evidence/2026-12-01-return-types-parity.md) retired
+# D24, D25, D36 and D37, reworded D1-ripple and added D88. The drawing pass
+# (docs/superpowers/specs/evidence/2026-12-01-drawing-parity.md) retired D39.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -53,11 +56,11 @@
 #
 [[divergence]]
 id = "D1-ripple"
-api = "normalized_hypergraph_laplacian(H, sparse=False)"
-ours = "Edge-axis zero-guard yields a finite matrix when a size-0 edge is present."
-xgi = "np.diag(1/De) with De=0 gives inf, then 0*inf=nan: an all-NaN matrix. With an ONLY-empty-edge graph xgi raises ValueError instead."
+api = "normalized_hypergraph_laplacian(H) when H has an empty edge"
+ours = "The empty edge adds nothing: its column of the incidence matrix is zero, so the Laplacian is XGI's for H without that edge, sparse or dense, with no warning. With no nodes and only empty edges, the empty 0 x 0 matrix that XGI gives for a network without nodes."
+xgi = "1 / De is infinite for the empty edge: the dense matrix (sparse=False) is all NaN, and the sparse one is finite (the product never reaches the empty column) with a RuntimeWarning for the division. With no nodes and only empty edges, ValueError from the product of the 0 x 0 incidence matrix with the 1 x 1 edge weights."
 class = "upstream-bug"
-reason = "Deliberate zero-guard (laplacian.rs). Only the default sparse=True path agrees; sparse=False diverges NaN-vs-finite."
+reason = "The Laplacian sums a term over each edge's members, and an empty edge has none; XGI's NaN is 0 * inf, not the formula. The guard is the one change from XGI's code in linalg/laplacian_matrix.py. Measured again on XGI 1.1's code by the 2026-12-01 return-types pass."
 [[divergence]]
 id = "D5"
 api = "to_bipartite_edgelist(H) for a Hypergraph, SimplicialComplex or DiHypergraph, and to_bipartite_pandas_dataframe(H)"
@@ -122,20 +125,6 @@ xgi = "classic.py:264 asserts end >= start unconditionally: bare AssertionError.
 class = "divergence"
 reason = "The Rust port has no equivalent assertion. A caller relying on the call to validate max_order sees success-with-wrong-result instead of a raise."
 [[divergence]]
-id = "D24"
-api = "powerset(iterable, ...)"
-ours = "Materialized list: len() works, re-iterable."
-xgi = "itertools.chain: len() raises TypeError, single-use (second list() is empty)."
-class = "divergence"
-reason = "Documented deviation (utils.rs:59-61). No ported test checks the return type or re-iteration."
-[[divergence]]
-id = "D25"
-api = "connected_components(H)"
-ours = "Materialized list[set]; len() works; next() raises TypeError ('list' is not an iterator)."
-xgi = "Generator of sets; len() raises."
-class = "divergence"
-reason = "Stated plainly in algorithms.rs:21. Component order matched in the case tested; only the container and its laziness differ."
-[[divergence]]
 id = "D27"
 api = "Hypergraph._node / _edge / _node_attr / _edge_attr and the same on DiHypergraph (the outer dicts)"
 ours = "Built on each access: `del H._node['test']` leaves the node in place, `H._edge[None] = {1}` is not refused, and `H._edge_attr[e] = {...}` does not replace e's dict. Each node's and edge's dict inside them, and `H._net_attr`, are the network's own, so `H._node_attr[n]['k'] = v` and `del H._net_attr['k']` take effect."
@@ -163,27 +152,6 @@ ours = "A distinct class: `xgi.exception.XGIError is hypergraph_rs.exception.XGI
 xgi = "Its own XGIError."
 class = "divergence"
 reason = "Cross-cutting: every `except xgi.exception.XGIError:` written against real xgi lets ours escape uncaught. Harmless for a full import-swap, fatal for a partial one. Means 'raises XGIError' is nowhere in this register a parity statement by itself."
-[[divergence]]
-id = "D36"
-api = "adjacency_matrix / degree_matrix / incidence_matrix / clique_motif_matrix"
-ours = "dtype float64 on every path, weighted or not."
-xgi = "dtype int64 for the unweighted matrices and for adjacency_matrix(weighted=True); incidence_matrix(weight=f) takes the dtype of f's values (int64 for int weights, float64 for float weights)."
-class = "divergence"
-reason = "Silent: values agree, dtype does not. Breaks integer-indexing and exact-equality downstream. Re-measured 2026-11-30 against XGI 1.1: incidence_matrix with float weights now agrees (float64 on both); every other path still differs."
-[[divergence]]
-id = "D37"
-api = "katz_centrality / intersection_profile return containers"
-ours = "centralities are Python float; intersection_profile is csr_array."
-xgi = "numpy.float64 centralities; csc_array."
-class = "divergence"
-reason = "Same family as D24/D25 — the value is right, the container or scalar type is not. Enumerated sites verified individually; other members of this family may exist and should be swept before T1 closes. circular_layout left the family in the 2026-12-01 layout pass, which ported XGI's layouts."
-[[divergence]]
-id = "D39"
-api = "draw / draw_nodes / draw_hyperedges"
-ours = "draw_nodes and draw_hyperedges are literal aliases of draw (`_require_mpl(lambda *a, **k: draw(*a, **k))`): all three render the whole scene identically (measured on the same fixture, each on its own Axes: 0 patches, 4 lines) and return a bare `Axes`. `ax, collections = hrs.draw(H)` raises `TypeError: cannot unpack non-iterable Axes object`. All three carry the wrapper's `(*args, **kwargs)` signature — draw_nodes/draw_hyperedges expose none of their own per-element styling kwargs."
-xgi = "Three distinct functions. `draw` returns `(ax, (node_collection, dyad_collection, edge_collection))`; `draw_nodes` returns `(ax, node_collection)` and renders only nodes; `draw_hyperedges` returns `(ax, (dyad_collection, edge_collection))` and renders only dyads/hyperedges — each with its own 10-15 styling kwargs (node_fc, node_size, dyad_color, edge_fc, ...)."
-class = "divergence"
-reason = "Measured with matplotlib installed in this repo's .venv against xgi 0.10.2, closing evidence-doc gap 2 (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md §7): 'not re-run (matplotlib), so not in the TOML; verify then add as a D37 sibling.' Same tuple-vs-bare-value family as D37/D24/D25 — the value is right (all three do draw something), the container and the per-symbol behaviour are not. compat/partial_symbols.toml's three `env`-class entries recorded only the missing-matplotlib ImportError path and claimed no other divergence existed; this entry is the call-site divergence that claim denied."
 [[divergence]]
 id = "D40"
 api = "DiHypergraph.nodes.duplicate_groups / DiHypergraph.edges.duplicate_groups"
@@ -535,3 +503,10 @@ ours = "The phantom nodes skip every id equal to a node's, so the projection has
 xgi = "Phantom ids start one past the largest int node id, or at 0, and take no account of other node ids: the same hypergraph projects to 4 nodes, nodes 0 and 1 relabelled bipartite='hyperedge', with 2 self-loops, so each of those nodes is laid out as its edge's barycenter."
 class = "upstream-bug"
 reason = "The phantom nodes stand for the edges and are meant to be new nodes; a node that is also a phantom node is a different graph from the one the layout describes. Found by the 2026-12-01 layout pass."
+[[divergence]]
+id = "D88"
+api = "spectral_clustering(H, k, max_iter, seed) and communities.spectral._kmeans(X, k, max_iter, seed)"
+ours = "Lloyd's k-means from XGI's Forgy centroids: each centroid is its cluster's mean in every dimension, the loop stops when an assignment repeats the one before it, the empty clusters take the vectors farthest from their centroids, and k=1 labels every node 0. _kmeans([[0, 10], [0, 11], [10, 0], [11, 0]], 2) gives {0: 0, 1: 0, 2: 1, 3: 1} for every seed. spectral_clustering with k equal to the number of nodes uses the full eigendecomposition. The random draws, the first assignment, the numpy.int64 labels and the errors are XGI's."
+xgi = "Each centroid is np.mean of its cluster without an axis, one number on the diagonal; the stopping test compares with random initial labels that are never updated, so the loop runs max_iter rounds; k=1 labels every node 1; an empty cluster's centroid is NaN, with a RuntimeWarning. The same _kmeans gives {0: 0, 1: 1, 2: 0, 3: 1} for seed 0 and one cluster for seeds 1 and 2. spectral_clustering with k equal to the number of nodes raises TypeError from eigsh."
+class = "upstream-bug"
+reason = "XGI's docstrings describe k-means and clusters that begin at 0, and raise only for more clusters than nodes; the code averages each cluster into a scalar and never updates its stopping test. The corrected algorithm keeps every random draw, so a Generator seed advances as in XGI. Found by the 2026-12-01 return-types pass."

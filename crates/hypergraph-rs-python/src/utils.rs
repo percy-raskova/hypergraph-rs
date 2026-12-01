@@ -1,17 +1,11 @@
-//! `utils` bindings (plan Task 12c) — over Phase 6's `utils/` core module: `dual_dict`,
-//! `powerset`, `subfaces`, `get_network_type`. `convert_labels_to_integers` and `IDDict` live in
-//! pure Python (`python/hypergraph_rs/utils/__init__.py`, Task 1). Deferred: the ~10
-//! numeric/network utils + `crest_r` + `Trie` (Python-side stubs, unchanged by this task).
+//! `utils` bindings — over the core's `utils` module: `dual_dict`, `subfaces`,
+//! `get_network_type`. `powerset`, `convert_labels_to_integers`, `IDDict` and the other utilities
+//! are XGI's code in Python (`python/hypergraph_rs/utils/`).
 //!
-//! `dual_dict`/`powerset`/`subfaces` operate on arbitrary hashables that are NOT necessarily
-//! tied to any `PyHypergraph` (e.g. `xgi.powerset([1, 2, 3])`), so each call builds a
-//! throwaway `PyIdMap` purely to bridge Python ids through the core's `String`-keyed
-//! implementation for the duration of the call.
-//!
-//! **Signature note (Task 6 finding, still true):** XGI's positional order is
-//! `powerset(iterable, include_empty, include_full, include_singletons, max_size)`; the core
-//! Rust signature is `(items, include_empty, include_singletons, include_full, max_size)` —
-//! `include_full`/`include_singletons` swapped. This binding accepts XGI's order and remaps.
+//! `dual_dict`/`subfaces` operate on arbitrary hashables that are NOT necessarily tied to any
+//! `PyHypergraph` (e.g. `xgi.subfaces([[1, 2, 3]])`), so each call builds a throwaway `PyIdMap`
+//! purely to bridge Python ids through the core's `String`-keyed implementation for the duration
+//! of the call.
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyTuple};
@@ -50,46 +44,6 @@ fn dual_dict(py: Python<'_>, edge_dict: Bound<'_, PyDict>) -> PyResult<Py<PyDict
             }
         }
         out.set_item(node_obj, set)?;
-    }
-    Ok(out.unbind())
-}
-
-/// `xgi.powerset(iterable, include_empty=False, include_full=False, include_singletons=True,
-/// max_size=None)` — returns a `list` of `tuple`s (core `chain.from_iterable(combinations(...))`
-/// is XGI's lazy equivalent; a materialized `list` is an accepted, documented deviation).
-#[pyfunction]
-#[pyo3(signature = (iterable, include_empty=false, include_full=false, include_singletons=true, max_size=None))]
-fn powerset(
-    py: Python<'_>,
-    iterable: Bound<'_, PyAny>,
-    include_empty: bool,
-    include_full: bool,
-    include_singletons: bool,
-    max_size: Option<usize>,
-) -> PyResult<Py<PyList>> {
-    let mut ids = PyIdMap::new();
-    let mut items = Vec::new();
-    for it in iterable.try_iter()? {
-        items.push(ids.intern(&it?)?);
-    }
-    // Core signature order is (items, include_empty, include_singletons, include_full, max_size)
-    // — swapped from XGI's positional order (see module doc).
-    let subsets = core_utils::powerset(
-        &items,
-        include_empty,
-        include_singletons,
-        include_full,
-        max_size,
-    );
-    let out = PyList::empty(py);
-    for subset in subsets {
-        let mut items_py = Vec::with_capacity(subset.len());
-        for k in &subset {
-            if let Some(obj) = ids.get_obj(py, k) {
-                items_py.push(obj);
-            }
-        }
-        out.append(PyTuple::new(py, items_py)?)?;
     }
     Ok(out.unbind())
 }
@@ -167,7 +121,6 @@ fn update_uid_counter(H: &Bound<'_, PyAny>, idx: &Bound<'_, PyAny>) -> PyResult<
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(update_uid_counter, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(dual_dict, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(powerset, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(subfaces, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(get_network_type, m)?)?;
     Ok(())

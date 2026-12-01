@@ -88,25 +88,6 @@ def test_manifest_exposes_the_detail() -> None:
     assert _manifest()["partial_symbols"] == _authored()
 
 
-def _expected(site_fragment: str) -> type[BaseException]:
-    """The exception type the register claims for this site."""
-    import builtins
-
-    entries = [e for e in _authored() if site_fragment in e["site"]]
-    assert len(entries) == 1, f"{site_fragment}: {len(entries)} entries, want 1"
-    return getattr(builtins, entries[0]["exception"])
-
-
-def test_degree_assortativity_exact_false_still_raises() -> None:
-    """A direct pin: when this stops raising, the entry must be deleted."""
-    import hypergraph_rs as hrs
-
-    H = hrs.Hypergraph()
-    H.add_edges_from([["a", "b"], ["b", "c"], ["a", "c"]])
-    with pytest.raises(_expected("algorithms.rs"), match="call with exact=True"):
-        hrs.degree_assortativity(H, exact=False)
-
-
 def test_every_entry_carries_a_taxonomy_class() -> None:
     """The nine-class set is closed and shared with exclusions.toml; a register
     outside it cannot be joined against the others."""

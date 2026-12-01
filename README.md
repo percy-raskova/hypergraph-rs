@@ -145,10 +145,10 @@ and checks it against XGI, pinned at exactly 1.1: run it with `mise run py:gate`
 published to PyPI.
 
 The copied tests in `tests/ported` carry XGI's license in `tests/ported/LICENSE-XGI.md`. The
-known differences from XGI are measured in `compat/divergences.toml`. Three parts of XGI 1.1
-are not mirrored yet, each the subject of a later plan: the online data loaders, user-defined
-statistics (`nodestat_func` and its siblings), and XGI's documentation examples run as tests.
-Drawing with matplotlib and `xgi.skill` are out of scope. `CHANGELOG.md` lists the rest.
+known differences from XGI are measured in `compat/divergences.toml`. The matplotlib drawing
+functions are XGI's code and need matplotlib and networkx (the `mpl` extra). Three parts of XGI
+1.1 are not mirrored yet: the online data loaders, `xgi.skill`, and XGI's documentation examples
+run as tests. `CHANGELOG.md` lists the rest.
 
 ## Bevy
 

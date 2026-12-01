@@ -13,21 +13,9 @@ const SEED_TYPE_MESSAGE: &str = "seed must be None, an int or a numpy.random.Gen
 /// consume a Generator); anything else -> `TypeError`. Never returns `None`, so the core's own
 /// `None` (seed 0) is not reached from Python.
 pub(crate) fn extract_seed(seed: Option<&Bound<'_, PyAny>>) -> PyResult<Option<u64>> {
-    read_seed(seed, true)
-}
-
-/// The same checks as [`extract_seed`], without drawing from a `Generator`: for a path that never uses
-/// the seed. XGI's exact `degree_assortativity` hands the seed to `default_rng`, which refuses a bad
-/// type or value but leaves a `Generator` as it was.
-pub(crate) fn check_seed(seed: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
-    read_seed(seed, false).map(|_| ())
-}
-
-fn read_seed(seed: Option<&Bound<'_, PyAny>>, draw: bool) -> PyResult<Option<u64>> {
     let obj = match seed {
         Some(obj) if !obj.is_none() => obj,
-        _ if draw => return Python::attach(fresh_seed).map(Some),
-        _ => return Ok(None),
+        _ => return Python::attach(fresh_seed).map(Some),
     };
     let py = obj.py();
     if obj.hasattr("__index__")? {
@@ -38,9 +26,6 @@ fn read_seed(seed: Option<&Bound<'_, PyAny>>, draw: bool) -> PyResult<Option<u64
     }
     let generator = py.import("numpy.random")?.getattr("Generator")?;
     if obj.is_instance(&generator)? {
-        if !draw {
-            return Ok(None);
-        }
         let draw: u64 = obj
             .call_method1("integers", (0_u64, u64::from(u32::MAX)))?
             .call_method0("__index__")?
