@@ -1,12 +1,13 @@
-"""Matplotlib-based drawing for backward compat with XGI (spec §6.3).
+"""Drawing (mirrors xgi/drawing/__init__.py).
 
-OPTIONAL FEATURE: requires ``pip install 'hypergraph-rs[mpl]'``.
-Primary viz pathway is the scene-graph via ``H.render()`` (matplotlib-free).
-
-The layout functions are XGI's code (``drawing/layout.py``); the force-directed ones need networkx
-(``pip install 'hypergraph-rs[networkx]'``), as in XGI.
+The layouts (``layout.py``) and the matplotlib drawing functions (``draw.py``, ``draw_utils.py``) are XGI's
+code over the library's networks. matplotlib is optional (``pip install 'hypergraph-rs[mpl]'``, which brings
+networkx for the default layouts too): without it the package imports, the layouts work, and each drawing
+function raises ``ImportError`` naming the extra when it is called. The force-directed layouts need networkx
+(``pip install 'hypergraph-rs[networkx]'``), as in XGI. For a picture without matplotlib, ``H.render()``
+gives the library's own scene graph.
 """
-from .._deferred import make_deferred
+
 from .layout import (
     barycenter_kamada_kawai_layout,
     barycenter_spring_layout,
@@ -20,66 +21,7 @@ from .layout import (
     weighted_barycenter_spring_layout,
 )
 
-try:
-    import matplotlib.pyplot as plt  # noqa: F401
-
-    HAS_MPL = True
-except ImportError:
-    HAS_MPL = False
-
-
-def _require_mpl(fn):
-    def wrapper(*args, **kwargs):
-        if not HAS_MPL:
-            raise ImportError(
-                "matplotlib drawing requires the `mpl` extra: `pip install 'hypergraph-rs[mpl]'`. "
-                "For matplotlib-free rendering, use `H.render()` for a scene-graph."
-            )
-        return fn(*args, **kwargs)
-
-    wrapper.__name__ = fn.__name__
-    return wrapper
-
-
-@_require_mpl
-def draw(H, pos=None, ax=None, **kwargs):
-    """Draw a Hypergraph with matplotlib (XGI ``xgi.draw`` parity). Layout is computed in Rust
-    (deterministic); matplotlib is a pure renderer over the scene-graph."""
-    import matplotlib.pyplot as plt
-
-    scene = H.render("hyperedge_aware")
-    ax = ax or plt.subplots()[1]
-    for he in scene["hyperedges"]:
-        geometry = he.get("geometry") or {}
-        pts = geometry.get("points") or geometry.get("control_points") or []
-        if pts:
-            ax.fill([p[0] for p in pts], [p[1] for p in pts], alpha=0.2)
-    for node in scene["nodes"]:
-        ax.plot(node["x"], node["y"], "o")
-    return ax
-
-
-draw_nodes = _require_mpl(lambda *a, **k: draw(*a, **k))
-draw_hyperedges = _require_mpl(lambda *a, **k: draw(*a, **k))
-draw_simplices = make_deferred("draw_simplices")
-draw_node_labels = make_deferred("draw_node_labels")
-draw_hyperedge_labels = make_deferred("draw_hyperedge_labels")
-draw_multilayer = make_deferred("draw_multilayer")
-draw_bipartite = make_deferred("draw_bipartite")
-draw_undirected_dyads = make_deferred("draw_undirected_dyads")
-draw_directed_dyads = make_deferred("draw_directed_dyads")
-
-__all__ = [
-    "random_layout",
-    "pairwise_spring_layout",
-    "barycenter_spring_layout",
-    "weighted_barycenter_spring_layout",
-    "pca_transform",
-    "circular_layout",
-    "spiral_layout",
-    "barycenter_kamada_kawai_layout",
-    "bipartite_spring_layout",
-    "edge_positions_from_barycenters",
+_DRAW = [
     "draw",
     "draw_nodes",
     "draw_hyperedges",
@@ -92,16 +34,44 @@ __all__ = [
     "draw_directed_dyads",
 ]
 
-# XGI's submodules, at XGI's import paths (``xgi.drawing.<module>``). Each re-exports the names
-# above, so it is imported last. Importing ``drawing.draw`` binds the package's ``draw`` to that
-# module; XGI's package then star-imports the module, so ``xgi.drawing.draw`` is the function, and
-# so it is here.
-# (``from . import draw`` would find the function and load nothing, hence ``import_module``.)
-from importlib import import_module as _import_module  # noqa: E402
+try:
+    import matplotlib  # noqa: F401
 
-from . import draw_utils  # noqa: E402,F401
+    HAS_MPL = True
+except ImportError:
+    HAS_MPL = False
 
-_draw = draw
-_import_module(".draw", __name__)
-draw = _draw
-del _draw, _import_module
+
+def _requires_mpl(name):
+    def missing(*args, **kwargs):
+        raise ImportError(
+            f"{name} draws with matplotlib, an optional extra: `pip install 'hypergraph-rs[mpl]'`. "
+            "For a picture without matplotlib, use `H.render()` for a scene graph."
+        )
+
+    missing.__name__ = missing.__qualname__ = name
+    return missing
+
+
+if HAS_MPL:
+    # XGI's submodules, at XGI's import paths. XGI's package star-imports ``draw.py``, so
+    # ``xgi.drawing.draw`` is the function, not the module; the star import below rebinds it so.
+    from . import draw_utils  # noqa: F401
+    from .draw import *  # noqa: F401,F403
+else:
+    for _name in _DRAW:
+        globals()[_name] = _requires_mpl(_name)
+    del _name
+
+__all__ = [
+    "random_layout",
+    "pairwise_spring_layout",
+    "barycenter_spring_layout",
+    "weighted_barycenter_spring_layout",
+    "pca_transform",
+    "circular_layout",
+    "spiral_layout",
+    "barycenter_kamada_kawai_layout",
+    "bipartite_spring_layout",
+    "edge_positions_from_barycenters",
+] + _DRAW

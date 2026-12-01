@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 63 entries. First measured against XGI 0.10.2
+# both libraries. 62 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -34,7 +34,8 @@
 # The layout pass (docs/superpowers/specs/evidence/2026-12-01-layout-parity.md)
 # retired D21, reworded D37 and added D87, and the return-types pass
 # (docs/superpowers/specs/evidence/2026-12-01-return-types-parity.md) retired
-# D24, D25, D36 and D37, reworded D1-ripple and added D88.
+# D24, D25, D36 and D37, reworded D1-ripple and added D88. The drawing pass
+# (docs/superpowers/specs/evidence/2026-12-01-drawing-parity.md) retired D39.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -151,13 +152,6 @@ ours = "A distinct class: `xgi.exception.XGIError is hypergraph_rs.exception.XGI
 xgi = "Its own XGIError."
 class = "divergence"
 reason = "Cross-cutting: every `except xgi.exception.XGIError:` written against real xgi lets ours escape uncaught. Harmless for a full import-swap, fatal for a partial one. Means 'raises XGIError' is nowhere in this register a parity statement by itself."
-[[divergence]]
-id = "D39"
-api = "draw / draw_nodes / draw_hyperedges"
-ours = "draw_nodes and draw_hyperedges are literal aliases of draw (`_require_mpl(lambda *a, **k: draw(*a, **k))`): all three render the whole scene identically (measured on the same fixture, each on its own Axes: 0 patches, 4 lines) and return a bare `Axes`. `ax, collections = hrs.draw(H)` raises `TypeError: cannot unpack non-iterable Axes object`. All three carry the wrapper's `(*args, **kwargs)` signature — draw_nodes/draw_hyperedges expose none of their own per-element styling kwargs."
-xgi = "Three distinct functions. `draw` returns `(ax, (node_collection, dyad_collection, edge_collection))`; `draw_nodes` returns `(ax, node_collection)` and renders only nodes; `draw_hyperedges` returns `(ax, (dyad_collection, edge_collection))` and renders only dyads/hyperedges — each with its own 10-15 styling kwargs (node_fc, node_size, dyad_color, edge_fc, ...)."
-class = "divergence"
-reason = "Measured with matplotlib installed in this repo's .venv against xgi 0.10.2, closing evidence-doc gap 2 (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md §7): 'not re-run (matplotlib), so not in the TOML; verify then add as a D37 sibling.' Same tuple-vs-bare-value family as D37/D24/D25 — the value is right (all three do draw something), the container and the per-symbol behaviour are not. compat/partial_symbols.toml's three `env`-class entries recorded only the missing-matplotlib ImportError path and claimed no other divergence existed; this entry is the call-site divergence that claim denied."
 [[divergence]]
 id = "D40"
 api = "DiHypergraph.nodes.duplicate_groups / DiHypergraph.edges.duplicate_groups"

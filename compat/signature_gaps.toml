@@ -19,23 +19,3 @@
 # name = "*" covers every parameter of that kind on the subject; use it only where one reason
 # covers them all.
 
-[[gap]]
-subject = "draw"
-name = "*"
-kind = "missing"
-class = "divergence"
-reason = "D39: draw is a matplotlib wrapper with the signature (*args, **kwargs); none of XGI's 30 named parameters (H, pos, ax, node_fc, edge_fc, hull, ...) is its own."
-
-[[gap]]
-subject = "draw_nodes"
-name = "*"
-kind = "missing"
-class = "divergence"
-reason = "D39: draw_nodes is an alias of draw with the signature (*args, **kwargs); none of XGI's named styling parameters is its own."
-
-[[gap]]
-subject = "draw_hyperedges"
-name = "*"
-kind = "missing"
-class = "divergence"
-reason = "D39: draw_hyperedges is an alias of draw with the signature (*args, **kwargs); none of XGI's named styling parameters is its own."

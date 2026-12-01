@@ -113,14 +113,6 @@
       "xgi": "Its own XGIError."
     },
     {
-      "api": "draw / draw_nodes / draw_hyperedges",
-      "class": "divergence",
-      "id": "D39",
-      "ours": "draw_nodes and draw_hyperedges are literal aliases of draw (`_require_mpl(lambda *a, **k: draw(*a, **k))`): all three render the whole scene identically (measured on the same fixture, each on its own Axes: 0 patches, 4 lines) and return a bare `Axes`. `ax, collections = hrs.draw(H)` raises `TypeError: cannot unpack non-iterable Axes object`. All three carry the wrapper's `(*args, **kwargs)` signature \u2014 draw_nodes/draw_hyperedges expose none of their own per-element styling kwargs.",
-      "reason": "Measured with matplotlib installed in this repo's .venv against xgi 0.10.2, closing evidence-doc gap 2 (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md \u00a77): 'not re-run (matplotlib), so not in the TOML; verify then add as a D37 sibling.' Same tuple-vs-bare-value family as D37/D24/D25 \u2014 the value is right (all three do draw something), the container and the per-symbol behaviour are not. compat/partial_symbols.toml's three `env`-class entries recorded only the missing-matplotlib ImportError path and claimed no other divergence existed; this entry is the call-site divergence that claim denied.",
-      "xgi": "Three distinct functions. `draw` returns `(ax, (node_collection, dyad_collection, edge_collection))`; `draw_nodes` returns `(ax, node_collection)` and renders only nodes; `draw_hyperedges` returns `(ax, (dyad_collection, edge_collection))` and renders only dyads/hyperedges \u2014 each with its own 10-15 styling kwargs (node_fc, node_size, dyad_color, edge_fc, ...)."
-    },
-    {
       "api": "DiHypergraph.nodes.duplicate_groups / DiHypergraph.edges.duplicate_groups",
       "class": "upstream-bug",
       "id": "D40",
@@ -531,24 +523,12 @@
         "reason": "deferred: load_hypergraphx_data (online loader, certificates checked by default) is a plan of its own. Its module hypergraph_rs.readwrite.hypergraphx_data exists at XGI's import path, but exports the deferred stub."
       },
       {
-        "class": "divergence",
-        "path": "drawing/test_draw.py",
-        "reason": "Not a pixel-comparison file (no test here uses @mpl_image_compare; that description was inaccurate). Measured per-test: 8 of 16 tests (test_draw, test_draw_nodes, test_draw_nodes_fc_cmap, test_draw_nodes_interp, test_draw_hyperedges, test_draw_hyperedges_fc_cmap, test_draw_hyperedges_ec, test_draw_hypergraph_hull) fail with `TypeError: cannot unpack non-iterable Axes object` \u2014 draw/draw_nodes/draw_hyperedges ARE bound-partial per the manifest, they just diverge from xgi's tuple return (D39, compat/divergences.toml). `divergence`, not `deferred-symbol`, is the class consistent with that (tools/taxonomy.py). The other 7 (test_draw_simplices, test_draw_multilayer, test_draw_bipartite, test_draw_bipartite_with_str_labels_and_isolated_nodes, test_draw_undirected_dyads, test_draw_directed_dyads, test_issue_515) do exercise genuinely deferred symbols (draw_simplices/draw_multilayer/draw_bipartite/draw_undirected_dyads/draw_directed_dyads, \u00a7A ledger). test_issue_499 passes on its own but is swept up in the file-level exclusion. Scene-graph tests (spec \u00a79.3) cover the drawable content directly."
-      },
-      {
-        "class": "upstream-private",
-        "path": "drawing/test_draw_utils.py",
-        "reason": "imports private _CCW_sort/_draw_arg_to_arr/_interp_draw_arg (no phase built them); replaced by scene-graph tests (spec \u00a79.3)."
-      },
-      {
         "class": "out-of-scope",
         "path": "test_import_time.py",
         "reason": "asserts xgi package import-time budget; not a semantic conformance test."
       }
     ],
     "invisible_test_counts": {
-      "drawing/test_draw.py": 18,
-      "drawing/test_draw_utils.py": 3,
       "readwrite/test_ahorn_data.py": 18,
       "readwrite/test_bigg_data.py": 3,
       "readwrite/test_hypergraphx_data.py": 18,
@@ -783,7 +763,7 @@
     {
       "class": "env",
       "exception": "ImportError",
-      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time. xgi 0.10.2 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host xgi at all. This entry records the raise-on-missing-matplotlib path only \u2014 it is NOT the only divergence: with matplotlib present, the call site itself diverges too (draw returns a bare Axes where xgi returns a tuple; see D39, compat/divergences.toml).",
+      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw is XGI's code (drawing/draw.py) and behaves as XGI's does.",
       "site": "hypergraph_rs.drawing",
       "symbol": "draw",
       "trigger": "any call in an environment without matplotlib installed"
@@ -791,7 +771,7 @@
     {
       "class": "env",
       "exception": "ImportError",
-      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time. xgi 0.10.2 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host xgi at all. This entry records the raise-on-missing-matplotlib path only \u2014 it is NOT the only divergence: with matplotlib present, draw_nodes is a literal alias of draw, not xgi's dedicated node-only renderer (see D39, compat/divergences.toml).",
+      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_nodes is XGI's code (drawing/draw.py) and behaves as XGI's does.",
       "site": "hypergraph_rs.drawing",
       "symbol": "draw_nodes",
       "trigger": "any call in an environment without matplotlib installed"
@@ -799,9 +779,65 @@
     {
       "class": "env",
       "exception": "ImportError",
-      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time. xgi 0.10.2 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host xgi at all. This entry records the raise-on-missing-matplotlib path only \u2014 it is NOT the only divergence: with matplotlib present, draw_hyperedges is a literal alias of draw, not xgi's dedicated hyperedges-only renderer (see D39, compat/divergences.toml).",
+      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_hyperedges is XGI's code (drawing/draw.py) and behaves as XGI's does.",
       "site": "hypergraph_rs.drawing",
       "symbol": "draw_hyperedges",
+      "trigger": "any call in an environment without matplotlib installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_simplices is XGI's code (drawing/draw.py) and behaves as XGI's does.",
+      "site": "hypergraph_rs.drawing",
+      "symbol": "draw_simplices",
+      "trigger": "any call in an environment without matplotlib installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_node_labels is XGI's code (drawing/draw.py) and behaves as XGI's does.",
+      "site": "hypergraph_rs.drawing",
+      "symbol": "draw_node_labels",
+      "trigger": "any call in an environment without matplotlib installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_hyperedge_labels is XGI's code (drawing/draw.py) and behaves as XGI's does.",
+      "site": "hypergraph_rs.drawing",
+      "symbol": "draw_hyperedge_labels",
+      "trigger": "any call in an environment without matplotlib installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_multilayer is XGI's code (drawing/draw.py) and behaves as XGI's does.",
+      "site": "hypergraph_rs.drawing",
+      "symbol": "draw_multilayer",
+      "trigger": "any call in an environment without matplotlib installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_bipartite is XGI's code (drawing/draw.py) and behaves as XGI's does.",
+      "site": "hypergraph_rs.drawing",
+      "symbol": "draw_bipartite",
+      "trigger": "any call in an environment without matplotlib installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_undirected_dyads is XGI's code (drawing/draw.py) and behaves as XGI's does.",
+      "site": "hypergraph_rs.drawing",
+      "symbol": "draw_undirected_dyads",
+      "trigger": "any call in an environment without matplotlib installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_directed_dyads is XGI's code (drawing/draw.py) and behaves as XGI's does.",
+      "site": "hypergraph_rs.drawing",
+      "symbol": "draw_directed_dyads",
       "trigger": "any call in an environment without matplotlib installed"
     }
   ],
@@ -841,15 +877,15 @@
     "dispatch_stat": "bound",
     "download_xgi_data": "deferred",
     "draw": "bound-partial",
-    "draw_bipartite": "deferred",
-    "draw_directed_dyads": "deferred",
-    "draw_hyperedge_labels": "deferred",
+    "draw_bipartite": "bound-partial",
+    "draw_directed_dyads": "bound-partial",
+    "draw_hyperedge_labels": "bound-partial",
     "draw_hyperedges": "bound-partial",
-    "draw_multilayer": "deferred",
-    "draw_node_labels": "deferred",
+    "draw_multilayer": "bound-partial",
+    "draw_node_labels": "bound-partial",
     "draw_nodes": "bound-partial",
-    "draw_simplices": "deferred",
-    "draw_undirected_dyads": "deferred",
+    "draw_simplices": "bound-partial",
+    "draw_undirected_dyads": "bound-partial",
     "dual_dict": "bound",
     "dynamical_assortativity": "bound",
     "edge_neighborhood": "bound",

@@ -40,10 +40,12 @@ LAYOUT_DOC = EVIDENCE_DIR / "2026-12-01-layout-parity.md"
 """The 2026-12-01 layout pass: the text of the entries it reworded or added. It wins over SIMPLICIALITY_DOC."""
 RETURN_TYPES_DOC = EVIDENCE_DIR / "2026-12-01-return-types-parity.md"
 """The 2026-12-01 return-types pass: the text of the entries it reworded or added. It wins over LAYOUT_DOC."""
+DRAWING_DOC = EVIDENCE_DIR / "2026-12-01-drawing-parity.md"
+"""The 2026-12-01 drawing pass: it retired D39 and touched no other entry."""
 
 RETIRED = {
     "D2", "D3", "D4", "D11", "D14", "D17", "D20", "D21", "D22", "D23", "D24", "D25", "D26", "D28", "D29",
-    "D31", "D33", "D34", "D36", "D37", "D38", "D49",
+    "D31", "D33", "D34", "D36", "D37", "D38", "D39", "D49",
 }
 """Entries retired because XGI 1.1 now agrees with the library: D11, D14 and D17 by the XGI 1.1 pass, D34
 (cleanup's return value) by the 2026-11-30 parity audit, D26 (stats froze their ids), D29 (stat docstrings)
@@ -57,13 +59,12 @@ pass closed D28 (a network made a new view, and a view a new stat, on each acces
 2026-12-01 layout pass closed D21 (bipartite_spring_layout was not force-directed) by porting XGI's layouts. The
 2026-12-01 return-types pass closed D24 (powerset was a list), D25 (connected_components was a list), D36 (the
 matrices were float64) and D37 (katz_centrality gave Python floats, intersection_profile a csr_array) by
-returning XGI's types."""
+returning XGI's types. The 2026-12-01 drawing pass closed D39 (draw_nodes and draw_hyperedges were aliases of a
+scene-graph draw) by porting XGI's drawing functions."""
 
-# D39 (draw/draw_nodes/draw_hyperedges return shape) was found AFTER the
-# evidence document froze: the document's §7 gap 2 anticipated it in prose
-# ("verify then add as a D37 sibling") but never carried it in the
-# Ready-to-paste TOML block, so it has no counterpart to compare text against.
-NO_EVIDENCE_COUNTERPART = {"D39"}
+# Shipped entries with no evidence block to compare text against. D39 (draw/draw_nodes/draw_hyperedges
+# return shape) was one, found after the first evidence document froze; the drawing pass retired it.
+NO_EVIDENCE_COUNTERPART: set[str] = set()
 
 
 def _register() -> list[dict]:
@@ -98,9 +99,9 @@ def test_register_is_populated() -> None:
     overflow pass added 1; the attribute-store pass retired 5; the
     stat-caching pass retired 1; the exact simpliciality pass added 1; the
     layout pass retired 1 and added 1; the return-types pass retired 4 and
-    added 1."""
-    assert len(_register()) == 63, (
-        "the measured register is 63 entries; a short register reads as "
+    added 1; the drawing pass retired 1."""
+    assert len(_register()) == 62, (
+        "the measured register is 62 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -168,9 +169,10 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(SIMPLICIALITY_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(LAYOUT_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(RETURN_TYPES_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(DRAWING_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 63 shipped entries.
+    # Bounded: one pass over the 62 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -270,3 +272,9 @@ def test_the_layout_pass_names_every_entry_it_touched() -> None:
 def test_the_return_types_pass_names_every_entry_it_touched() -> None:
     """The 2026-12-01 return-types pass's block holds exactly the entries it reworded or added."""
     assert {e["id"] for e in _evidence_entries(RETURN_TYPES_DOC)} == {"D1-ripple", "D88"}
+
+
+def test_the_drawing_pass_names_no_entry() -> None:
+    """The 2026-12-01 drawing pass retired D39 and added or reworded nothing."""
+    assert _evidence_entries(DRAWING_DOC) == []
+    assert "D39" in RETIRED

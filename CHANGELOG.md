@@ -20,6 +20,11 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Changed
 
+- **The drawing functions are XGI's code.** `draw`, `draw_nodes` and `draw_hyperedges` were the library's
+  scene graph drawn with matplotlib (`draw_nodes` and `draw_hyperedges` were aliases of `draw`); they and the
+  seven that were deferred now run XGI's `drawing/draw.py`, so each takes XGI's arguments, draws what XGI draws
+  and returns XGI's `(ax, collections)` (D39 retired). The `mpl` extra brings networkx for the default layouts.
+  Without matplotlib each raises `ImportError` naming the extra. `H.render()` is unchanged.
 - **The matrices, Laplacians and spectral clustering are XGI's code.** `incidence_matrix`, `adjacency_matrix`,
   `intersection_profile`, `degree_matrix`, `clique_motif_matrix` and the three Laplacians run XGI's
   `linalg/hypergraph_matrix.py` and `laplacian_matrix.py` over the library's networks, with the incidence
@@ -131,7 +136,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 63 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 62 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -154,13 +159,13 @@ and the sampling helpers of `generators::rng`); they come first.
   constructors), D43 (the generators ported in Python draw from numpy), D50 (the total is a Python `float`), D55
   (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are
   reworded. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the counter), D20, D21
-  (`bipartite_spring_layout`), D22, D23, D31 and D33 (the attribute store), D24, D25, D36 and D37 (result types),
+  (`bipartite_spring_layout`), D22, D23, D31 and D33 (the attribute store), D24, D25, D36 and D37 (result types), D39 (the drawing functions),
   D26, D28 (stat caching), D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went within 0.4.0. The
   evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
   `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md`,
   `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md`, `2026-12-01-generators-parity.md`,
   `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md`, `2026-12-01-stat-caching.md`,
-  `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md` and `2026-12-01-return-types-parity.md`.
+  `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md`, `2026-12-01-return-types-parity.md` and `2026-12-01-drawing-parity.md`.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
@@ -174,6 +179,8 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Added
 
+- **`draw_simplices`, `draw_node_labels`, `draw_hyperedge_labels`, `draw_multilayer`, `draw_bipartite`,
+  `draw_undirected_dyads` and `draw_directed_dyads`**, which were deferred stubs.
 - **`degree_assortativity(exact=False)`**, XGI's default, which raised `NotImplementedError`, and
   `algorithms.assortativity._choose_degrees`.
 - **`barycenter_spring_layout`, `weighted_barycenter_spring_layout`, `barycenter_kamada_kawai_layout`,
