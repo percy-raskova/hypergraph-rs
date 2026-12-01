@@ -41,6 +41,7 @@ LAYOUT_DOC = EVIDENCE_DIR / "2026-12-01-layout-parity.md"
 RETURN_TYPES_DOC = EVIDENCE_DIR / "2026-12-01-return-types-parity.md"
 """The 2026-12-01 return-types pass: the text of the entries it reworded or added. It wins over LAYOUT_DOC."""
 DRAWING_DOC = EVIDENCE_DIR / "2026-12-01-drawing-parity.md"
+LOADERS_DOC = EVIDENCE_DIR / "2026-12-01-online-loaders-parity.md"
 """The 2026-12-01 drawing pass: it retired D39 and touched no other entry."""
 
 RETIRED = {
@@ -99,9 +100,9 @@ def test_register_is_populated() -> None:
     overflow pass added 1; the attribute-store pass retired 5; the
     stat-caching pass retired 1; the exact simpliciality pass added 1; the
     layout pass retired 1 and added 1; the return-types pass retired 4 and
-    added 1; the drawing pass retired 1."""
-    assert len(_register()) == 62, (
-        "the measured register is 62 entries; a short register reads as "
+    added 1; the drawing pass retired 1; the online-loaders pass added 2."""
+    assert len(_register()) == 64, (
+        "the measured register is 64 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -170,6 +171,7 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(LAYOUT_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(RETURN_TYPES_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(DRAWING_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(LOADERS_DOC)})
     mismatches = []
     shipped_ids = set()
     # Bounded: one pass over the 62 shipped entries.
@@ -278,3 +280,8 @@ def test_the_drawing_pass_names_no_entry() -> None:
     """The 2026-12-01 drawing pass retired D39 and added or reworded nothing."""
     assert _evidence_entries(DRAWING_DOC) == []
     assert "D39" in RETIRED
+
+
+def test_the_online_loaders_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-01 online-loaders pass reworded D69, added D89 and D90, and retired nothing."""
+    assert {e["id"] for e in _evidence_entries(LOADERS_DOC)} == {"D69", "D89", "D90"}

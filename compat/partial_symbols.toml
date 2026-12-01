@@ -108,3 +108,59 @@ exception = "ImportError"
 site = "hypergraph_rs.drawing"
 trigger = "any call in an environment without matplotlib installed"
 reason = "hypergraph-rs makes matplotlib an optional `mpl` extra, so this symbol imports and raises only at call time, naming the extra. XGI 1.1 hard-depends on matplotlib (Requires-Dist: matplotlib>=3.4), so the same environment cannot host XGI at all. With matplotlib installed, draw_directed_dyads is XGI's code (drawing/draw.py) and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "load_xgi_data"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.readwrite.xgi_data"
+trigger = "any call in an environment without requests installed"
+reason = "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, load_xgi_data is XGI's code and behaves as XGI's does, except that max_order trims a directed data set by its edges' orders (D69)."
+
+[[partial_symbol]]
+symbol = "download_xgi_data"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.readwrite.xgi_data"
+trigger = "any call in an environment without requests installed"
+reason = "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, download_xgi_data is XGI's code and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "load_ahorn_data"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.readwrite.ahorn_data"
+trigger = "any call in an environment without requests installed"
+reason = "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, load_ahorn_data is XGI's code and behaves as XGI's does, except that max_order trims a directed data set by its edges' orders (D69)."
+
+[[partial_symbol]]
+symbol = "load_bigg_data"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.readwrite.bigg_data"
+trigger = "any call in an environment without requests installed"
+reason = "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, load_bigg_data is XGI's code and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "load_hypergraphx_data"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.readwrite.hypergraphx_data"
+trigger = "any call in an environment without requests installed"
+reason = "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, load_hypergraphx_data is XGI's code and behaves as XGI's does, except that the download checks certificates (D89) and an edge id of 0 is kept (D90)."
+
+[[partial_symbol]]
+symbol = "request_from_url"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.utils"
+trigger = "any call in an environment without requests installed"
+reason = "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, request_from_url is XGI's code and behaves as XGI's does."
+
+[[partial_symbol]]
+symbol = "request_from_url_cached"
+class = "env"
+exception = "ImportError"
+site = "hypergraph_rs.utils"
+trigger = "any call in an environment without requests installed"
+reason = "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, request_from_url_cached is XGI's code and behaves as XGI's does."

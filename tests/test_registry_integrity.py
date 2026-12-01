@@ -167,15 +167,38 @@ def test_skip_classes_are_exactly_the_unrunnable_ones() -> None:
     assert conftest._SKIP_CLASSES == frozenset({"env", "upstream-bug", "out-of-scope"})
 
 
+# The test entries allowed a skip class, each un-runnable in the gate, named one by one. The owner
+# decided on 2026-12-01 that XGI's tests which download real data sets are skipped and the online
+# loaders verified by tests/ported/test_loaders_differential.py, which gives both libraries the same
+# stubbed responses: nine tests download from zenodo.org, bigg.ucsd.edu or ahorn.rwth-aachen.de, and
+# two AHORN tests patch a name the module no longer looks up, so they download too (in XGI as well).
+NETWORK_TESTS = frozenset(
+    {
+        "algorithms/test_centrality.py::test_h_eigenvector_centrality_xgi_data",
+        "algorithms/test_centrality.py::test_node_edge_centrality_xgi_data",
+        "linalg/test_matrix.py::test_fix_649",
+        "readwrite/test_ahorn_data.py::test_get_dataset_data",
+        "readwrite/test_ahorn_data.py::test_get_dataset_data_invalid_dataset",
+        "readwrite/test_ahorn_data.py::test_load_ahorn_data",
+        "readwrite/test_bigg_data.py::test_411",
+        "readwrite/test_bigg_data.py::test_458",
+        "readwrite/test_bigg_data.py::test_load_bigg_data",
+        "readwrite/test_xgi_data.py::test_download_xgi_data",
+        "readwrite/test_xgi_data.py::test_load_xgi_data",
+    }
+)
+
+
 def test_no_test_entry_hides_behind_a_skip_class() -> None:
     """Every test-level gap must RUN and be pinned by strict xfail.
 
     Reclassifying an entry to a skip class silently returns a running, failing
     gap to the hidden column, and no other guard catches it: the drift check
-    faithfully reproduces the reclassification. Zero test entries carry a skip
-    class today. If a genuinely un-runnable test-level gap ever appears, update
-    this deliberately and record why — the same discipline EXPECTED_INVISIBLE
-    carries.
+    faithfully reproduces the reclassification. The only test entries with a
+    skip class are the network tests the owner chose to skip (NETWORK_TESTS),
+    each of which downloads from a server outside the repository. Any other
+    un-runnable test-level gap is added here deliberately, with its reason —
+    the same discipline EXPECTED_INVISIBLE carries.
     """
     import conftest
 
@@ -184,10 +207,24 @@ def test_no_test_entry_hides_behind_a_skip_class() -> None:
         for (path, name), cls in ENTRY_CLASSES.items()
         if cls in conftest._SKIP_CLASSES
     )
-    assert hidden == [], (
-        "test entries classed into a skip tier, hiding a running gap:\n  "
-        + "\n  ".join(hidden)
+    assert hidden == sorted(NETWORK_TESTS), (
+        "test entries classed into a skip tier other than the owner's network tests:\n  "
+        + "\n  ".join(sorted(set(hidden) ^ NETWORK_TESTS))
     )
+
+
+def test_every_skipped_network_test_says_where_it_downloads_from() -> None:
+    """Each network skip names the owner's decision and the stubbed test that covers the loader."""
+    import tomllib
+
+    data = tomllib.loads(
+        (pathlib.Path(__file__).parent.parent / "compat" / "exclusions.toml").read_text()
+    )
+    reasons = {f"{e['path']}::{e['test']}": e["reason"] for e in data["test_exclusion"]}
+    for key in sorted(NETWORK_TESTS):
+        assert "owner's decision of 2026-12-01" in reasons[key], key
+        assert "test_loaders_differential.py" in reasons[key], key
+        assert any(host in reasons[key] for host in ("zenodo.org", "bigg.ucsd.edu", "ahorn.rwth-aachen.de")), key
 
 
 def test_every_owner_is_known() -> None:

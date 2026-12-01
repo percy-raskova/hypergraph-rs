@@ -8,11 +8,8 @@
 //! (`_write_text`, `_read_text`). XGI 1.1 dropped its own JSON format (`read_json`,
 //! `write_json`, `to_hypergraph_dict`); so did this library.
 //!
-//! `load_bigg_data` is gated behind the core's `network` feature (OFF in this workspace — spec
-//! `#C`, no network reads in the gate); it is intentionally left unbound here. The Python skeleton
-//! (`python/hypergraph_rs/readwrite/__init__.py`) already falls back to `make_deferred` for any
-//! `_BOUND` name this module does not register, so `load_bigg_data` degrades gracefully and
-//! `test_bigg_data.py` stays a documented D7 exclusion.
+//! The online data loaders (`load_bigg_data` among them) are XGI's Python code
+//! (`python/hypergraph_rs/readwrite/*_data.py`); none of them is bound here.
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;

@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 62 entries. First measured against XGI 0.10.2
+# both libraries. 64 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -35,7 +35,10 @@
 # retired D21, reworded D37 and added D87, and the return-types pass
 # (docs/superpowers/specs/evidence/2026-12-01-return-types-parity.md) retired
 # D24, D25, D36 and D37, reworded D1-ripple and added D88. The drawing pass
-# (docs/superpowers/specs/evidence/2026-12-01-drawing-parity.md) retired D39.
+# (docs/superpowers/specs/evidence/2026-12-01-drawing-parity.md) retired D39, and
+# the online-loaders pass
+# (docs/superpowers/specs/evidence/2026-12-01-online-loaders-parity.md) reworded
+# D69 and added D89 and D90.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -356,11 +359,11 @@ class = "upstream-bug"
 reason = "to_dihypergraph is documented to make a dihypergraph, and XGI hands create_using=None to functions whose default is Hypergraph. The DiHypergraph constructor passes itself as create_using and is not affected. Found by the 2026-12-01 convert pass."
 [[divergence]]
 id = "D69"
-api = "max_edge_order(D) and cut_to_order(D, order) for a DiHypergraph D"
-ours = "TypeError(\"'DiHypergraph' object is not an instance of 'Hypergraph'\"): both take a Hypergraph or a SimplicialComplex."
-xgi = "max_edge_order reads each edge's {'in': ..., 'out': ...} record as a two-member edge, so it is 1 for any DiHypergraph with an edge: for DiHypergraph([([1], [2, 3]), ([1], [2])]), whose edge orders are 2 and 1, it is 1, and cut_to_order(D, 1) keeps both edges."
+api = "max_edge_order(D), is_possible_order(D, d) and cut_to_order(D, order) for a DiHypergraph D, and so the max_order of load_xgi_data and load_ahorn_data for a directed data set"
+ours = "A directed edge's order is the number of its nodes, tail and head together, less one, as D.edges.order gives it: DiHypergraph([([1, 2], [3]), ([1], [2]), ([4], [1, 2, 3])]) has max_edge_order 3, is_possible_order(D, 2) is True, and cut_to_order(D, 1) keeps only ([1], [2]). With no edges it is 0, or None with no nodes, as in XGI."
+xgi = "max_edge_order reads each edge's {'in': ..., 'out': ...} record as a two-member edge, so it is 1 for any DiHypergraph with an edge: the same D has max_edge_order 1, is_possible_order(D, 2) is False, cut_to_order(D, 1) keeps every edge and cut_to_order(D, 2) raises XGIError, so max_order never trims a directed data set."
 class = "upstream-bug"
-reason = "The order of a directed edge is the size of its tail and head together, less one, as XGI's own D.edges.order gives it; a wrong maximum lets cut_to_order keep edges above the order asked for. A refusal is better than a wrong answer until directed versions are written. Found by the 2026-12-01 convert pass."
+reason = "The order of a directed edge is the size of its tail and head together, less one, as XGI's own D.edges.order gives it; a wrong maximum lets cut_to_order keep edges above the order asked for. The other properties of a DiHypergraph (num_edges_order, unique_edge_sizes, density and the rest) count a directed edge's nodes in both libraries and run XGI's code. Found by the 2026-12-01 convert pass (it refused a DiHypergraph then); reworded by the 2026-12-01 online-loaders pass, which wrote the directed versions."
 
 [[divergence]]
 id = "D70"
@@ -510,3 +513,17 @@ ours = "Lloyd's k-means from XGI's Forgy centroids: each centroid is its cluster
 xgi = "Each centroid is np.mean of its cluster without an axis, one number on the diagonal; the stopping test compares with random initial labels that are never updated, so the loop runs max_iter rounds; k=1 labels every node 1; an empty cluster's centroid is NaN, with a RuntimeWarning. The same _kmeans gives {0: 0, 1: 1, 2: 0, 3: 1} for seed 0 and one cluster for seeds 1 and 2. spectral_clustering with k equal to the number of nodes raises TypeError from eigsh."
 class = "upstream-bug"
 reason = "XGI's docstrings describe k-means and clusters that begin at 0, and raise only for more clusters than nodes; the code averages each cluster into a scalar and never updates its stopping test. The corrected algorithm keeps every random draw, so a Generator seed advances as in XGI. Found by the 2026-12-01 return-types pass."
+[[divergence]]
+id = "D89"
+api = "load_hypergraphx_data(dataset) and readwrite.hypergraphx_data._download(url, timeout=30, verify_ssl=True)"
+ours = "The data set is downloaded over a connection that checks the server's certificate and host name (ssl.create_default_context, with certifi's bundle when certifi is installed); a server whose certificate does not verify raises URLError 'Could not reach <url>: ...'. _download(url, verify_ssl=False) turns the check off, as XGI's default does."
+xgi = "_download defaults to verify_ssl=False and load_hypergraphx_data does not pass it, so every data set is downloaded over a connection that accepts any certificate (ssl._create_unverified_context)."
+class = "upstream-bug"
+reason = "An unverified connection lets anyone on the path substitute the data set, and a scientific result loaded that way cannot be trusted. The owner ruled on 2026-11-21 that certificates are checked by default, keeping XGI's switch to turn the check off. The catalog and the other loaders go through requests, which checks certificates in both libraries. Found by the 2026-12-01 online-loaders pass."
+[[divergence]]
+id = "D90"
+api = "load_hypergraphx_data(dataset, edgetype) and readwrite.hypergraphx_data._load_hypergraph(jsondata, nodetype, edgetype) for an edge record whose id is falsy"
+ours = "An edge record keeps the id in its metadata whenever it has one: records with ids 1 and 0, in that order, give edges 1 and 0, and with edgetype=int the ids '1' and '0' give the same. A record without an id gets a fresh id, as in XGI."
+xgi = "The id is tested for truth, so an id of 0 (or '0' cast by edgetype=int) is dropped and the edge gets a fresh id: the same records give edges 1 and 2."
+class = "upstream-bug"
+reason = "The loader's job is to reproduce the data set's edge ids; an edge renamed by the truth test of its id is a different edge from the one the data set names. Found by the 2026-12-01 online-loaders pass."

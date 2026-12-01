@@ -1,17 +1,11 @@
-# Deferred symbols (7/165 not built by any phase)
+# Deferred symbols (0/165 not built by any phase)
 
-- `download_xgi_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `load_ahorn_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `load_bigg_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `load_hypergraphx_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `load_xgi_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `request_from_url` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `request_from_url_cached` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 
-# Bound-partial symbols (10/165)
+# Bound-partial symbols (17/165)
 
 These are bound, but some argument shapes or environments raise. See `compat/partial_symbols.toml` for the exact triggers.
 
+- `download_xgi_data`
 - `draw`
 - `draw_bipartite`
 - `draw_directed_dyads`
@@ -22,6 +16,12 @@ These are bound, but some argument shapes or environments raise. See `compat/par
 - `draw_nodes`
 - `draw_simplices`
 - `draw_undirected_dyads`
+- `load_ahorn_data`
+- `load_bigg_data`
+- `load_hypergraphx_data`
+- `load_xgi_data`
+- `request_from_url`
+- `request_from_url_cached`
 
 # Bound symbols (148/165)
 
