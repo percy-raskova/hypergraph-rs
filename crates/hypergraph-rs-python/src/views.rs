@@ -97,7 +97,78 @@ pub(crate) fn stat_getattr<'py>(
             view.get_type().name()?
         )));
     }
-    dispatch_stat(view, kind, net, name)
+    view_stat(view, kind, net, name)
+}
+
+/// The stat `name` of `view`, made on first access and kept in the view's `__dict__`, as XGI's
+/// `IDView.__getattr__` and `_stat_property` keep it: `H.nodes.degree is H.nodes.degree`. A stat
+/// is lazy, so a kept one still reads the network as it is when it is evaluated.
+pub(crate) fn view_stat<'py>(
+    view: &Bound<'py, PyAny>,
+    kind: &str,
+    net: &Py<PyAny>,
+    name: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    let dict = view
+        .getattr(pyo3::intern!(view.py(), "__dict__"))?
+        .cast_into::<PyDict>()?;
+    if let Some(stat) = dict.get_item(name)? {
+        return Ok(stat);
+    }
+    let stat = dispatch_stat(view, kind, net, name)?;
+    dict.set_item(name, &stat)?;
+    Ok(stat)
+}
+
+/// The views a network keeps, `H.nodes` and `H.edges`, each made on first access: XGI's
+/// `_nodeview` and `_edgeview`, so `H.nodes is H.nodes`, and the stats a view keeps last as long
+/// as the network.
+pub struct ViewCache<N, E> {
+    pub nodes: Option<Py<N>>,
+    pub edges: Option<Py<E>>,
+}
+
+impl<N, E> Default for ViewCache<N, E> {
+    fn default() -> Self {
+        Self {
+            nodes: None,
+            edges: None,
+        }
+    }
+}
+
+impl<N, E> ViewCache<N, E> {
+    /// Reports both views to Python's garbage collector, for the network's `__traverse__`.
+    pub fn traverse(&self, visit: &PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.nodes)?;
+        visit.call(&self.edges)
+    }
+}
+
+/// The view a network keeps in the slot `get` reads and `set` fills, made by `make` on first
+/// access. While the network is borrowed mutably (a method of it is running and has called back
+/// into Python) the slot cannot be read or filled, and a new view is made and not kept.
+pub(crate) fn kept_view<Net, V>(
+    net: &Bound<'_, Net>,
+    get: fn(&Net) -> &Option<Py<V>>,
+    set: fn(&mut Net, Py<V>),
+    make: impl FnOnce(Py<Net>) -> V,
+) -> PyResult<Py<V>>
+where
+    Net: pyo3::PyClass<Frozen = pyo3::pyclass::boolean_struct::False>,
+    V: pyo3::PyClass + Into<pyo3::PyClassInitializer<V>>,
+{
+    let py = net.py();
+    if let Ok(n) = net.try_borrow() {
+        if let Some(view) = get(&n) {
+            return Ok(view.clone_ref(py));
+        }
+    }
+    let view = Py::new(py, make(net.clone().unbind()))?;
+    if let Ok(mut n) = net.try_borrow_mut() {
+        set(&mut n, view.clone_ref(py));
+    }
+    Ok(view)
 }
 
 /// A network's `__getattr__` (`Hypergraph`, `DiHypergraph`): `net.<stat>` is the stat of
@@ -277,7 +348,7 @@ pub(crate) fn node_dtype_is_dict(
     }
 }
 
-#[pyclass(name = "NodeView", module = "hypergraph_rs")]
+#[pyclass(name = "NodeView", module = "hypergraph_rs", dict, weakref)]
 pub struct PyNodeView {
     pub hg: Py<PyHypergraph>,
     /// `None` = the full node set (the `H.nodes` root view); `Some` = a filtered sub-view.
@@ -299,7 +370,7 @@ impl PyNodeView {
     /// The node stat `name` of this view.
     fn stat<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
         let net = slf.borrow().hg.clone_ref(slf.py()).into_any();
-        dispatch_stat(slf.as_any(), "node", &net, name)
+        view_stat(slf.as_any(), "node", &net, name)
     }
 
     /// The (core id, Python id) pairs of this view, in its order.
@@ -737,7 +808,7 @@ impl PyNodeView {
 // EdgeView
 // ---------------------------------------------------------------------------------------------
 
-#[pyclass(name = "EdgeView", module = "hypergraph_rs")]
+#[pyclass(name = "EdgeView", module = "hypergraph_rs", dict, weakref)]
 pub struct PyEdgeView {
     pub hg: Py<PyHypergraph>,
     /// `None` = the full edge set (the `H.edges` root view); `Some` = a filtered sub-view.
@@ -759,7 +830,7 @@ impl PyEdgeView {
     /// The edge stat `name` of this view.
     fn stat<'py>(slf: &Bound<'py, Self>, name: &str) -> PyResult<Bound<'py, PyAny>> {
         let net = slf.borrow().hg.clone_ref(slf.py()).into_any();
-        dispatch_stat(slf.as_any(), "edge", &net, name)
+        view_stat(slf.as_any(), "edge", &net, name)
     }
 
     /// The (core id, Python id) pairs of this view, in its order.

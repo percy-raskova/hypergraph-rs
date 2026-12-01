@@ -123,6 +123,7 @@ fn hyperedge_dict_native(d: &Bound<'_, PyDict>) -> PyResult<PyHypergraph> {
     }
     let core = conv::from_hyperedge_dict(pairs);
     Ok(PyHypergraph {
+        views: Default::default(),
         inner: crate::attrs::from_json_network(py, &core)?,
         node_ids,
         edge_ids,
@@ -186,6 +187,7 @@ fn from_bipartite_edgelist(py: Python<'_>, edges: Bound<'_, PyAny>) -> PyResult<
         return Ok(Py::new(
             py,
             PyHypergraph {
+                views: Default::default(),
                 inner: crate::attrs::from_json_network(py, &core)?,
                 node_ids,
                 edge_ids,
@@ -519,6 +521,7 @@ fn from_bipartite_graph_undirected(
         }
     }
     Ok(PyHypergraph {
+        views: Default::default(),
         inner: crate::attrs::from_json_network(py, &core)?,
         node_ids,
         edge_ids,

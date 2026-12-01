@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 66 entries. First measured against XGI 0.10.2
+# both libraries. 65 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -27,7 +27,8 @@
 # (docs/superpowers/specs/evidence/2026-12-01-combinatorics-overflow.md) added
 # D85. The attribute-store pass
 # (docs/superpowers/specs/evidence/2026-12-01-attribute-store.md) retired D20,
-# D22, D23, D31 and D33 and reworded D27 and D50.
+# D22, D23, D31 and D33 and reworded D27 and D50. The stat-caching pass
+# (docs/superpowers/specs/evidence/2026-12-01-stat-caching.md) retired D28.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -144,13 +145,6 @@ ours = "Built on each access: `del H._node['test']` leaves the node in place, `H
 xgi = "These are the network's own IDDicts: `del H._node['test']` removes the entry (leaving the network inconsistent), `H._edge[None] = ...` raises XGIError, and assigning an entry replaces it."
 class = "binding-gap"
 reason = "The structure lives in the core, which the outer dicts are read from; a write to them would need a mapping proxy over the core. Already recorded in exclusions.toml (utils/test_utilities.py::test_iddict, core/test_hypergraph.py::test_cleanup_empties). The 2026-12-01 attribute-store pass made `_net_attr` and the inner dicts live."
-[[divergence]]
-id = "D28"
-api = "H.nodes.degree object identity"
-ours = "`H.nodes.degree is H.nodes.degree` -> False: H.nodes builds a new view on each access, and the view a new stat."
-xgi = "-> True; each network keeps one NodeView, which caches a stat in its __dict__ on first access."
-class = "binding-gap"
-reason = "Already in exclusions.toml (core/test_views.py::test_stat_caching). Values agree: a stat is lazy in both, so a new one reads the network as it is. Since the 2026-11-30 stats pass dict(H.nodes.degree) gives the mapping in both."
 [[divergence]]
 id = "D30"
 api = "uniform_configuration_model(k, m, seed)"

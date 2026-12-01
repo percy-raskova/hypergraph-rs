@@ -27,6 +27,10 @@ and the sampling helpers of `generators::rng`); they come first.
   `copy`, `dual`, `subhypergraph`, the constructors, `<<` and pickling copy the dicts deep or shallow as XGI does.
   `merge_duplicate_edges(merge_rule="union")` stores a set (it stored a list), and `cleanup(relabel=True)` stamps
   each node and edge with its old id under `"label"`, as `convert_labels_to_integers` does.
+- **A network keeps its views, and a view its stats**, as XGI does: `H.nodes is H.nodes` and
+  `H.nodes.degree is H.nodes.degree` (each access made a new one). A stat is lazy, so a kept one still reads the
+  network as it is. A view has a `__dict__`, which holds its stats. Networks and views take weak references,
+  as XGI's do (`weakref.ref(H)` raised `TypeError`).
 - **`equal`, `H == H2` and `convert_labels_to_integers` are XGI's code**, ported in Python. They compare and
   copy the Python objects. `convert_labels_to_integers` works on `SimplicialComplex` and `DiHypergraph` too.
 - **A keyword attribute must be named by a `str`**: `H.add_node(1, **{2: "x"})` raises
@@ -103,7 +107,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 66 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 65 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -119,15 +123,15 @@ and the sampling helpers of `generators::rng`); they come first.
   probabilities and large candidate counts, `shuffle_hyperedges` redraws a repeated edge, Chung-Lu's degenerate
   sequences, an edge size of 0) and D85 (`density` with more possible edges than a float holds). D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
-  `_node_attr` and `_edge_attr` are built on each access), D28, D41, D47 (now `from_incidence_matrix` and the
+  `_node_attr` and `_edge_attr` are built on each access), D41, D47 (now `from_incidence_matrix` and the
   constructors), D43 (the generators ported in Python draw from numpy), D50 (the total is a Python `float`), D55
   (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are reworded. D2 (missing ids quoted with
   `repr`), D3 and D4 (which edge ids advance the counter), D20, D22, D23, D31 and D33 (the attribute store), D26,
-  D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went within 0.4.0. The
+  D28 (stat caching), D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went within 0.4.0. The
   evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
   `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md`,
   `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md`, `2026-12-01-generators-parity.md`,
-  `2026-12-01-combinatorics-overflow.md` and `2026-12-01-attribute-store.md`.
+  `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md` and `2026-12-01-stat-caching.md`.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and

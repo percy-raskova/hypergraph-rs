@@ -14,7 +14,7 @@ use crate::attrs::{self, Attrs, CoreHypergraph};
 use crate::errors::{id_not_found, xgi_error};
 use crate::pyid::{json_to_py, node_items, split_node_item, PyIdMap};
 
-#[pyclass(name = "Hypergraph", module = "hypergraph_rs", subclass)]
+#[pyclass(name = "Hypergraph", module = "hypergraph_rs", subclass, weakref)]
 pub struct PyHypergraph {
     /// The network, each node's and edge's attributes the Python dict itself (`attrs`).
     pub inner: CoreHypergraph,
@@ -22,6 +22,8 @@ pub struct PyHypergraph {
     pub edge_ids: PyIdMap,
     /// XGI's `_net_attr`: the dict itself, which `H["name"]` reads and writes.
     pub net_attr: Py<PyDict>,
+    /// `H.nodes` and `H.edges`, kept once made.
+    pub views: crate::views::ViewCache<crate::views::PyNodeView, crate::views::PyEdgeView>,
 }
 
 pub(crate) fn warn_user(py: Python<'_>, msg: &str) -> PyResult<()> {
@@ -42,11 +44,12 @@ impl PyHypergraph {
         attrs::traverse(self.inner.attrs(), &visit)?;
         self.node_ids.traverse(&visit)?;
         self.edge_ids.traverse(&visit)?;
+        self.views.traverse(&visit)?;
         visit.call(&self.net_attr)
     }
 
-    /// Breaks a cycle the collector found: the network lets go of its nodes, edges, ids and
-    /// attribute dicts, and is left empty. The dicts are not emptied, since one may still be in
+    /// Breaks a cycle the collector found: the network lets go of its nodes, edges, ids, views
+    /// and attribute dicts, and is left empty. The dicts are not emptied, since one may still be in
     /// use elsewhere (`d = H.nodes[1]`), and they are released after the borrow ends, so a
     /// finalizer that runs then and reaches the network finds it empty rather than borrowed.
     fn __clear__(slf: &Bound<'_, Self>) {
@@ -58,6 +61,7 @@ impl PyHypergraph {
             std::mem::take(&mut net.node_ids),
             std::mem::take(&mut net.edge_ids),
             std::mem::replace(&mut net.net_attr, PyDict::new(slf.py()).unbind()),
+            std::mem::take(&mut net.views),
         );
         drop(net);
         drop(released);
@@ -820,6 +824,7 @@ impl PyHypergraph {
             set_order.insert(nid, ordered);
         }
         let data = PyHypergraph {
+            views: Default::default(),
             inner: this.dual_core(py, set_order)?,
             node_ids,
             edge_ids,
@@ -999,16 +1004,26 @@ impl PyHypergraph {
         Ok(h)
     }
 
-    /// `H.nodes` — the full `NodeView` proxy (Task 5; replaces the Task 4 plain-list stub).
+    /// `H.nodes`: the network's `NodeView`, made on first access and kept, as XGI's `_nodeview`.
     #[getter]
-    fn nodes(slf: Py<Self>) -> crate::views::PyNodeView {
-        crate::views::PyNodeView { hg: slf, ids: None }
+    fn nodes(slf: &Bound<'_, Self>) -> PyResult<Py<crate::views::PyNodeView>> {
+        crate::views::kept_view(
+            slf,
+            |n| &n.views.nodes,
+            |n, v| n.views.nodes = Some(v),
+            |hg| crate::views::PyNodeView { hg, ids: None },
+        )
     }
 
-    /// `H.edges` — the full `EdgeView` proxy (Task 5; replaces the Task 4 plain-list stub).
+    /// `H.edges`: the network's `EdgeView`, made on first access and kept, as XGI's `_edgeview`.
     #[getter]
-    fn edges(slf: Py<Self>) -> crate::views::PyEdgeView {
-        crate::views::PyEdgeView { hg: slf, ids: None }
+    fn edges(slf: &Bound<'_, Self>) -> PyResult<Py<crate::views::PyEdgeView>> {
+        crate::views::kept_view(
+            slf,
+            |n| &n.views.edges,
+            |n, v| n.views.edges = Some(v),
+            |hg| crate::views::PyEdgeView { hg, ids: None },
+        )
     }
 
     /// `H.render(strategy)` — the matplotlib-free scene-graph (spec §5.3/§6.3, Task 13). `strategy`
@@ -1255,6 +1270,7 @@ impl PyHypergraph {
     /// node's, edge's and the network's attributes.
     pub(crate) fn clone_data(&self, py: Python<'_>) -> PyResult<PyHypergraph> {
         Ok(PyHypergraph {
+            views: Default::default(),
             inner: attrs::deep_copy_network(py, &self.inner)?,
             node_ids: self.node_ids.clone_via_py(py),
             edge_ids: self.edge_ids.clone_via_py(py),
@@ -1425,6 +1441,7 @@ impl PyHypergraph {
             node_ids,
             edge_ids,
             net_attr: PyDict::new(py).unbind(),
+            views: Default::default(),
         })
     }
 
@@ -1435,6 +1452,7 @@ impl PyHypergraph {
             node_ids: PyIdMap::new(),
             edge_ids: PyIdMap::new(),
             net_attr: PyDict::new(py).unbind(),
+            views: Default::default(),
         }
     }
 
@@ -1758,6 +1776,7 @@ impl PyHypergraph {
             inner.update_uid_counter(last);
         }
         Ok(PyHypergraph {
+            views: Default::default(),
             inner,
             node_ids: self.node_ids.clone_via_py(py),
             edge_ids: self.edge_ids.clone_via_py(py),

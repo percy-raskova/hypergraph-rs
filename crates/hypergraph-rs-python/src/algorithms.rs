@@ -291,6 +291,7 @@ fn largest_connected_hypergraph<'py>(
             }
         }
         PyHypergraph {
+            views: Default::default(),
             inner,
             node_ids,
             edge_ids,

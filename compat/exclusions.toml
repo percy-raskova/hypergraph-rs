@@ -58,12 +58,6 @@ class = "deferred-symbol"
 reason = "network: calls load_xgi_data(dataset='email-enron'), gated off (spec §4.3)."
 
 [[test_exclusion]]
-path = "core/test_views.py"
-test = "test_stat_caching"
-class = "binding-gap"
-reason = "D28: asserts H.nodes.degree returns the same cached stat on repeated access; H.nodes builds a new view on each access and the view a new stat (values agree, the stats are lazy). A cache needs the network to hold its views."
-
-[[test_exclusion]]
 path = "algorithms/test_centrality.py"
 test = "test_z_eigenvector_centrality"
 class = "divergence"

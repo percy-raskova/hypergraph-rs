@@ -107,6 +107,7 @@ fn complement(py: Python<'_>, H: &PyHypergraph) -> PyResult<PyHypergraph> {
         edge_ids.intern(&int_or_str_pyobj(py, &eid)?)?;
     }
     Ok(PyHypergraph {
+        views: Default::default(),
         inner: crate::attrs::from_json_network(py, &core)?,
         node_ids: H.node_ids.clone_via_py(py),
         edge_ids,
@@ -316,6 +317,7 @@ fn chung_lu_hypergraph(
         }
     }
     Ok(PyHypergraph {
+        views: Default::default(),
         inner: crate::attrs::from_json_network(py, &core)?,
         node_ids,
         edge_ids,
@@ -383,6 +385,7 @@ fn uniform_configuration_model(
         edge_ids.intern(&int_or_str_pyobj(py, &eid)?)?;
     }
     Ok(PyHypergraph {
+        views: Default::default(),
         inner: crate::attrs::from_json_network(py, &core)?,
         node_ids,
         edge_ids,
@@ -471,6 +474,7 @@ fn simplicial_chung_lu_hypergraph(
         edge_ids.intern(&int_or_str_pyobj(py, &eid)?)?;
     }
     Ok(PyHypergraph {
+        views: Default::default(),
         inner: crate::attrs::from_json_network(py, &core)?,
         node_ids,
         edge_ids,
