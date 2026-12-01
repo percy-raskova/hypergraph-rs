@@ -1,19 +1,36 @@
 name: Release to crates.io
 
-# Publishes the core crate, hypergraph-rs, when the owner pushes a version tag.
+# Releases the core crate, hypergraph-rs, when a release commit reaches main.
 # Every other crate in the workspace has publish = false.
 #
-# The token comes from crates.io trusted publishing (OIDC): no long-lived
-# token is stored in the repository. Trusted publishing can only be set up for
-# a crate that already exists, so the first release is published by hand
-# (CONTRIBUTING.md, "Releasing to crates.io").
+# A release commit is the one `python3 -m tools.release prepare` makes: it
+# dates the version's section in CHANGELOG.md. On every push to main the plan
+# job asks whether the version in Cargo.toml is dated there and missing from
+# crates.io. Only then does anything run:
+#
+#   1. publish (environment crates-io): make the annotated tag
+#      "hypergraph-rs X.Y.Z (XGI A.B)" on the pushed commit, check it with
+#      tools/check_release.py, run the core crate's tests, cargo-semver-checks
+#      against crates.io and the dry run, then publish with a token from
+#      crates.io trusted publishing (OIDC). No long-lived token is stored.
+#   2. github-release: push the tag and make the GitHub release, its notes the
+#      version's CHANGELOG.md section and the attribution to XGI.
+#
+# An undated ("unreleased") section never publishes, so ordinary merges do
+# nothing here. Give the crates-io environment a required reviewer in the
+# repository settings to hold every publish for one click by the owner.
+#
+# The crates.io trusted publisher names this file (release.yml) and the
+# environment (crates-io): renaming either stops publishing.
 #
 # House rules as in ci.yml: timeouts on every job, no continue-on-error,
 # every action pinned to a full commit with its version in a comment.
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    branches: [main]
+  # A failed run is re-run from the Actions tab; this re-plans from main.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,35 +40,61 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Publish hypergraph-rs
+  plan:
+    name: Is there a version to release?
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # Add required reviewers to this environment in the repository settings
-    # to hold every publish for a manual approval.
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+      xgi: ${{ steps.plan.outputs.xgi }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Dated in CHANGELOG.md and not on crates.io
+        id: plan
+        run: python3 -m tools.release plan
+
+  publish:
+    name: Publish hypergraph-rs ${{ needs.plan.outputs.version }}
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment: crates-io
     permissions:
       contents: read
       id-token: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      XGI: ${{ needs.plan.outputs.xgi }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
-      - name: rustup toolchain (rust-toolchain.toml)
-        run: rustup show active-toolchain
+      - name: rustup toolchain (rust-toolchain.toml), retried
+        run: |
+          for attempt in 1 2 3 4; do
+            rustup toolchain install && break
+            if [ "$attempt" -eq 4 ]; then exit 1; fi
+            sleep $((attempt * 15))
+          done
+          rustup show active-toolchain
 
       - name: The tag, the changelog and Cargo.toml name the version and its XGI
         run: |
           set -euo pipefail
-          # Re-fetch the tag itself: the checkout may hold it as a lightweight ref.
-          git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
-          python3 tools/check_release.py "${GITHUB_REF_NAME}"
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              tag -a "v${VERSION}" -m "hypergraph-rs ${VERSION} (XGI ${XGI})" "${GITHUB_SHA}"
+          python3 tools/check_release.py "v${VERSION}"
 
-      - name: The tag is on main
-        run: |
-          set -euo pipefail
-          git merge-base --is-ancestor "${GITHUB_SHA}" origin/main
+      - name: The version covers every conventional commit since the last release
+        run: python3 tools/commits.py check-version --since "$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "v${VERSION}^")"
+
+      - name: The core crate's tests, every feature on
+        run: cargo test -p hypergraph-rs --all-features --locked
 
       - name: Semver check against the newest version on crates.io
         uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2.9
@@ -70,3 +113,45 @@ jobs:
         run: cargo publish -p hypergraph-rs --locked
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  github-release:
+    name: Tag v${{ needs.plan.outputs.version }} and make the GitHub release
+    needs: [plan, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      XGI: ${{ needs.plan.outputs.xgi }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      # Idempotent: a re-run after a failure here finds the tag or the release
+      # already made and goes on.
+      - name: Push the annotated tag
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null; then
+            echo "v${VERSION} is already on origin"
+          else
+            git -c user.name="github-actions[bot]" \
+                -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                tag -a "v${VERSION}" -m "hypergraph-rs ${VERSION} (XGI ${XGI})" "${GITHUB_SHA}"
+            git push origin "refs/tags/v${VERSION}"
+          fi
+
+      - name: The GitHub release
+        run: |
+          set -euo pipefail
+          python3 -m tools.release notes "${VERSION}" > "${RUNNER_TEMP}/notes.md"
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            echo "the release v${VERSION} already exists"
+          else
+            gh release create "v${VERSION}" --verify-tag \
+              --title "hypergraph-rs ${VERSION} (XGI ${XGI})" \
+              --notes-file "${RUNNER_TEMP}/notes.md"
+          fi
