@@ -3,8 +3,12 @@
 The files of this package that say they are ported from XGI (https://github.com/xgi-org/xgi), tag
 `v1.1`, commit `c9891680372393a325657e45ace033050fb9a2f8`, keep XGI's signatures and docstrings:
 the `hypergraph_rs.stats` modules, `hypergraph_rs/utils/_hist.py`, the `hypergraph_rs.convert` modules
-other than its `__init__.py`, `hypergraph_rs/readwrite/hif.py` and `hypergraph_rs/generators/classic.py`.
-XGI's license at that tag follows, byte for byte.
+other than its `__init__.py`, `hypergraph_rs/readwrite/hif.py`, `hypergraph_rs/generators/classic.py`,
+`hypergraph_rs/algorithms/centrality.py`, `hypergraph_rs/linalg/hodge_matrix.py`,
+`hypergraph_rs/linalg/hypergraph_matrix.py`, `hypergraph_rs/utils/tensor.py`, and `find_triangles` and
+`binomial_sequence` in `hypergraph_rs/utils/__init__.py`. XGI's tensor methods, which `utils/tensor.py`, the
+H- and Z-eigenvector centralities and the Rust code under them port, are under the Battelle Memorial Institute
+license that closes the text below. XGI's license at that tag follows, byte for byte.
 
 ---
 

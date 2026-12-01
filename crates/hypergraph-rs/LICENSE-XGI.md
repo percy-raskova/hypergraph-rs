@@ -2,7 +2,9 @@
 
 This crate is a port of XGI (https://github.com/xgi-org/xgi), the Python hypergraph library,
 mirroring XGI 1.1 (tag `v1.1`, commit `c9891680372393a325657e45ace033050fb9a2f8`). Its own
-license is in `LICENSE`. XGI's license at that tag follows, byte for byte.
+license is in `LICENSE`. `utils::tensor` and the H- and Z-eigenvector centralities of
+`algorithms::centrality` port XGI's tensor methods, which are under the Battelle Memorial Institute
+license that closes the text below. XGI's license at that tag follows, byte for byte.
 
 ---
 

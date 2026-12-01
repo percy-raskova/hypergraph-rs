@@ -21,12 +21,16 @@ Examples
 
 """
 
+import numpy as np
+
 from .. import _hypergraph_rs_core as _core
+from .. import algorithms as _algorithms
 
 __all__ = [
     "attrs",
     "order",
     "size",
+    "node_edge_centrality",
 ]
 
 
@@ -166,3 +170,39 @@ def size(net, bunch, degree=None):
 
     """
     return _core._stat_size(net, bunch, "all", degree, 0)
+
+
+def node_edge_centrality(
+    net,
+    bunch,
+    f=lambda x: np.power(x, 2),
+    g=lambda x: np.power(x, 0.5),
+    phi=lambda x: np.power(x, 2),
+    psi=lambda x: np.power(x, 0.5),
+    max_iter=100,
+    tol=1e-6,
+):
+    """Edge component of the nonlinear node-edge centrality.
+
+    See :func:`xgi.algorithms.centrality.node_edge_centrality` for the definition,
+    parameters, and references.
+
+    Parameters
+    ----------
+    net : Hypergraph
+        The hypergraph of interest.
+    bunch : Iterable
+        Edges in `net`.
+
+    Returns
+    -------
+    dict
+        Edge centralities.
+
+    See Also
+    --------
+    ~xgi.algorithms.centrality.node_edge_centrality
+
+    """
+    _, c = _algorithms.node_edge_centrality(net, f, g, phi, psi, max_iter, tol)
+    return {e: c[e] for e in c if e in bunch}

@@ -21,6 +21,8 @@ Examples
 
 """
 
+import numpy as np
+
 from .. import _hypergraph_rs_core as _core
 from .. import algorithms as _algorithms
 
@@ -32,6 +34,9 @@ __all__ = [
     "clustering_coefficient",
     "two_node_clustering_coefficient",
     "clique_eigenvector_centrality",
+    "h_eigenvector_centrality",
+    "z_eigenvector_centrality",
+    "node_edge_centrality",
     "katz_centrality",
     "pos",
 ]
@@ -321,6 +326,104 @@ def clique_eigenvector_centrality(net, bunch, tol=1e-6):
 
     """
     c = _algorithms.clique_eigenvector_centrality(net, tol)
+    return {n: c[n] for n in c if n in bunch}
+
+
+def h_eigenvector_centrality(net, bunch, max_iter=10, tol=1e-6):
+    """H-eigenvector centrality of a hypergraph.
+
+    See :func:`xgi.algorithms.centrality.h_eigenvector_centrality` for the definition
+    and references.
+
+    Parameters
+    ----------
+    net : xgi.Hypergraph
+        The hypergraph of interest.
+    bunch : Iterable
+        Nodes in `net`.
+    max_iter : int, default: 10
+        The maximum number of iterations before the algorithm terminates.
+    tol : float > 0, default: 1e-6
+        The desired L2 error in the centrality vector.
+
+    Returns
+    -------
+    dict
+        Centrality, where keys are node IDs and values are centralities.
+
+    See Also
+    --------
+    ~xgi.algorithms.centrality.h_eigenvector_centrality
+
+    """
+    c = _algorithms.h_eigenvector_centrality(net, max_iter, tol)
+    return {n: c[n] for n in c if n in bunch}
+
+
+def z_eigenvector_centrality(net, bunch, max_iter=10, tol=1e-6):
+    """Z-eigenvector centrality of a hypergraph.
+
+    See :func:`xgi.algorithms.centrality.z_eigenvector_centrality` for the definition
+    and references.
+
+    Parameters
+    ----------
+    net : xgi.Hypergraph
+        The hypergraph of interest.
+    bunch : Iterable
+        Nodes in `net`.
+    max_iter : int, default: 10
+        The maximum number of iterations before the algorithm terminates.
+    tol : float > 0, default: 1e-6
+        The desired L2 error in the centrality vector.
+
+    Returns
+    -------
+    dict
+        Centrality, where keys are node IDs and values are centralities.
+
+    See Also
+    --------
+    ~xgi.algorithms.centrality.z_eigenvector_centrality
+
+    """
+    c = _algorithms.z_eigenvector_centrality(net, max_iter, tol)
+    return {n: c[n] for n in c if n in bunch}
+
+
+def node_edge_centrality(
+    net,
+    bunch,
+    f=lambda x: np.power(x, 2),
+    g=lambda x: np.power(x, 0.5),
+    phi=lambda x: np.power(x, 2),
+    psi=lambda x: np.power(x, 0.5),
+    max_iter=100,
+    tol=1e-6,
+):
+    """Node component of the nonlinear node-edge centrality.
+
+    See :func:`xgi.algorithms.centrality.node_edge_centrality` for the definition,
+    parameters, and references.
+
+    Parameters
+    ----------
+    net : Hypergraph
+        The hypergraph of interest.
+    bunch : Iterable
+        Nodes in `net`.
+
+    Returns
+    -------
+    dict
+        Node centralities.
+
+    See Also
+    --------
+    ~xgi.algorithms.centrality.node_edge_centrality
+
+    """
+    c, _ = _algorithms.node_edge_centrality(net, f, g, phi, psi, max_iter, tol)
     return {n: c[n] for n in c if n in bunch}
 
 

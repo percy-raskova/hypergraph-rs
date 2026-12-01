@@ -22,6 +22,7 @@ mod raster; // Phase I Task 8
 mod readwrite; // Task 12
 mod seed; // Task 7
 mod simplicial; // Task 7
+mod spectral; // parity batch 7
 mod stats; // Task 11
 mod utils; // Task 12
 mod views; // Task 5
@@ -34,6 +35,7 @@ fn _hypergraph_rs_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     dihypergraph::register(m)?;
     simplicial::register(m)?;
     linalg::register(m)?;
+    spectral::register(m)?;
     algorithms::register(m)?;
     generators::register(m)?;
     stats::register(m)?;

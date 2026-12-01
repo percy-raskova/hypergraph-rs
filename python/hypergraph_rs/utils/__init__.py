@@ -1,4 +1,5 @@
 """Utils (mirrors xgi/utils/__init__.py)."""
+from itertools import combinations
 from math import ceil, log1p, log
 
 import numpy as np
@@ -13,9 +14,68 @@ for _n in _BOUND:
     except (ImportError, AttributeError):
         globals()[_n] = make_deferred(_n)  # until Task 12 binds it
 
-# Phase 6 built only dual_dict/powerset/subfaces/get_network_type/convert_labels_to_integers
-binomial_sequence = make_deferred("binomial_sequence")
-find_triangles = make_deferred("find_triangles")
+
+
+def find_triangles(G):
+    """Returns list of 3-node cliques present in a graph
+
+    XGI parity: ``xgi/utils/utilities.py``, ported as is.
+
+    Parameters
+    ----------
+    G : networkx Graph
+        Graph to consider
+
+    Returns
+    -------
+    list of 3-node cliques (triangles)
+    """
+
+    triangles = set(
+        frozenset((n, nbr, nbr2))
+        for n in G
+        for nbr, nbr2 in combinations(G[n], 2)
+        if nbr in G[nbr2]
+    )
+    return [set(tri) for tri in triangles]
+
+
+def binomial_sequence(k, N):
+    """Returns the set of all the distinct strings (order counts) with k ones
+    and N-k zeros. binomial_sequence(2, 4) will output '1010', '1100', '0011', '0110',
+    '0101' and '1001'.
+
+    XGI parity: ``xgi/utils/utilities.py``, ported as is.
+
+    Parameters
+    ----------
+    k : int
+        Number of ones in the strings. Must be greater or equal to zero.
+    N : int
+        Length of the strings. Must be positive as well.
+
+    Returns
+    -------
+    res : set
+        Set containing all the strings (they are distinct). The empty set is
+        returned if N = 0 or if k > N.
+    """
+
+    if k < 0 or N < 0:
+        raise ValueError("binomial_sequence must be given positive integers.")
+
+    res = set()
+
+    if k == 0:
+        res = {"0" * N}
+    elif N == 0:
+        pass
+    else:  # k and N are greater than zero
+        for seq in binomial_sequence(k, N - 1):
+            res.add(seq + "0")
+        for seq in binomial_sequence(k - 1, N - 1):
+            res.add(seq + "1")
+    return res
 
 
 def geometric(p, rng=None):
@@ -67,11 +127,9 @@ def geometric(p, rng=None):
         # when p = 0
         return np.inf
 from ._hist import hist  # noqa: E402
-pairwise_incidence = make_deferred("pairwise_incidence")
 request_from_url = make_deferred("request_from_url")
 request_from_url_cached = make_deferred("request_from_url_cached")
-ttsv1 = make_deferred("ttsv1")
-ttsv2 = make_deferred("ttsv2")
+from .tensor import pairwise_incidence, ttsv1, ttsv2  # noqa: E402
 
 class IDDict(dict):
     """A dict that holds (node or edge) IDs.
