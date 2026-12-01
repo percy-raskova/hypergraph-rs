@@ -46,18 +46,6 @@ class = "out-of-scope"
 reason = "asserts xgi package import-time budget; not a semantic conformance test."
 
 [[test_exclusion]]
-path = "algorithms/test_properties.py"
-test = "test_equal"
-class = "binding-gap"
-reason = "binding gap: `H._net_attr` (and `_node_attr`/`_edge_attr`) return a snapshot PyDict copy, not a live reference into the binding's Rust-side attr store — real XGI's `_net_attr` IS the live dict, so `del H1._net_attr['test']` mutates it in place; here the deletion is silently lost. `xgi.equal` itself is correctly implemented (verified: the assertions up to and including `H1['test'] = ...` all pass). A live-reference fix needs a custom mutable-mapping proxy type wired to the core attr store — out of scope for this binding pass; not a core gap (Task 15 triage bucket 1, deferred as a documented binding limitation rather than fixed here)."
-
-[[test_exclusion]]
-path = "generators/test_randomizing.py"
-test = "test_node_swap"
-class = "divergence"
-reason = "divergence D33: the test sets node attributes with H.nodes[n][key] = value, which the library discards, so the check that node_swap keeps them reads a missing key. The swapped edges, the unchanged original, the self-inverse swap and the errors all pass."
-
-[[test_exclusion]]
 path = "generators/test_uniform.py"
 test = "test_uniform_configuration_model"
 class = "divergence"
@@ -68,12 +56,6 @@ path = "linalg/test_matrix.py"
 test = "test_fix_649"
 class = "deferred-symbol"
 reason = "network: calls load_xgi_data(dataset='email-enron'), gated off (spec §4.3)."
-
-[[test_exclusion]]
-path = "core/test_hypergraph.py"
-test = "test_merge_duplicate_edges"
-class = "divergence"
-reason = "deferred: merge_rule='union' stores each attr as a Python `set`; the core/binding edge-attr channel is JSON-typed (serde_json::Value has no Set variant), so a deduplicated JSON array stands in instead — documented representational deviation (Task 16 execution note, hypergraph.rs merge_duplicate_edges_impl). rename='first'/'tuple'/'new' and merge_rule='first'/'intersection' are fully implemented and exercised by the earlier assertions in this same test function; only the union-attrs assertion is unattainable."
 
 [[test_exclusion]]
 path = "core/test_views.py"
@@ -152,12 +134,6 @@ path = "utils/test_utilities.py"
 test = "test_iddict"
 class = "binding-gap"
 reason = "deferred: `H._edge`/`H._node` return snapshot copies, not a live mutable reference into the binding's Rust-side store — `H._edge[None] = {1,2,3}` (expected to raise XGIError) and `del H._node[\"test\"]` (expected IDNotFound) mutate a throwaway dict instead. Same category as algorithms/test_properties.py::test_equal's `_net_attr` gap (Task 17 execution note) — a live-reference fix needs a custom mutable-mapping proxy type, out of scope for this pass."
-
-[[test_exclusion]]
-path = "utils/test_utilities.py"
-test = "test_convert_labels_to_integers"
-class = "core-gap"
-reason = "deferred: `convert_labels_to_integers` only exists for (undirected) Hypergraph (utils/mod.rs) — the Hypergraph portion of this test (verified separately, including the label-type binding fix in Task 17 execution notes) is green; the SimplicialComplex/DiHypergraph portions in the same test function need an equivalent core relabeling function that was never built — not pre-approved this pass (Task 15 triage bucket 2)."
 
 [[test_exclusion]]
 path = "communities/test_spectral.py"
@@ -246,12 +222,6 @@ path = "core/test_hypergraph.py"
 test = "test_cleanup_empties"
 class = "binding-gap"
 reason = "the test mutates H._edge live (a binding returns snapshot copies, as in test_iddict); no task of the raise changes that. Task 14 adds cleanup(empties=) and tests it in test_xgi_1_1_additions.py."
-
-[[test_exclusion]]
-path = "core/test_views.py"
-test = "test_pos_stat"
-class = "divergence"
-reason = "D23: attribute values are JSON, so the tuples XGI stores come back as lists; the test compares tuples."
 
 [[test_exclusion]]
 path = "drawing/test_layout.py"

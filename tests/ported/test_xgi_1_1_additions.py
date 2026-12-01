@@ -213,7 +213,7 @@ def test_ring_lattice_positions_and_pos_stat():
     assert pos[2] == pytest.approx((0.0, 1.0), abs=1e-12)
     assert xgi.ring_lattice(5, 2, 2, 0).nodes.pos.asdict() == {i: None for i in range(5)}
     assert H.pos()[2] == pos[2]
-    assert "pos" in dir(H.nodes)  # upstream test_pos_stat checks this but stays a strict xfail (D23)
+    assert "pos" in dir(H.nodes)  # upstream test_pos_stat checks this too, with tuples
     D = xgi.DiHypergraph([([1], [2])])
     D.set_node_attributes({1: [0, 0]}, name="pos")
     assert D.nodes.pos.asdict() == {1: [0, 0], 2: None} and "pos" in dir(D.nodes)

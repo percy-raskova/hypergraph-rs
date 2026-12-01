@@ -15,7 +15,10 @@ pub use hypergraph_matrix::{
     adjacency_matrix, adjacency_tensor, adjacency_tensor_entries, clique_motif_matrix,
     degree_matrix, incidence_matrix, incidence_matrix_sparse, intersection_profile,
 };
-pub use laplacian::{laplacian, multiorder_laplacian, normalized_hypergraph_laplacian};
+pub use laplacian::{
+    laplacian, multiorder_laplacian, normalized_hypergraph_laplacian,
+    normalized_hypergraph_laplacian_by,
+};
 
 use crate::Hypergraph;
 use thiserror::Error;

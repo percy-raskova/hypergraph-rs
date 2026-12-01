@@ -11,15 +11,15 @@
 //! stats package, whose stat functions call the kernels in `crate::stats`.
 
 use pyo3::exceptions::PyValueError;
+use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString};
-use serde_json::Value;
+use pyo3::PyTraverseError;
 
 use hypergraph_rs::FilterMode;
 
 use crate::errors::id_not_found;
 use crate::hypergraph::PyHypergraph;
-use crate::pyid::json_to_py;
 
 /// XGI's views hand out `self._id_dict[id].copy()`, not the stored set. A copy is built at once
 /// from the stored set, so for string ids its iteration order can differ from the stored set's
@@ -316,6 +316,12 @@ impl PyNodeView {
 
 #[pymethods]
 impl PyNodeView {
+    /// Reports the network this view reads to Python's garbage collector, so a cycle through the
+    /// view (`H["v"] = H.nodes`) is collected. The network's `__clear__` breaks such a cycle.
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.hg)
+    }
+
     fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
         id_view_repr(slf.as_any())
     }
@@ -361,14 +367,14 @@ impl PyNodeView {
         let core = hg
             .node_ids
             .get_key(n)?
+            .filter(|c| self.ids.as_ref().is_none_or(|ids| ids.contains(c)))
             .ok_or_else(|| crate::errors::not_in_view(&repr))?;
-        let d = PyDict::new(py);
-        if let Some(Value::Object(m)) = hg.inner.node_attrs(&core).cloned() {
-            for (k, v) in m {
-                d.set_item(k, json_to_py(py, &v)?)?;
-            }
+        // XGI's `self._id_attr[id]`: the stored dict itself, so a write to it is a write to
+        // the network.
+        match hg.inner.node_attrs(&core) {
+            Some(a) => Ok(a.dict(py).clone().unbind()),
+            None => Err(crate::errors::not_in_view(&repr)),
         }
-        Ok(d.unbind())
     }
 
     /// `H.nodes(bunch)` — a view scoped to `bunch`, IDs ordered by the GLOBAL node order
@@ -800,6 +806,12 @@ impl PyEdgeView {
 
 #[pymethods]
 impl PyEdgeView {
+    /// Reports the network this view reads to Python's garbage collector, so a cycle through the
+    /// view (`H["v"] = H.nodes`) is collected. The network's `__clear__` breaks such a cycle.
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.hg)
+    }
+
     fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
         id_view_repr(slf.as_any())
     }
@@ -846,14 +858,14 @@ impl PyEdgeView {
         let core = hg
             .edge_ids
             .get_key(e)?
+            .filter(|c| self.ids.as_ref().is_none_or(|ids| ids.contains(c)))
             .ok_or_else(|| crate::errors::not_in_view(&repr))?;
-        let d = PyDict::new(py);
-        if let Some(Value::Object(m)) = hg.inner.edge_attrs(&core).cloned() {
-            for (k, v) in m {
-                d.set_item(k, json_to_py(py, &v)?)?;
-            }
+        // XGI's `self._id_attr[id]`: the stored dict itself, so a write to it is a write to
+        // the network.
+        match hg.inner.edge_attrs(&core) {
+            Some(a) => Ok(a.dict(py).clone().unbind()),
+            None => Err(crate::errors::not_in_view(&repr)),
         }
-        Ok(d.unbind())
     }
 
     /// `H.edges(bunch)` — see `PyNodeView::__call__`.

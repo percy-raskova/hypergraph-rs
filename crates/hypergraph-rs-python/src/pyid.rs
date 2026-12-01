@@ -6,8 +6,10 @@
 //! original Python objects while the core stays String-keyed.
 
 use indexmap::IndexMap;
+use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyString, PyTuple};
+use pyo3::PyTraverseError;
 use serde_json::Value;
 use std::hash::{Hash, Hasher};
 
@@ -97,6 +99,19 @@ pub struct PyIdMap {
 }
 
 impl PyIdMap {
+    /// Reports each id object to Python's garbage collector, once per reference the map holds
+    /// (it holds two to each id), so an id that refers back to its network does not keep a cycle
+    /// alive.
+    pub fn traverse(&self, visit: &PyVisit<'_>) -> Result<(), PyTraverseError> {
+        for key in self.to_key.keys() {
+            visit.call(&key.obj)?;
+        }
+        for obj in self.from_key.values() {
+            visit.call(obj)?;
+        }
+        Ok(())
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -210,49 +225,56 @@ impl PyIdMap {
     }
 }
 
-/// Python ATTRIBUTE VALUE → serde_json::Value. Non-serializable values raise TypeError
-/// (declared deviation: XGI stores arbitrary Python objects as attrs; we require JSON-representable).
-pub fn py_any_to_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+/// A Python object as JSON, never failing, for outputs that are JSON by format (a scene graph, a
+/// raster ingest), not for storage: `None`, `bool`, `int` (in `i64`), `float`, `str`, and lists,
+/// tuples and dicts of them. A `dict` key is written as its `str()`, or its `repr()` when that
+/// `str()` fails or another key already has it, so no two keys share an entry; a value JSON cannot hold
+/// (a set, an object, an `int` past `i64`) as its `repr()`; `nan` and `inf` become `null`, as
+/// serde_json writes them.
+pub fn py_any_to_json_lossy(obj: &Bound<'_, PyAny>) -> Value {
     if obj.is_none() {
-        return Ok(Value::Null);
+        return Value::Null;
     }
     if let Ok(b) = obj.cast::<PyBool>() {
-        return Ok(Value::Bool(b.is_true()));
+        return Value::Bool(b.is_true());
     }
     if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::from(i));
+        return Value::from(i);
     }
     if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Value::from(f));
+        return Value::from(f);
     }
     if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::from(s.to_string_lossy().into_owned()));
+        return Value::from(s.to_string_lossy().into_owned());
     }
     if let Ok(list) = obj.cast::<PyList>() {
-        let mut out = Vec::with_capacity(list.len());
-        for it in list.iter() {
-            out.push(py_any_to_json(&it)?);
-        }
-        return Ok(Value::Array(out));
+        return Value::Array(list.iter().map(|it| py_any_to_json_lossy(&it)).collect());
     }
     if let Ok(tup) = obj.cast::<PyTuple>() {
-        let mut out = Vec::with_capacity(tup.len());
-        for it in tup.iter() {
-            out.push(py_any_to_json(&it)?);
-        }
-        return Ok(Value::Array(out));
+        return Value::Array(tup.iter().map(|it| py_any_to_json_lossy(&it)).collect());
     }
     if let Ok(dict) = obj.cast::<PyDict>() {
         let mut map = serde_json::Map::new();
-        for (k, v) in dict.iter() {
-            map.insert(k.str()?.to_string(), py_any_to_json(&v)?);
+        for (i, (k, v)) in dict.iter().enumerate() {
+            // No two keys share an entry: `1` and `"1"` are written `"1"` and `"'1'"`.
+            let free = |s: Option<String>| s.filter(|s| !map.contains_key(s));
+            let key = free(k.str().ok().map(|s| s.to_string()))
+                .or_else(|| free(k.repr().ok().map(|s| s.to_string())))
+                // Bounded: the map has fewer entries than the attempts this may take.
+                .or_else(|| {
+                    (i..)
+                        .map(|n| format!("<key {n}>"))
+                        .find(|s| !map.contains_key(s))
+                })
+                .expect("an unbounded range has a free name");
+            map.insert(key, py_any_to_json_lossy(&v));
         }
-        return Ok(Value::Object(map));
+        return Value::Object(map);
     }
-    Err(pyo3::exceptions::PyTypeError::new_err(format!(
-        "attribute value of type {} is not JSON-serializable (hypergraph-rs deviation)",
-        obj.get_type().name()?
-    )))
+    Value::String(match obj.repr() {
+        Ok(r) => r.to_string(),
+        Err(_) => String::from("<object>"),
+    })
 }
 
 /// serde_json::Value → Python object.

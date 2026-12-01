@@ -20,6 +20,7 @@ use pyo3::types::{PyDict, PyString};
 
 use hypergraph_rs::readwrite as rw;
 
+use crate::attrs::Attrs;
 use crate::errors::xgi_error;
 use crate::fileio::{read_text, write_text, WriteOptions};
 use crate::hypergraph::PyHypergraph;
@@ -108,19 +109,17 @@ fn wrap_core_typed(
     edgetype: Option<&Bound<'_, PyAny>>,
     edge_default: IdDefault,
 ) -> PyResult<PyHypergraph> {
-    let mut out = PyHypergraph {
-        inner: hypergraph_rs::Hypergraph::new(),
-        node_ids: PyIdMap::new(),
-        edge_ids: PyIdMap::new(),
-        net_attr: Default::default(),
-    };
+    let mut out = PyHypergraph::empty(py);
     let mut node_obj = std::collections::HashMap::new();
     for nid in core.node_ids() {
         let obj = cast_id(py, &nid, nodetype, node_cast, node_default)?;
         if let Members::Lines = members {
             let key = out.node_ids.intern(&obj)?;
             if !out.inner.has_node(&key) {
-                let attrs = core.node_attrs(&nid).cloned().unwrap_or_default();
+                let attrs = match core.node_attrs(&nid) {
+                    Some(v) => Attrs::from_json(py, v)?,
+                    None => Attrs::new(py),
+                };
                 out.inner.add_node(&key, attrs);
             }
         }
@@ -151,7 +150,10 @@ fn wrap_core_typed(
                     .map_err(|e| xgi_error(e.to_string()))?;
             }
         } else {
-            let attrs = core.edge_attrs(&eid).cloned().unwrap_or_default();
+            let attrs = match core.edge_attrs(&eid) {
+                Some(v) => Attrs::from_json(py, v)?,
+                None => Attrs::new(py),
+            };
             out.inner
                 .add_edge(keys, Some(key), attrs)
                 .map_err(|e| xgi_error(e.to_string()))?;

@@ -28,9 +28,10 @@ use serde_json::Value;
 use hypergraph_rs::core::simplicialcomplex as closure;
 use hypergraph_rs::SimplicialComplex as CoreSC;
 
+use crate::attrs::Attrs;
 use crate::errors::{id_not_found, xgi_error};
 use crate::hypergraph::{int_or_str_pyobj, PyHypergraph};
-use crate::pyid::{json_to_py, py_any_to_json, PyIdMap};
+use crate::pyid::PyIdMap;
 
 /// The `XGIError` XGI's `SimplicialComplex` raises for a `Hypergraph` method it refuses.
 fn not_available(method: &str, instead: &str) -> PyErr {
@@ -49,10 +50,11 @@ impl PySimplicialComplex {
     #[new]
     #[pyo3(signature = (*_args, **_kwargs), text_signature = "(incoming_data=None, **attr)")]
     fn new(
+        py: Python<'_>,
         _args: &Bound<'_, PyTuple>,
         _kwargs: Option<&Bound<'_, PyDict>>,
     ) -> PyClassInitializer<Self> {
-        PyClassInitializer::from(PyHypergraph::empty()).add_subclass(PySimplicialComplex {})
+        PyClassInitializer::from(PyHypergraph::empty(py)).add_subclass(PySimplicialComplex {})
     }
 
     /// `SimplicialComplex(incoming_data=None, **attr)`. XGI fills the complex from
@@ -65,16 +67,14 @@ impl PySimplicialComplex {
         incoming_data: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
+        crate::attrs::check_keywords(attr.as_ref())?;
         let base = slf.as_super();
-        **base = PyHypergraph::empty();
+        **base = PyHypergraph::empty(py);
         if let Some(data) = incoming_data {
             base.sc_ingest(py, &data)?;
         }
         if let Some(a) = attr {
-            for (k, v) in a.iter() {
-                base.net_attr
-                    .insert(k.str()?.to_string(), py_any_to_json(&v)?);
-            }
+            base.net_attr.bind(py).update(a.as_mapping())?;
         }
         Ok(())
     }
@@ -83,9 +83,14 @@ impl PySimplicialComplex {
         let cls = slf.get_type().name()?;
         let base = slf.as_super().borrow();
         let (n, m) = (base.inner.num_nodes(), base.inner.num_edges());
-        match base.net_attr.get("name") {
+        match base.net_attr.bind(slf.py()).get_item("name")? {
             Some(v) => {
-                let s = crate::pyid::json_to_py(slf.py(), v)?.str()?.to_string();
+                let s = slf
+                    .py()
+                    .import("builtins")?
+                    .getattr("format")?
+                    .call1((v,))?
+                    .to_string();
                 Ok(format!(
                     "{cls} named '{s}' with {n} nodes and {m} simplices"
                 ))
@@ -290,6 +295,7 @@ impl PySimplicialComplex {
         idx: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
+        crate::attrs::check_keywords(attr.as_ref())?;
         slf.as_super()
             .sc_add_simplex(py, &members, idx.as_ref(), attr.as_ref())
     }
@@ -308,6 +314,7 @@ impl PySimplicialComplex {
         weight: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
+        crate::attrs::check_keywords(attr.as_ref())?;
         let py = slf.py();
         let base = slf.as_super();
         let max_order = max_order_arg(max_order)?;
@@ -342,6 +349,7 @@ impl PySimplicialComplex {
         max_order: Option<Bound<'_, PyAny>>,
         attr: Option<Bound<'_, PyDict>>,
     ) -> PyResult<()> {
+        crate::attrs::check_keywords(attr.as_ref())?;
         let max_order = max_order_arg(max_order)?;
         slf.as_super()
             .sc_add_simplices(py, &ebunch_to_add, attr.as_ref(), max_order)
@@ -433,8 +441,8 @@ impl PySimplicialComplex {
         py: Python<'_>,
         core: CoreSC<Value, Value, Value>,
     ) -> PyResult<Py<PySimplicialComplex>> {
-        let mut base = PyHypergraph::empty();
-        let inner = core.into_hypergraph();
+        let mut base = PyHypergraph::empty(py);
+        let inner = crate::attrs::from_json_network(py, &core.into_hypergraph())?;
         for nid in inner.node_ids() {
             base.node_ids
                 .bind(&int_or_str_pyobj(py, &nid)?, nid.clone())?;
@@ -471,8 +479,16 @@ impl PyHypergraph {
             return self.sc_add_simplices(py, pairs.as_any(), None, None);
         }
         if data.is_instance_of::<PySimplicialComplex>() {
+            // XGI 1.1 (`convert/simplicial_complex.py:187-195`): `add_nodes_from` of
+            // `(node, attrs)` pairs copies each node's dict; each simplex gets a deep copy of its
+            // dict; the network attributes a deep copy.
             let other = data.cast::<PyHypergraph>()?.borrow();
-            *self = other.clone_data(py);
+            self.inner = other
+                .inner
+                .try_map_attrs(|a| a.shallow_copy(py), |a| a.deep_copy(py))?;
+            self.node_ids = other.node_ids.clone_via_py(py);
+            self.edge_ids = other.edge_ids.clone_via_py(py);
+            self.net_attr = crate::attrs::deepcopy(py, other.net_attr.bind(py))?;
             return Ok(());
         }
         if let Ok(hg) = data.extract::<PyRef<PyHypergraph>>() {
@@ -483,13 +499,8 @@ impl PyHypergraph {
                 let Some(obj) = hg.node_ids.get_obj(py, &nid) else {
                     continue;
                 };
-                let key = self.node_ids.intern(&obj)?;
-                let attrs = hg
-                    .inner
-                    .node_attrs(&nid)
-                    .cloned()
-                    .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
-                self.inner.add_node(&key, attrs);
+                let d = hg.inner.node_attrs(&nid).map(|a| a.dict(py).clone());
+                self.put_node(py, &obj, d.as_ref())?;
             }
             let bunch = PyList::empty(py);
             for eid in hg.inner.edge_ids() {
@@ -504,8 +515,8 @@ impl PyHypergraph {
                     continue;
                 };
                 let attrs = match hg.inner.edge_attrs(&eid) {
-                    Some(v @ Value::Object(_)) => json_to_py(py, v)?,
-                    _ => PyDict::new(py).into_any(),
+                    Some(a) => a.deep_copy(py)?.dict(py).clone().into_any(),
+                    None => PyDict::new(py).into_any(),
                 };
                 // XGI hands over `ee.members(e)`, a copy of the stored set: its order is the one
                 // the faces follow (`views.rs::xgi_view_copy`).
@@ -515,7 +526,7 @@ impl PyHypergraph {
             self.sc_add_simplices(py, bunch.as_any(), None, None)?;
             // XGI copies the network attributes of another complex but not of a hypergraph; here
             // both are copied, as `Hypergraph(H)` copies them (D55).
-            self.net_attr = hg.net_attr.clone();
+            self.net_attr = crate::attrs::deepcopy(py, hg.net_attr.bind(py))?;
             return Ok(());
         }
         // Anything else goes to XGI's `to_simplicial_complex`, ported in Python
@@ -528,7 +539,7 @@ impl PyHypergraph {
             .getattr("to_simplicial_complex")?
             .call1((data,))?;
         let mut fresh = fresh.cast::<PyHypergraph>()?.try_borrow_mut()?;
-        *self = std::mem::replace(&mut *fresh, PyHypergraph::empty());
+        *self = std::mem::replace(&mut *fresh, PyHypergraph::empty(py));
         Ok(())
     }
 
@@ -577,12 +588,7 @@ impl PyHypergraph {
             .call1((members,))
             .map_err(|_| PyTypeError::new_err("The simplex cannot be cast to a frozenset."))?;
         let objs: Vec<Bound<PyAny>> = fs.try_iter()?.collect::<PyResult<_>>()?;
-        let mut e_attrs = serde_json::Map::new();
-        if let Some(a) = attr {
-            for (k, v) in a.iter() {
-                e_attrs.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-            }
-        }
+        let e_attrs = Attrs::of(py, &[attr])?;
         if self.sc_add_top(py, &objs, &fs, idx, e_attrs, false, true)? {
             let faces = PyList::empty(py);
             push_subfaces(py, &faces, &objs)?;
@@ -604,7 +610,7 @@ impl PyHypergraph {
         objs: &[Bound<'_, PyAny>],
         shown: &Bound<'_, PyAny>,
         idx: Option<&Bound<'_, PyAny>>,
-        e_attrs: serde_json::Map<String, Value>,
+        e_attrs: Attrs,
         with_period: bool,
         none_check: bool,
     ) -> PyResult<bool> {
@@ -658,7 +664,7 @@ impl PyHypergraph {
             &mut self.inner,
             core_members,
             requested_core.clone(),
-            Value::Object(e_attrs),
+            e_attrs,
         );
         // Not added after all: the id interned for it above names nothing.
         if let Some(id) = requested_core {
@@ -735,13 +741,6 @@ impl PyHypergraph {
         max_order: Option<i64>,
         faces: &Bound<'_, PyList>,
     ) -> PyResult<()> {
-        let mut base_attr = serde_json::Map::new();
-        if let Some(a) = &attr {
-            for (k, v) in a.iter() {
-                base_attr.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-            }
-        }
-
         if let Ok(dict) = ebunch_to_add.cast::<PyDict>() {
             for (idx, members) in dict.iter() {
                 // XGI first evaluates `not members or self.has_simplex(members)`, and `has_simplex` is
@@ -767,15 +766,7 @@ impl PyHypergraph {
                 // XGI's dict form calls `_add_simplex(frozenset(members), idx)` with no keyword
                 // attributes (`add_simplices_from({'a': [1, 2]}, color='red')` sets no colour on 'a'),
                 // and collects `_subfaces(members)`, in the order of the members as given.
-                if self.sc_add_top(
-                    py,
-                    &objs,
-                    &members,
-                    Some(&idx),
-                    serde_json::Map::new(),
-                    true,
-                    true,
-                )? {
+                if self.sc_add_top(py, &objs, &members, Some(&idx), Attrs::new(py), true, true)? {
                     let given: Vec<Bound<PyAny>> = members.try_iter()?.collect::<PyResult<_>>()?;
                     push_subfaces(py, faces, &given)?;
                 }
@@ -854,35 +845,23 @@ impl PyHypergraph {
             let (members, idx, extra_attrs): (
                 Bound<PyAny>,
                 Option<Bound<PyAny>>,
-                serde_json::Map<String, Value>,
+                Option<Bound<PyDict>>,
             ) = match fmt {
-                Fmt::One => (current.clone(), None, serde_json::Map::new()),
-                Fmt::Two => (
-                    current.get_item(0)?,
-                    Some(current.get_item(1)?),
-                    serde_json::Map::new(),
-                ),
+                Fmt::One => (current.clone(), None, None),
+                Fmt::Two => (current.get_item(0)?, Some(current.get_item(1)?), None),
                 Fmt::Three => {
                     let d = current
                         .get_item(1)?
                         .cast_into::<PyDict>()
                         .map_err(|_| xgi_error("Invalid ebunch format"))?;
-                    let mut m = serde_json::Map::new();
-                    for (k, v) in d.iter() {
-                        m.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-                    }
-                    (current.get_item(0)?, None, m)
+                    (current.get_item(0)?, None, Some(d))
                 }
                 Fmt::Four => {
                     let d = current
                         .get_item(2)?
                         .cast_into::<PyDict>()
                         .map_err(|_| xgi_error("Invalid ebunch format"))?;
-                    let mut m = serde_json::Map::new();
-                    for (k, v) in d.iter() {
-                        m.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-                    }
-                    (current.get_item(0)?, Some(current.get_item(1)?), m)
+                    (current.get_item(0)?, Some(current.get_item(1)?), Some(d))
                 }
             };
             // XGI checks that the members are iterable, then skips an empty simplex, which spends
@@ -907,10 +886,8 @@ impl PyHypergraph {
                 }
                 continue;
             }
-            let mut merged = base_attr.clone();
-            for (k, v) in extra_attrs {
-                merged.insert(k, v);
-            }
+            // XGI: `factory()`, then `update(attr)`, then `update(eattr)`.
+            let merged = Attrs::of(py, &[attr, extra_attrs.as_ref()])?;
             let objs: Vec<Bound<PyAny>> = members.try_iter()?.collect::<PyResult<_>>()?;
             if self.sc_add_top(py, &objs, &members, idx.as_ref(), merged, true, false)? {
                 push_subfaces(py, faces, &objs)?;
@@ -972,8 +949,7 @@ impl PyHypergraph {
             for o in &objs {
                 let key = self.node_ids.intern(o)?;
                 if !self.inner.has_node(&key) {
-                    self.inner
-                        .add_node(&key, Value::Object(serde_json::Map::new()));
+                    self.inner.add_node(&key, Attrs::new(py));
                 }
             }
             return Ok(true);
@@ -1053,12 +1029,16 @@ fn subhypergraph<'py>(
         None => None,
     };
 
-    let new_inner = hypergraph_rs::subhypergraph(
+    // XGI's `add_nodes_from((uid, attr))` and `add_edges_from((members, uid, attr))` give each
+    // node and edge a copy of its dict; the view is frozen.
+    let mut new_inner = crate::attrs::induced_sub(
         &H.inner,
         node_core.as_deref(),
         edge_core.as_deref(),
         keep_isolates,
-    );
+        |a| a.shallow_copy(py),
+    )?;
+    new_inner.freeze();
 
     // Rebuild id maps over the retained ids only, reusing the parent's Python objects
     // (so `nodes`/`edges` on the sub-hypergraph still yield the original ints/strings/tuples).
@@ -1075,11 +1055,12 @@ fn subhypergraph<'py>(
         }
     }
 
+    // XGI's `new._net_attr = H._net_attr.copy()`.
     let data = PyHypergraph {
         inner: new_inner,
         node_ids,
         edge_ids,
-        net_attr: H.net_attr.clone(),
+        net_attr: H.net_attr.bind(py).copy()?.unbind(),
     };
     drop(H);
     // XGI: `H.__class__()`, filled and frozen.
@@ -1105,25 +1086,25 @@ fn reconstruct_simplicial_complex<'py>(
             )));
         }
     }
-    let mut base = PyHypergraph::empty();
+    let mut base = PyHypergraph::empty(py);
     let nodes: Bound<PyDict> = state
         .get_item("nodes")?
         .ok_or_else(|| xgi_error("missing 'nodes' in pickled state"))?
         .cast_into()
         .map_err(|_| xgi_error("'nodes' must be a dict"))?;
-    let mut core_nodes: Vec<(String, Value)> = Vec::new();
+    let mut core_nodes: Vec<(String, Attrs)> = Vec::new();
     for (k, v) in nodes.iter() {
         let attrd: Bound<PyDict> = v
             .cast_into()
             .map_err(|_| xgi_error("node attrs must be a dict"))?;
-        core_nodes.push((base.node_ids.intern(&k)?, py_dict_to_json(&attrd)?));
+        core_nodes.push((base.node_ids.intern(&k)?, Attrs::adopt(&attrd)));
     }
     let edges: Bound<PyList> = state
         .get_item("edges")?
         .ok_or_else(|| xgi_error("missing 'edges' in pickled state"))?
         .cast_into()
         .map_err(|_| xgi_error("'edges' must be a list"))?;
-    let mut core_edges: Vec<(String, Vec<String>, Value)> = Vec::new();
+    let mut core_edges: Vec<(String, Vec<String>, Attrs)> = Vec::new();
     for item in edges.iter() {
         let t: Bound<PyTuple> = item
             .cast_into()
@@ -1137,7 +1118,7 @@ fn reconstruct_simplicial_complex<'py>(
             .get_item(2)?
             .cast_into()
             .map_err(|_| xgi_error("edge attrs must be a dict"))?;
-        core_edges.push((idx, members, py_dict_to_json(&attrd)?));
+        core_edges.push((idx, members, Attrs::adopt(&attrd)));
     }
     base.inner = CoreSC::from_closed_simplices(core_nodes, core_edges)
         .map_err(|e| xgi_error(format!("cannot rebuild the simplicial complex: {e}")))?
@@ -1147,10 +1128,7 @@ fn reconstruct_simplicial_complex<'py>(
         .ok_or_else(|| xgi_error("missing 'net_attr' in pickled state"))?
         .cast_into()
         .map_err(|_| xgi_error("'net_attr' must be a dict"))?;
-    for (k, v) in net.iter() {
-        base.net_attr
-            .insert(k.str()?.to_string(), py_any_to_json(&v)?);
-    }
+    base.net_attr = net.unbind();
     crate::hypergraph::restore_edge_uid(&state, |i| base.inner.update_uid_counter(i))?;
     match cls {
         Some(cls) => crate::hypergraph::unpickled_instance(&cls, base),
@@ -1160,15 +1138,6 @@ fn reconstruct_simplicial_complex<'py>(
         )?
         .into_any()),
     }
-}
-
-/// A Python dict of attributes as a JSON object (keys as strings, as the other hooks do).
-fn py_dict_to_json(d: &Bound<'_, PyDict>) -> PyResult<Value> {
-    let mut m = serde_json::Map::new();
-    for (k, v) in d.iter() {
-        m.insert(k.str()?.to_string(), py_any_to_json(&v)?);
-    }
-    Ok(Value::Object(m))
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

@@ -16,12 +16,13 @@ use std::collections::HashSet;
 use pyo3::basic::CompareOp;
 use pyo3::exceptions::{PyKeyError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyString};
+use pyo3::types::{PyDict, PyFloat, PyInt, PyList};
 use serde_json::Value;
 
+use crate::attrs::Attrs;
 use crate::dihypergraph::PyDiHypergraph;
 use crate::hypergraph::PyHypergraph;
-use crate::pyid::{json_to_py, PyIdMap};
+use crate::pyid::PyIdMap;
 
 /// The network a kernel reads.
 enum Net<'py> {
@@ -79,7 +80,7 @@ impl<'py> Net<'py> {
         resolve(self.ids(kind), |c| self.has(kind, c), bunch)
     }
 
-    fn attrs(&self, kind: Kind, core: &str) -> Option<&Value> {
+    fn attrs(&self, kind: Kind, core: &str) -> Option<&Attrs> {
         match (self, kind) {
             (Self::Undirected(h), Kind::Node) => h.inner.node_attrs(core),
             (Self::Undirected(h), Kind::Edge) => h.inner.edge_attrs(core),
@@ -234,55 +235,32 @@ fn weighted_total<'py>(
     edges: &[String],
     weight: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let key: Option<String> = match weight.cast::<PyString>() {
-        Ok(s) => Some(s.to_str()?.to_owned()),
-        // Attribute names are str, so any other hashable key finds nothing and every edge
-        // weighs 1; an unhashable one raises from `dict.get`, as in XGI.
-        Err(_) => {
-            if !edges.is_empty() {
-                weight.hash()?;
-            }
-            None
-        }
-    };
-    let mut int_total: i128 = 0;
-    let mut has_float = false;
-    let mut values: Vec<Value> = Vec::with_capacity(edges.len());
+    let values = PyList::empty(py);
+    let (mut all_real, mut has_float) = (true, false);
     for e in edges {
-        let v = key
-            .as_deref()
-            .and_then(|k| net.attrs(Kind::Edge, e).and_then(|a| a.get(k)))
-            .cloned()
-            .unwrap_or(Value::from(1));
-        match &v {
-            Value::Bool(b) => int_total += i128::from(*b),
-            Value::Number(n) if n.is_i64() => int_total += i128::from(n.as_i64().unwrap_or(0)),
-            Value::Number(n) if n.is_u64() => int_total += i128::from(n.as_u64().unwrap_or(0)),
-            Value::Number(_) => has_float = true,
-            _ => {
-                // Not a number: Python's own `sum` raises the TypeError XGI raises.
-                let list = PyList::empty(py);
-                for v in values.iter().chain(std::iter::once(&v)) {
-                    list.append(json_to_py(py, v)?)?;
-                }
-                return py.import("builtins")?.getattr("sum")?.call1((list,));
-            }
+        let v = match net.attrs(Kind::Edge, e) {
+            Some(a) => a.dict(py).call_method1("get", (weight, 1))?,
+            None => 1i64.into_pyobject(py)?.into_any(),
+        };
+        if v.is_instance_of::<PyFloat>() {
+            has_float = true;
+        } else if !v.is_instance_of::<PyInt>() {
+            all_real = false;
         }
-        values.push(v);
+        values.append(v)?;
     }
-    if !has_float {
-        return Ok(int_total.into_pyobject(py)?.into_any());
+    if all_real && has_float {
+        return py.import("math")?.getattr("fsum")?.call1((values,));
     }
-    let list = PyList::empty(py);
-    for v in &values {
-        list.append(json_to_py(py, v)?)?;
-    }
-    py.import("math")?.getattr("fsum")?.call1((list,))
+    // A total of `int`s (and `bool`s) is exact; anything else is summed by Python's own `sum`,
+    // which raises the TypeError XGI raises for a weight that is not a number.
+    py.import("builtins")?.getattr("sum")?.call1((values,))
 }
 
 /// `attrs(net, bunch, attr, missing)` for nodes or edges, after the stat function has checked
-/// that `attr` is a `str` or `None`. `None` gives each id's whole attribute dict; a key gives
-/// that attribute, or `missing` itself (the same object) for an id without it.
+/// that `attr` is a `str` or `None`. `None` gives each id's attribute dict itself (XGI's
+/// `net._node_attr[n]`, not a copy); a key gives that attribute, or `missing` itself (the same
+/// object) for an id without it.
 #[pyfunction]
 #[pyo3(signature = (net, bunch, kind, attr, missing))]
 fn _stat_attrs<'py>(
@@ -290,24 +268,22 @@ fn _stat_attrs<'py>(
     net: &Bound<'py, PyAny>,
     bunch: &Bound<'py, PyAny>,
     kind: &str,
-    attr: Option<String>,
+    attr: Option<Bound<'py, PyAny>>,
     missing: Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let net = Net::of(net)?;
     let kind = Kind::parse(kind)?;
     let out = PyDict::new(py);
     for (obj, core) in net.resolve(kind, bunch)? {
-        let attrs = net.attrs(kind, &core);
-        let value = match &attr {
-            // A node or edge added without attributes holds `null`: its attribute dict is empty.
-            None => match attrs {
-                Some(a) if !a.is_null() => json_to_py(py, a)?,
-                _ => PyDict::new(py).into_any(),
-            },
-            Some(key) => match attrs.and_then(|a| a.get(key)) {
-                Some(v) => json_to_py(py, v)?,
+        let attrs = net.attrs(kind, &core).map(|a| a.dict(py));
+        let value = match (&attr, attrs) {
+            (None, Some(d)) => d.clone().into_any(),
+            (None, None) => PyDict::new(py).into_any(),
+            (Some(key), Some(d)) => match d.get_item(key)? {
+                Some(v) => v,
                 None => missing.clone(),
             },
+            (Some(_), None) => missing.clone(),
         };
         out.set_item(obj, value)?;
     }
@@ -449,6 +425,7 @@ fn _stat_local_simpliciality<'py>(
             _ => return Err(PyValueError::new_err(format!("unknown measure {which:?}"))),
         };
     let h = Net::undirected(net)?;
+    let shape = crate::attrs::shape_network(&h.inner);
     let out = PyDict::new(py);
     for (obj, core) in resolve(&h.node_ids, |c| h.inner.has_node(c), bunch)? {
         let mut nbrs = neighbors(&h, &core);
@@ -459,7 +436,7 @@ fn _stat_local_simpliciality<'py>(
             // `subhypergraph` keeps the network's own node and edge order, whatever the order
             // of `nodes`.
             let nodes: Vec<String> = nbrs.into_iter().collect();
-            let sub = hypergraph_rs::subhypergraph(&h.inner, Some(&nodes), None, true);
+            let sub = hypergraph_rs::subhypergraph(&shape, Some(&nodes), None, true);
             measure(&sub, min_size, exclude_min_size)
         };
         out.set_item(obj, value)?;

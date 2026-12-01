@@ -15,9 +15,6 @@
 //! - `clique_eigenvector_centrality(H, tol=1e-6)`: XGI has no `max_iter` (uses scipy `eigsh`'s
 //!   unbounded default); the core's hand-rolled power iteration (deviation #5) needs a bound
 //!   (Power-of-10 rule 2), so `max_iter` is accepted as an extra keyword, default `1000`.
-//! - `equal(H1, H2, compare_edge_ids=True, compare_attrs=True)` independently honors both flags
-//!   via core accessors (`node_ids`/`edge_ids`/`members`/`*_attrs`), not the core's derived
-//!   `PartialEq` (`properties.py:22-88` parity; Task 17 execution note).
 //! - `connected_components` returns a materialized `list[set]`, not XGI's generator of sets.
 //! - `density`/`incidence_density` precondition checks (`ValueError`/`XGIError`) are duplicated
 //!   here (mirroring the Task 8 `multiorder_laplacian` pattern) so violations raise catchable
@@ -27,7 +24,6 @@ use pyo3::exceptions::PyNotImplementedError;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PySet};
-use serde_json::Value;
 
 use hypergraph_rs::algorithms::assortativity::AssortKind;
 
@@ -278,7 +274,10 @@ fn largest_connected_hypergraph<'py>(
     }
     let data = {
         let h = H.borrow();
-        let inner = hypergraph_rs::algorithms::connected::largest_connected_hypergraph(&h.inner);
+        // XGI: `subhypergraph(H, nodes=...).copy()`, so every dict is a deep copy.
+        let keep = hypergraph_rs::algorithms::connected::largest_connected_component(&h.inner);
+        let inner =
+            crate::attrs::induced_sub(&h.inner, Some(&keep), None, true, |a| a.deep_copy(py))?;
         let mut node_ids = crate::pyid::PyIdMap::new();
         for n in inner.node_ids() {
             if let Some(o) = h.node_ids.get_obj(py, &n) {
@@ -295,7 +294,7 @@ fn largest_connected_hypergraph<'py>(
             inner,
             node_ids,
             edge_ids,
-            net_attr: h.net_attr.clone(),
+            net_attr: crate::attrs::deepcopy(py, h.net_attr.bind(py))?,
         }
     };
     Ok(Some(crate::hypergraph::new_of_class(H, data)?))
@@ -321,116 +320,6 @@ fn node_connected_component<'py>(
     let comp = hypergraph_rs::algorithms::connected::node_connected_component(&H.inner, &core)
         .ok_or_else(|| xgi_error("Specified node is not in the hypergraph!"))?;
     node_set(py, &comp, &H.node_ids)
-}
-
-/// `xgi.equal(H1, H2, compare_edge_ids=True, compare_attrs=True)` (flags not independently
-/// honored — see module doc).
-#[pyfunction]
-#[allow(non_snake_case)]
-#[pyo3(signature = (H1, H2, compare_edge_ids=true, compare_attrs=true))]
-/// `xgi.equal(H1, H2, compare_edge_ids=True, compare_attrs=True)` — XGI parity
-/// (`algorithms/properties.py:22-88`). Node/edge identity across the two hypergraphs is
-/// compared via the core `String` keys, which are deterministic for hashable-primitive
-/// (int/str/bool) Python ids — the case exercised by the oracle tests.
-fn equal(
-    H1: PyRef<'_, PyHypergraph>,
-    H2: PyRef<'_, PyHypergraph>,
-    compare_edge_ids: bool,
-    compare_attrs: bool,
-) -> bool {
-    use std::collections::{BTreeMap, BTreeSet};
-
-    let a = &H1.inner;
-    let b = &H2.inner;
-
-    let members_of =
-        |h: &hypergraph_rs::Hypergraph<Value, Value, Value>, e: &str| -> BTreeSet<String> {
-            h.members(e).unwrap_or_default().into_iter().collect()
-        };
-
-    if compare_edge_ids {
-        let ea: BTreeMap<String, BTreeSet<String>> = a
-            .edge_ids()
-            .into_iter()
-            .map(|e| {
-                let m = members_of(a, &e);
-                (e, m)
-            })
-            .collect();
-        let eb: BTreeMap<String, BTreeSet<String>> = b
-            .edge_ids()
-            .into_iter()
-            .map(|e| {
-                let m = members_of(b, &e);
-                (e, m)
-            })
-            .collect();
-        if ea != eb {
-            return false;
-        }
-    } else {
-        let count = |h: &hypergraph_rs::Hypergraph<Value, Value, Value>| {
-            let mut m: BTreeMap<BTreeSet<String>, usize> = BTreeMap::new();
-            for e in h.edge_ids() {
-                *m.entry(members_of(h, &e)).or_insert(0) += 1;
-            }
-            m
-        };
-        if count(a) != count(b) {
-            return false;
-        }
-    }
-
-    if compare_attrs {
-        if H1.net_attr != H2.net_attr {
-            return false;
-        }
-        let node_attrs = |h: &hypergraph_rs::Hypergraph<Value, Value, Value>| {
-            h.node_ids()
-                .into_iter()
-                .map(|n| {
-                    let v = h.node_attrs(&n).cloned().unwrap_or(Value::Null);
-                    (n, v)
-                })
-                .collect::<BTreeMap<String, Value>>()
-        };
-        if node_attrs(a) != node_attrs(b) {
-            return false;
-        }
-        if compare_edge_ids {
-            let edge_attrs = |h: &hypergraph_rs::Hypergraph<Value, Value, Value>| {
-                h.edge_ids()
-                    .into_iter()
-                    .map(|e| {
-                        let v = h.edge_attrs(&e).cloned().unwrap_or(Value::Null);
-                        (e, v)
-                    })
-                    .collect::<BTreeMap<String, Value>>()
-            };
-            if edge_attrs(a) != edge_attrs(b) {
-                return false;
-            }
-        } else {
-            let grouped = |h: &hypergraph_rs::Hypergraph<Value, Value, Value>| {
-                let mut m: BTreeMap<BTreeSet<String>, Vec<String>> = BTreeMap::new();
-                for e in h.edge_ids() {
-                    let attrs = h.edge_attrs(&e).cloned().unwrap_or(Value::Null);
-                    m.entry(members_of(h, &e))
-                        .or_default()
-                        .push(attrs.to_string());
-                }
-                for v in m.values_mut() {
-                    v.sort();
-                }
-                m
-            };
-            if grouped(a) != grouped(b) {
-                return false;
-            }
-        }
-    }
-
-    true
 }
 
 /// `xgi.num_edges_order(H, d=None)`: `H` a `Hypergraph`, a `SimplicialComplex` among them.
@@ -716,7 +605,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(largest_connected_hypergraph, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(number_connected_components, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(node_connected_component, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(equal, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(num_edges_order, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(max_edge_order, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(is_uniform, m)?)?;

@@ -1,4 +1,5 @@
 """Utils (mirrors xgi/utils/__init__.py)."""
+from copy import deepcopy
 from itertools import combinations
 from math import ceil, log1p, log
 
@@ -7,13 +8,95 @@ import numpy as np
 from .._deferred import make_deferred
 from ..exception import IDNotFound, XGIError
 
-_BOUND = ['convert_labels_to_integers', 'dual_dict', 'get_network_type', 'powerset', 'subfaces', 'update_uid_counter']
+_BOUND = ['dual_dict', 'get_network_type', 'powerset', 'subfaces', 'update_uid_counter']
 for _n in _BOUND:
     try:
         globals()[_n] = getattr(__import__("hypergraph_rs._hypergraph_rs_core", fromlist=[_n]), _n)
     except (ImportError, AttributeError):
         globals()[_n] = make_deferred(_n)  # until Task 12 binds it
 
+
+
+def convert_labels_to_integers(net, label_attribute="label", in_place=False):
+    """Relabel node and edge IDs to be sequential integers.
+
+    XGI parity: ``xgi/utils/utilities.py``, ported as is. The new ids follow the
+    network's node and edge order, each node and edge keeps a deep copy of its
+    attributes, and its old id is stored under ``label_attribute``.
+
+    Parameters
+    ----------
+    net : Hypergraph, DiHypergraph, or SimplicialComplex
+        The higher-order network of interest
+
+    label_attribute : string, default: "label"
+        The attribute name that stores the old node and edge labels
+
+    in_place : bool, optional
+        Whether the relabeling should modify the network in-place or return a new
+        network.
+
+    Returns
+    -------
+    Hypergraph, DiHypergraph, or SimplicialComplex
+        A new higher-order network with nodes and edges with sequential IDs starting at 0.
+        The old IDs are stored in the "label" attribute for both nodes and edges.
+
+    Notes
+    -----
+    The "relabeling" will occur even if the node/edge IDs are sequential.
+    Because the old IDs are stored in the "label" attribute for both nodes and edges,
+    the old "label" values (if they exist) will be overwritten.
+    """
+    from ..core import DiHypergraph, Hypergraph, SimplicialComplex
+
+    node_dict = dict(zip(net.nodes, range(net.num_nodes)))
+    edge_dict = dict(zip(net.edges, range(net.num_edges)))
+
+    if not in_place:
+        net = net.copy()
+
+    node_attrs = net._node_attr.copy()
+    edge_attrs = net._edge_attr.copy()
+    edges = net._edge.copy()
+    net.clear(remove_net_attr=False)
+    net.add_nodes_from((idx, deepcopy(node_attrs[n])) for n, idx in node_dict.items())
+    net.set_node_attributes({idx: {label_attribute: n} for n, idx in node_dict.items()})
+    if isinstance(net, SimplicialComplex):
+        net.add_simplices_from(
+            (
+                {node_dict[n] for n in edge},
+                edge_dict[e],
+                deepcopy(edge_attrs[e]),
+            )
+            for e, edge in edges.items()
+        )
+    elif isinstance(net, Hypergraph):
+        net.add_edges_from(
+            (
+                {node_dict[n] for n in edge},
+                edge_dict[e],
+                deepcopy(edge_attrs[e]),
+            )
+            for e, edge in edges.items()
+        )
+    elif isinstance(net, DiHypergraph):
+        net.add_edges_from(
+            (
+                [
+                    {node_dict[n] for n in edge["in"]},
+                    {node_dict[n] for n in edge["out"]},
+                ],
+                edge_dict[e],
+                deepcopy(edge_attrs[e]),
+            )
+            for e, edge in edges.items()
+        )
+
+    net.set_edge_attributes({idx: {label_attribute: e} for e, idx in edge_dict.items()})
+
+    if not in_place:
+        return net
 
 
 def find_triangles(G):
