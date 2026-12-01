@@ -159,7 +159,7 @@ def adjacency_matrix(H, order=None, sparse=True, s=1, weighted=False, index=Fals
         If False, entry (i, j) [and (j, i] is 1 if i and j share at least one edge
         and 0 otherwise. By default, False.
     index: bool, default: False
-        Specifies whether to output disctionaries mapping the node IDs to indices
+        Specifies whether to output dictionaries mapping the node IDs to indices
 
     Returns
     -------
@@ -248,7 +248,7 @@ def degree_matrix(H, order=None, index=False):
         Order of interactions to use. If None (default), all orders are used. If int,
         must be >= 1.
     index: bool, default: False
-        Specifies whether to output disctionaries mapping the node and edge IDs to
+        Specifies whether to output dictionaries mapping the node and edge IDs to
         indices.
 
     Returns
@@ -319,7 +319,7 @@ def adjacency_tensor(H, order, normalized=True, index=False):
     normalized: bool, default: True
         Specifies whether to normalize the entries in the tensor
     index: bool, default: False
-        Specifies whether to output disctionaries mapping the node IDs to indices
+        Specifies whether to output dictionaries mapping the node IDs to indices
 
     Returns
     -------

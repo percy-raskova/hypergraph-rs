@@ -78,7 +78,7 @@ def laplacian(H, order=1, sparse=False, rescale_per_node=False, index=False):
     sparse: bool, default: False
         Specifies whether the output matrix is a scipy sparse matrix or a numpy matrix.
     index: bool, default: False
-        Specifies whether to output disctionaries mapping the node and edge IDs to
+        Specifies whether to output dictionaries mapping the node and edge IDs to
         indices.
 
     Returns

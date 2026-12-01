@@ -39,7 +39,7 @@ def single_source_shortest_path_length(H, source):
 
 def shortest_path_length(H):
     """
-    Returns a generator of tuples (source, dists) where dists is a dictonary
+    Returns a generator of tuples (source, dists) where dists is a dictionary
     containing the distances from source to every other node in hypergraph H,
     for all possible source in H.
 
