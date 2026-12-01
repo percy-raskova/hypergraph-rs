@@ -1,8 +1,7 @@
-# Deferred symbols (29/165 not built by any phase)
+# Deferred symbols (20/165 not built by any phase)
 
 - `barycenter_kamada_kawai_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `barycenter_spring_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `degree_corrected_stochastic_block_model_hypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `download_xgi_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_bipartite` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_directed_dyads` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -12,22 +11,14 @@
 - `draw_simplices` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_undirected_dyads` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `edge_positions_from_barycenters` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `flag_complex` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `flag_complex_d2` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_ahorn_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_bigg_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_hypergraphx_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_xgi_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `node_swap` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `pca_transform` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `random_flag_complex` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `random_flag_complex_d2` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `request_from_url` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `request_from_url_cached` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `shuffle_hyperedges` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `spiral_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `uniform_planted_partition_model` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `uniform_stochastic_block_model` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `weighted_barycenter_spring_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 
 # Bound-partial symbols (4/165)
@@ -39,7 +30,7 @@ These are bound, but some argument shapes or environments raise. See `compat/par
 - `draw_hyperedges`
 - `draw_nodes`
 
-# Bound symbols (132/165)
+# Bound symbols (141/165)
 
 Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed through the `_deferred` stub factory. Absence from the partial list above is not evidence a symbol never raises — it may simply be unmeasured.
 
@@ -62,6 +53,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `connected_components`
 - `convert_labels_to_integers`
 - `cut_to_order`
+- `degree_corrected_stochastic_block_model_hypergraph`
 - `degree_counts`
 - `degree_histogram`
 - `degree_matrix`
@@ -83,6 +75,8 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `face_edit_simpliciality`
 - `fast_random_hypergraph`
 - `find_triangles`
+- `flag_complex`
+- `flag_complex_d2`
 - `from_bipartite_edgelist`
 - `from_bipartite_graph`
 - `from_bipartite_pandas_dataframe`
@@ -116,6 +110,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `network_geometry_flavor`
 - `node_connected_component`
 - `node_edge_centrality`
+- `node_swap`
 - `nodestat_func`
 - `normalized_hypergraph_laplacian`
 - `num_edges_order`
@@ -126,6 +121,8 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `parse_edgelist`
 - `powerset`
 - `pseudofractal_simplicial_complex`
+- `random_flag_complex`
+- `random_flag_complex_d2`
 - `random_hypergraph`
 - `random_layout`
 - `random_nested_hypergraph`
@@ -137,6 +134,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `read_incidence_matrix`
 - `ring_lattice`
 - `shortest_path_length`
+- `shuffle_hyperedges`
 - `simplicial_chung_lu_hypergraph`
 - `simplicial_edit_distance`
 - `simplicial_fraction`
@@ -166,6 +164,8 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `uniform_configuration_model`
 - `uniform_erdos_renyi_model`
 - `uniform_h_eigenvector_centrality`
+- `uniform_planted_partition_model`
+- `uniform_stochastic_block_model`
 - `unique_edge_sizes`
 - `update_uid_counter`
 - `watts_strogatz_hypergraph`

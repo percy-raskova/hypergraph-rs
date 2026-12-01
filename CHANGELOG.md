@@ -12,8 +12,10 @@ Mirrors XGI 1.1.
 Call signatures now match XGI 1.1, checked by a new signature audit, the stats are XGI 1.1's own stats
 package, ported over Rust kernels, `SimplicialComplex` is a subclass of `Hypergraph`, as in XGI, HIF covers
 all three network classes, XGI's `convert` module is ported whole, with the constructors reading everything it
-reads, and the Hodge matrices, the adjacency tensor and the tensor (spectral) centralities are bound. Several changes break code written against 0.3.0, in Python (parameter names,
-the network stat methods) and in Rust (the edgelist, bipartite and incidence readers, `dual`); they come first.
+reads, the Hodge matrices, the adjacency tensor and the tensor (spectral) centralities are bound, and every
+generator of XGI 1.1 is in. Several changes break code written against 0.3.0, in Python (parameter names, the
+network stat methods) and in Rust (the edgelist, bipartite and incidence readers, `dual`, `chung_lu_hypergraph`
+and the sampling helpers of `generators::rng`); they come first.
 
 ### Changed
 
@@ -83,24 +85,34 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 55 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 70 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
   `SimplicialComplex(H)` keeps H's network attributes, `remove_node_from_edge` and `double_edge_swap` are
   refused on a complex, `dual`, `subhypergraph` and `largest_connected_hypergraph` of a complex work,
   `remove_simplex_ids_from` checks every id first, a repeated node gives no singleton face, an empty first
-  simplex is skipped) and D61 to D65 (HIF records in the network's order, `geometric` checks p and is exact for
+  simplex is skipped), D61 to D65 (HIF records in the network's order, `geometric` checks p and is exact for
   a small p, an unknown HIF network type raises `XGIError`, `add_edges_from` keeps the counter past every id, an
-  edge id `float()` refuses is accepted) and D66 to D69 (the `to_*` functions return what they fill, a complex
+  edge id `float()` refuses is accepted), D66 to D69 (the `to_*` functions return what they fill, a complex
   read from a DataFrame keeps the edge ids, `to_dihypergraph` of a list makes a `DiHypergraph`, `max_edge_order`
-  and `cut_to_order` refuse a `DiHypergraph`). D5 (now all three classes and `to_bipartite_pandas_dataframe`),
+  and `cut_to_order` refuse a `DiHypergraph`), D70 to D77 (the tensor centralities, listed under Added) and D78
+  to D84 (a block of probability 1 in the uniform SBM, `node_swap` in place, the Chung-Lu and DCSBM skip, tiny
+  probabilities and large candidate counts, `shuffle_hyperedges` redraws a repeated edge, Chung-Lu's degenerate
+  sequences, an edge size of 0). D5 (now all three classes and `to_bipartite_pandas_dataframe`),
   D23 (NaN and infinity are stored as `None`), D28, D41, D47 (now `from_incidence_matrix` and the constructors),
-  D55 (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are reworded. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the
+  D43 (the generators ported in Python draw from numpy), D55 (now `to_simplicial_complex`) and D64 (now
+  `from_hyperedge_dict`) are reworded. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the
   counter), D26, D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went
   within 0.4.0. The evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
-  `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md` and
-  `2026-12-01-convert-parity.md`.
+  `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md`,
+  `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md` and `2026-12-01-generators-parity.md`.
+- **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
+  with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
+- **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
+  `index_to_edge_prod` take a `u128` index, and `comb_u128` gives an exact binomial or `None`, so a sampler can
+  index more than 2^64 candidates (D81). `comb` still saturates at `u64::MAX`.
+- **`uniform_erdos_renyi_model` with an edge size of 0** raises (D84).
 - **Dependency floors are honest.** The lowest versions `Cargo.toml` allowed did not resolve, build or pass
   the tests. The floors are now `indexmap` 2.13, `serde` 1.0.228, `serde_json` 1.0.85, `thiserror` 2.0.12 and
   `sprs` 0.11.4. With the newest versions, which Cargo picks by default, nothing changes. CI now builds and
@@ -170,6 +182,13 @@ the network stat methods) and in Rust (the edgelist, bipartite and incidence rea
   `line_vector_centrality` (D77) (`algorithms::centrality`). They draw XGI's random start from `seed` and warn as
   XGI warns; a network of one node scores 1 (D73) and `max_iter=0` returns the start (D74). `find_triangles` and
   `binomial_sequence`, which were deferred, are XGI's Python.
+- **XGI's remaining generators, which were deferred**, as XGI's Python over the library's classes, drawing from
+  numpy as XGI does, so the same seed gives XGI's network: `uniform_stochastic_block_model` (D78),
+  `uniform_planted_partition_model`, `degree_corrected_stochastic_block_model_hypergraph` (D80),
+  `shuffle_hyperedges` (D82), `node_swap` (D79), `flag_complex`, `flag_complex_d2`, `random_flag_complex` and
+  `random_flag_complex_d2`. The flag complexes need networkx, the `networkx` extra.
+- `tests/ported/test_generators_differential.py` compares those generators with XGI 1.1 draw for draw, and
+  Chung-Lu, the DCSBM and the uniform SBM with the probabilities of their models.
 - The stats `H.nodes.h_eigenvector_centrality`, `H.nodes.z_eigenvector_centrality` and
   `H.nodes.node_edge_centrality`, and `H.edges.node_edge_centrality`.
 - `tests/ported/test_linalg_centrality_differential.py` compares the Hodge matrices, the adjacency tensor, the
@@ -253,6 +272,22 @@ Silent differences that the HIF and utilities pass and its differential test fou
   in a tree): the power iteration swung between the eigenvectors of rho and -rho and stopped wherever `max_iter`
   left it. A Lanczos solver now returns the Perron vector, positive, on every connected network (D71 for XGI's
   own behaviour there).
+
+Wrong samples from the random generators, found by the generators pass:
+
+- **`chung_lu_hypergraph` drew too few incidences.** Its skip passed over the candidate it landed on, so a node
+  never joined the largest edge (unless its probability was 1) nor the edge after one it joined: with every
+  degree and size 5 on 20 nodes the mean degree was 3.84 for a target of 5. Each node-edge pair is now drawn with
+  the model's probability (D80 for XGI, which has the same skip). With every degree 0 every node joined every
+  edge; now none does (D83).
+- **A probability below 2^-53 drew every candidate.** `fast_random_hypergraph`, `uniform_erdos_renyi_model`
+  and `chung_lu_hypergraph` divided by `ln(1 - p)`, which is 0 there: `fast_random_hypergraph(30, [0, 1e-17])`
+  gave all 4060 triangles, and `uniform_erdos_renyi_model(1500, 8, 10, p_type="degree")` did not finish. They now
+  skip by `ln_1p(-p)` (D81 for XGI, which draws no edge there).
+- **Candidates past 2^64 were never drawn.** The candidate count saturated at `u64::MAX`, so for more than 2^64
+  candidate edges the sample covered only the first ones, and `n^m` with `multiedges=True` overflowed. Counts and
+  indices are now exact in `u128`, and a count above 2^128 raises (D81).
+- **`uniform_erdos_renyi_model` with an edge size of 0** panicked in debug builds (D84).
 
 Silent differences that the convert pass and its differential test found:
 

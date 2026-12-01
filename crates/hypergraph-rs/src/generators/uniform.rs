@@ -1,7 +1,8 @@
 //! Uniform random hypergraph generators (XGI `generators/uniform.py`).
 //!
-//! `uniform_HSBM` / `uniform_HPPM` require an m-dimensional probability tensor and
-//! are deferred (see the plan's Open questions).
+//! XGI's `uniform_stochastic_block_model` and `uniform_planted_partition_model` take an m-dimensional
+//! probability tensor and are ported in Python (`hypergraph_rs.generators.uniform`), drawing from numpy
+//! as XGI does.
 
 use std::collections::HashSet;
 
@@ -10,7 +11,8 @@ use serde_json::Value;
 
 use super::classic::{complete_hypergraph, GeneratorError};
 use super::rng::{
-    choice_without_replacement, comb, geometric, index_to_edge_comb, index_to_edge_prod, seeded_rng,
+    choice_without_replacement, comb_u128, geometric, index_to_edge_comb, index_to_edge_prod,
+    seeded_rng,
 };
 use crate::Hypergraph;
 
@@ -32,12 +34,29 @@ pub fn uniform_erdos_renyi_model(
     multiedges: bool,
     seed: Option<u64>,
 ) -> Result<Hypergraph, GeneratorError> {
+    if m == 0 {
+        return Err(GeneratorError::InvalidParameter(
+            "the edge size m must be at least 1".into(),
+        ));
+    }
+    // The candidate edges are indexed exactly (register D81): n^m tuples with multiedges, else
+    // C(n, m) sets. A count above u128 is refused when it is needed, rather than cut short.
+    let count = if multiedges {
+        (n as u128).checked_pow(m as u32)
+    } else {
+        comb_u128(n as u64, m as u64)
+    };
+    let too_many = || {
+        GeneratorError::InvalidParameter(format!(
+            "the candidate edges of size {m} on {n} nodes number more than 2^128"
+        ))
+    };
     let q = match p_type {
         PType::Degree => {
             if multiedges {
                 p / (m as f64 * (n as f64).powi((m - 1) as i32))
             } else {
-                p * n as f64 / (m as f64 * comb(n as u64, m as u64) as f64)
+                p * n as f64 / (m as f64 * count.ok_or_else(too_many)? as f64)
             }
         }
         PType::Prob => p,
@@ -56,24 +75,18 @@ pub fn uniform_erdos_renyi_model(
     if q == 0.0 {
         return Ok(h);
     }
+    let count = count.ok_or_else(too_many)?;
 
     let mut rng = seeded_rng(seed);
     // FINDING 1: when m (the edge/tuple size) exceeds n, the combination count
     // is 0 and there is no valid index at all — XGI's
     // `comb(n, m, exact=True) - 1` is -1 (a signed bigint) so its
-    // `while index <= max_index` loop never runs. Skip the whole sampling loop
-    // in that case instead of computing a saturated (wrong) max_index of 0,
-    // which would otherwise let `index_to_edge_comb`/`index_to_edge_prod` run
-    // once on an out-of-range index and overflow `comb`'s accumulator.
-    let count: u64 = if multiedges {
-        (n as u64).pow(m as u32)
-    } else {
-        comb(n as u64, m as u64)
-    };
+    // `while index <= max_index` loop never runs.
     if count > 0 {
         let max_index = count - 1;
         let mut index = geometric(q, &mut rng) - 1;
-        // Bounded: index strictly increases by >= 1 each step, capped by max_index.
+        // Bounded: index strictly increases by >= 1 each step, capped by max_index; the
+        // "never" sentinel of geometric saturates past it.
         while index <= max_index {
             let tuple = if multiedges {
                 index_to_edge_prod(index, n as u64, m as u64)
@@ -86,7 +99,7 @@ pub fn uniform_erdos_renyi_model(
                 let members: Vec<String> = tuple.iter().map(|i| i.to_string()).collect();
                 let _ = h.add_edge(members, None, Value::Null);
             }
-            index += geometric(q, &mut rng);
+            index = index.saturating_add(geometric(q, &mut rng));
         }
     }
     Ok(h)

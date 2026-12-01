@@ -52,64 +52,16 @@ class = "binding-gap"
 reason = "binding gap: `H._net_attr` (and `_node_attr`/`_edge_attr`) return a snapshot PyDict copy, not a live reference into the binding's Rust-side attr store — real XGI's `_net_attr` IS the live dict, so `del H1._net_attr['test']` mutates it in place; here the deletion is silently lost. `xgi.equal` itself is correctly implemented (verified: the assertions up to and including `H1['test'] = ...` all pass). A live-reference fix needs a custom mutable-mapping proxy type wired to the core attr store — out of scope for this binding pass; not a core gap (Task 15 triage bucket 1, deferred as a documented binding limitation rather than fixed here)."
 
 [[test_exclusion]]
-path = "generators/test_random.py"
-test = "test_degree_corrected_stochastic_block_model_hypergraph"
-class = "deferred-symbol"
-reason = "deferred: degree_corrected_stochastic_block_model_hypergraph (XGI 1.0 renamed dcsbm_hypergraph; generators, §A ledger). No task of the raise to XGI 1.1 builds it."
-
-[[test_exclusion]]
-path = "generators/test_randomizing.py"
-test = "test_shuffle_hyperedges"
-class = "deferred-symbol"
-reason = "deferred: shuffle_hyperedges (generators, §A ledger)."
-
-[[test_exclusion]]
 path = "generators/test_randomizing.py"
 test = "test_node_swap"
-class = "deferred-symbol"
-reason = "deferred: node_swap (generators, §A ledger)."
-
-[[test_exclusion]]
-path = "generators/test_simplicial_complexes.py"
-test = "test_flag_complex"
-class = "deferred-symbol"
-reason = "deferred: flag_complex (generators, §A ledger)."
-
-[[test_exclusion]]
-path = "generators/test_simplicial_complexes.py"
-test = "test_flag_complex_d2"
-class = "deferred-symbol"
-reason = "deferred: flag_complex_d2 (generators, §A ledger)."
-
-[[test_exclusion]]
-path = "generators/test_simplicial_complexes.py"
-test = "test_random_flag_complex"
-class = "deferred-symbol"
-reason = "deferred: random_flag_complex (generators, §A ledger)."
-
-[[test_exclusion]]
-path = "generators/test_simplicial_complexes.py"
-test = "test_random_flag_complex_d2"
-class = "deferred-symbol"
-reason = "deferred: random_flag_complex_d2 (generators, §A ledger)."
+class = "divergence"
+reason = "divergence D33: the test sets node attributes with H.nodes[n][key] = value, which the library discards, so the check that node_swap keeps them reads a missing key. The swapped edges, the unchanged original, the self-inverse swap and the errors all pass."
 
 [[test_exclusion]]
 path = "generators/test_uniform.py"
 test = "test_uniform_configuration_model"
 class = "divergence"
 reason = "divergence D30: core deviation, degree-sequence PARITY gap (documented in `uniform.rs::uniform_hypergraph_configuration_model`; XGI 1.0 renamed it uniform_configuration_model): remainder stubs are dropped and within-edge stub picks are deduplicated so the loop terminates deterministically (Power-of-10 rule 2) — the resulting degree sequence is close to but not always bit-exact with the requested `k`, so `dict(H.degree()) == k` does not hold in general. Documented core-level deviation from an earlier phase; not reopened here (Task 15 triage bucket 2 — not pre-approved for this pass; reviewed again at Task 19 and left as-is, exact parity with XGI's configuration model is unattainable under the bounded-loop policy, not a fixable binding bug)."
-
-[[test_exclusion]]
-path = "generators/test_uniform.py"
-test = "test_uniform_stochastic_block_model"
-class = "deferred-symbol"
-reason = "deferred: uniform_stochastic_block_model (XGI 1.0 renamed uniform_HSBM; generators, §A ledger). No task of the raise to XGI 1.1 builds it."
-
-[[test_exclusion]]
-path = "generators/test_uniform.py"
-test = "test_uniform_planted_partition_model"
-class = "deferred-symbol"
-reason = "deferred: uniform_planted_partition_model (XGI 1.0 renamed uniform_HPPM; generators, §A ledger). No task of the raise to XGI 1.1 builds it."
 
 [[test_exclusion]]
 path = "linalg/test_matrix.py"
@@ -226,24 +178,6 @@ class = "upstream-private"
 reason = "imports private communities.spectral._kmeans helper; not part of the port."
 
 [[test_exclusion]]
-path = "communities/test_spectral.py"
-test = "TestSpectralClustering::test_strongly_separable_sbm"
-class = "deferred-symbol"
-reason = "deferred: uniform_stochastic_block_model (XGI 1.0 renamed uniform_HSBM; generators, §A ledger)."
-
-[[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_random_layout"
-class = "deferred-symbol"
-reason = "the random_layout seed-reproducibility assertions (the point of this test) pass; the test then also calls xgi.random_flag_complex_d2 (deferred generator, §A ledger) to build a SimplicialComplex fixture, which is unreachable — whole test excluded per protocol."
-
-[[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_pairwise_spring_layout_simplicial_complex"
-class = "deferred-symbol"
-reason = "deferred: random_flag_complex_d2 (generators, §A ledger); the equivalent Hypergraph coverage (test_pairwise_spring_layout_hypergraph) stays green."
-
-[[test_exclusion]]
 path = "drawing/test_layout.py"
 test = "test_barycenter_spring_layout"
 class = "deferred-symbol"
@@ -260,12 +194,6 @@ path = "drawing/test_layout.py"
 test = "test_pca_transform"
 class = "deferred-symbol"
 reason = "deferred: pca_transform (drawing/layout, no Phase-5 analogue, Task 13 note)."
-
-[[test_exclusion]]
-path = "drawing/test_layout.py"
-test = "test_circular_layout"
-class = "deferred-symbol"
-reason = "circular_layout itself (center/radius kwargs, empty/single-node cases) is fixed and green (verified directly); this test's final assertion calls xgi.random_flag_complex_d2 (deferred generator, §A ledger), which is unreachable."
 
 [[test_exclusion]]
 path = "drawing/test_layout.py"
