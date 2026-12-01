@@ -1,4 +1,4 @@
-# Deferred symbols (57/165 not built by any phase)
+# Deferred symbols (42/165 not built by any phase)
 
 - `adjacency_tensor` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `barycenter_kamada_kawai_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -15,19 +15,11 @@
 - `draw_simplices` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `draw_undirected_dyads` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `edge_positions_from_barycenters` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `empirical_subsets_filter` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `empty_dihypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `empty_simplicial_complex` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `find_triangles` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `flag_complex` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `flag_complex_d2` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `from_bipartite_pandas_dataframe` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `from_incidence_matrix` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `from_max_simplices` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `from_simplex_dict` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `h_eigenvector_centrality` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `hodge_laplacian` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `k_skeleton` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `line_vector_centrality` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_ahorn_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `load_bigg_data` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -43,13 +35,6 @@
 - `request_from_url_cached` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `shuffle_hyperedges` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `spiral_layout` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `to_bipartite_pandas_dataframe` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `to_dihypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `to_encapsulation_dag` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `to_hypergraph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `to_incidence_matrix` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `to_line_graph` — no Phase 0-6 plan built it; calling raises NotImplementedError.
-- `to_simplicial_complex` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `ttsv1` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `ttsv2` — no Phase 0-6 plan built it; calling raises NotImplementedError.
 - `uniform_h_eigenvector_centrality` — no Phase 0-6 plan built it; calling raises NotImplementedError.
@@ -67,7 +52,7 @@ These are bound, but some argument shapes or environments raise. See `compat/par
 - `draw_hyperedges`
 - `draw_nodes`
 
-# Bound symbols (104/165)
+# Bound symbols (119/165)
 
 Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed through the `_deferred` stub factory. Absence from the partial list above is not evidence a symbol never raises — it may simply be unmeasured.
 
@@ -100,15 +85,22 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `edge_neighborhood`
 - `edgestat_func`
 - `edit_simpliciality`
+- `empirical_subsets_filter`
+- `empty_dihypergraph`
 - `empty_hypergraph`
+- `empty_simplicial_complex`
 - `equal`
 - `face_edit_simpliciality`
 - `fast_random_hypergraph`
 - `from_bipartite_edgelist`
 - `from_bipartite_graph`
+- `from_bipartite_pandas_dataframe`
 - `from_hif_dict`
 - `from_hyperedge_dict`
 - `from_hyperedge_list`
+- `from_incidence_matrix`
+- `from_max_simplices`
+- `from_simplex_dict`
 - `geometric`
 - `get_network_type`
 - `hist`
@@ -118,6 +110,7 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `is_connected`
 - `is_possible_order`
 - `is_uniform`
+- `k_skeleton`
 - `katz_centrality`
 - `laplacian`
 - `largest_connected_component`
@@ -159,10 +152,17 @@ Bound is a BINDING fact, not a behaviour one: it means the symbol is not routed 
 - `sunflower`
 - `to_bipartite_edgelist`
 - `to_bipartite_graph`
+- `to_bipartite_pandas_dataframe`
+- `to_dihypergraph`
+- `to_encapsulation_dag`
 - `to_graph`
 - `to_hif_dict`
 - `to_hyperedge_dict`
 - `to_hyperedge_list`
+- `to_hypergraph`
+- `to_incidence_matrix`
+- `to_line_graph`
+- `to_simplicial_complex`
 - `trivial_hypergraph`
 - `two_node_clustering_coefficient`
 - `uniform_configuration_model`

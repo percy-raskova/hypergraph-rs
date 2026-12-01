@@ -10,9 +10,9 @@ for _n in _BOUND:
     except (ImportError, AttributeError):
         globals()[_n] = make_deferred(_n)  # until Task 10 binds it
 
+from .classic import empty_dihypergraph, empty_simplicial_complex  # noqa: E402
+
 # not in Phase 4's built list
-empty_simplicial_complex = make_deferred("empty_simplicial_complex")
-empty_dihypergraph = make_deferred("empty_dihypergraph")
 node_swap = make_deferred("node_swap")
 shuffle_hyperedges = make_deferred("shuffle_hyperedges")
 flag_complex = make_deferred("flag_complex")

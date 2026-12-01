@@ -3,11 +3,10 @@
 //! Bound (matches `python/hypergraph_rs/convert/__init__.py`'s `_BOUND` list): the hyperedge
 //! list/dict pair, the bipartite-edgelist pair, `to_bipartite_graph`/`from_bipartite_graph`
 //! (**networkx** on the Python side — spec §6.3/D-style optional import, matching the plan's
-//! Task 12b representative snippet), `to_graph` (1-skeleton → `nx.Graph`), and `cut_to_order`. `to_hif_dict`/`from_hif_dict`
-//! stay `make_deferred` here (§A: the "convert (~14)" deferred list) even though the core `hif`
-//! module exists — Task 12a binds it under `readwrite` instead (`write_hif`/`read_hif`), which is
-//! where `xgi.readwrite.hif` actually re-exports it; the plan's convert-namespace deferral is
-//! about the *symbol location*, not the underlying capability.
+//! Task 12b representative snippet) and `to_graph` (1-skeleton → `nx.Graph`). The rest of XGI's
+//! `convert` (HIF, the `to_*` dispatchers, `cut_to_order`, the incidence-matrix, pandas, simplex,
+//! line-graph and encapsulation-DAG functions) is XGI's Python, ported in
+//! `python/hypergraph_rs/convert/` over these bindings and the network classes.
 //!
 //! **Id typing:** `to_hyperedge_list`/`to_hyperedge_dict`/`to_bipartite_edgelist` preserve the
 //! *exact* original Python ids (via `PyIdMap`, not the `int`-if-numeric heuristic) — these
@@ -555,23 +554,6 @@ fn to_graph(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyAny>> {
     Ok(g.unbind())
 }
 
-// ---------------------------------------------------------------------------------------------
-// cut_to_order (existing node/edge id maps are preserved — only edges are filtered).
-// ---------------------------------------------------------------------------------------------
-
-/// `xgi.cut_to_order(H, order)`.
-#[pyfunction]
-#[allow(non_snake_case)]
-fn cut_to_order(py: Python<'_>, H: PyRef<'_, PyHypergraph>, order: i64) -> PyResult<PyHypergraph> {
-    let core = conv::cut_to_order(&H.inner, order).map_err(|e| xgi_error(e.to_string()))?;
-    Ok(PyHypergraph {
-        inner: core,
-        node_ids: H.node_ids.clone_via_py(py),
-        edge_ids: H.edge_ids.clone_via_py(py),
-        net_attr: H.net_attr.clone(),
-    })
-}
-
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(from_hyperedge_list, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(to_hyperedge_list, m)?)?;
@@ -582,6 +564,5 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(pyo3::wrap_pyfunction!(to_bipartite_graph, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(from_bipartite_graph, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(to_graph, m)?)?;
-    m.add_function(pyo3::wrap_pyfunction!(cut_to_order, m)?)?;
     Ok(())
 }

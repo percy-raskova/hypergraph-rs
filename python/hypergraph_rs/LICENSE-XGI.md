@@ -2,8 +2,9 @@
 
 The files of this package that say they are ported from XGI (https://github.com/xgi-org/xgi), tag
 `v1.1`, commit `c9891680372393a325657e45ace033050fb9a2f8`, keep XGI's signatures and docstrings:
-the `hypergraph_rs.stats` modules and `hypergraph_rs/utils/_hist.py`. XGI's license at that tag
-follows, byte for byte.
+the `hypergraph_rs.stats` modules, `hypergraph_rs/utils/_hist.py`, the `hypergraph_rs.convert` modules
+other than its `__init__.py`, `hypergraph_rs/readwrite/hif.py` and `hypergraph_rs/generators/classic.py`.
+XGI's license at that tag follows, byte for byte.
 
 ---
 

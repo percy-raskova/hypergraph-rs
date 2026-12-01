@@ -9,12 +9,12 @@
       "xgi": "np.diag(1/De) with De=0 gives inf, then 0*inf=nan: an all-NaN matrix. With an ONLY-empty-edge graph xgi raises ValueError instead."
     },
     {
-      "api": "to_bipartite_edgelist(H) for a Hypergraph, SimplicialComplex or DiHypergraph",
+      "api": "to_bipartite_edgelist(H) for a Hypergraph, SimplicialComplex or DiHypergraph, and to_bipartite_pandas_dataframe(H)",
       "class": "divergence",
       "id": "D5",
-      "ours": "Each edge's members in the order the network holds them: Hypergraph([[3, 1, 2]]) gives [(3, 0), (1, 0), (2, 0)]. For a network built from lists (the constructor, add_edges_from) that is the order given, the same at every PYTHONHASHSEED.",
-      "reason": "As D45: the incidences are a set, so both lists describe the same network, and the library's comes out the same from run to run for a network built from lists. to_hif_dict's incidences follow it (D61). The first measurement saw the difference for a DiHypergraph only; the 2026-12-01 HIF pass found it in 4 of 15 random hypergraphs and 13 of 15 random simplicial complexes.",
-      "xgi": "Each edge's members in the iteration order of its member set: [(1, 0), (2, 0), (3, 0)]. For str ids that order changes with PYTHONHASHSEED."
+      "ours": "Each edge's members in the order the network holds them: Hypergraph([[3, 1, 2]]) gives [(3, 0), (1, 0), (2, 0)]. For a network built from lists (the constructor, add_edges_from) that is the order given, the same at every PYTHONHASHSEED. to_bipartite_pandas_dataframe goes node by node in H.nodes order, each node's edges in H.edges order: Hypergraph({'x': [1, 2], 'y': [2, 3], 'z': [1, 2, 3]}) starts with the rows [1, 'x'], [1, 'z'].",
+      "reason": "As D45: the incidences are a set, so both lists describe the same network, and the library's comes out the same from run to run for a network built from lists. to_hif_dict's incidences follow it (D61). The first measurement saw the difference for a DiHypergraph only; the 2026-12-01 HIF pass found it in 4 of 15 random hypergraphs and 13 of 15 random simplicial complexes, and the 2026-12-01 convert pass ported to_bipartite_pandas_dataframe, which follows it.",
+      "xgi": "Each edge's members in the iteration order of its member set: [(1, 0), (2, 0), (3, 0)]. For str ids that order changes with PYTHONHASHSEED. to_bipartite_pandas_dataframe goes node by node, each node's edges in the order of its membership set: the same hypergraph starts with [1, 'z'], [1, 'x'] under PYTHONHASHSEED=2 and with [1, 'x'], [1, 'z'] under PYTHONHASHSEED=0."
     },
     {
       "api": "Hypergraph/DiHypergraph add_node, add_nodes_from, add_edge, add_edges_from; SimplicialComplex add_node, add_simplices_from \u2014 a None id",
@@ -265,12 +265,12 @@
       "xgi": "An edge holding one node named '': ''.split(',') is [''], so the same call gives {0: {'1', '2'}, 1: {''}}."
     },
     {
-      "api": "read_incidence_matrix: rows without a nonzero cell, and the order of the edges",
+      "api": "from_incidence_matrix(I), Hypergraph(I) and to_hypergraph(I) for an incidence matrix I, and read_incidence_matrix: rows of zeros, zero entries, and the order of the nodes and edges",
       "class": "upstream-bug",
       "id": "D47",
-      "ours": "Every row is a node, an all-zero row an isolated node, and edges come in column order: a hypergraph with nodes [0, 1, 2, 3] (3 isolated) written by write_incidence_matrix reads back with nodes [0, 1, 2, 3]; the matrix [[0, 1], [1, 0]] gives edges [0, 1].",
-      "reason": "XGI's own write_incidence_matrix then read_incidence_matrix loses isolated nodes, which the matrix records as zero rows. The memberships agree. Since the 2026-11-30 signature-parity pass the library also raises ValueError for a cell that is not a number or a ragged row, as numpy.loadtxt does; it used to read such a cell as 0.",
-      "xgi": "from_incidence_matrix adds node-edge pairs in row-major order of the nonzero cells (scipy coo_array), so an all-zero row gives no node: the same file reads back with nodes [0, 1, 2], and [[0, 1], [1, 0]] gives edges [1, 0]."
+      "ours": "The matrix is read by value in index order: row i is node i and column j is edge j, an all-zero row is an isolated node, and an entry equal to zero is no incidence, stored or not (an explicit zero in a sparse matrix, or duplicate entries that sum to zero). Every storage format of one matrix gives one network, and incidence_matrix(from_incidence_matrix(I)) is I for a 0/1 matrix with at least one column and no column of zeros. A hypergraph with nodes [0, 1, 2, 3] (3 isolated) written by write_incidence_matrix reads back with nodes [0, 1, 2, 3]; the matrix [[0, 1], [1, 0]] gives edges [0, 1].",
+      "reason": "XGI's docstring says the rows specify nodes and the columns edges, and its own incidence_matrix writes an isolated node as a row of zeros, so from_incidence_matrix(incidence_matrix(H)) loses isolated nodes and can reorder the edges; a zero entry is not an incidence. The memberships of every nonzero entry agree. Since the 2026-11-30 signature-parity pass the library also raises ValueError for a cell that is not a number or a ragged row, as numpy.loadtxt does; it used to read such a cell as 0. The 2026-12-01 convert pass ported from_incidence_matrix and extended the entry to it and to the constructors.",
+      "xgi": "from_incidence_matrix adds node-edge pairs in the stored order of the matrix's entries (scipy coo_array), so an all-zero row gives no node, a stored zero is an incidence, and the order follows the format: the same file reads back with nodes [0, 1, 2]; [[0, 1], [1, 0]] gives edges [1, 0]; [[0, 1, 1], [1, 1, 0], [1, 0, 0], [0, 0, 1]] gives nodes [1, 2, 0, 3] as a CSC matrix and [0, 1, 2, 3] as a CSR one; a CSR matrix that stores a 0 at (1, 0) puts node 1 in edge 0."
     },
     {
       "api": "write_incidence_matrix: the format of a cell",
@@ -321,12 +321,12 @@
       "xgi": "The same simplices without their faces, since XGI adds the faces after its loop: {0, 1, 2} and {3, 4} only, _edge_uid 2, a complex that is not closed under faces."
     },
     {
-      "api": "SimplicialComplex(H) for a Hypergraph H with network attributes",
+      "api": "SimplicialComplex(H) and to_simplicial_complex(H) for a Hypergraph H with network attributes",
       "class": "divergence",
       "id": "D55",
-      "ours": "The complex gets H's network attributes, as Hypergraph(H), Hypergraph(S), DiHypergraph(D) and SimplicialComplex(S) get theirs in both libraries: SimplicialComplex(Hypergraph([[1, 2]], name='h'))['name'] is 'h'.",
-      "reason": "The one conversion of the five that leaves the attributes behind; the library keeps them in all five. A keyword attribute wins over a copied one in both. Found by the 2026-12-01 SimplicialComplex pass.",
-      "xgi": "No network attribute: to_simplicial_complex copies _net_attr from another complex but not from a hypergraph, so the same lookup raises XGIError('This attribute has not been set.')."
+      "ours": "The complex gets H's network attributes, as Hypergraph(H), Hypergraph(S), DiHypergraph(D) and SimplicialComplex(S) get theirs in both libraries: SimplicialComplex(Hypergraph([[1, 2]], name='h'))['name'] and to_simplicial_complex(Hypergraph([[1, 2]], name='h'))['name'] are 'h'.",
+      "reason": "The one conversion of the five that leaves the attributes behind; the library keeps them in all five. A keyword attribute wins over a copied one in both. Found by the 2026-12-01 SimplicialComplex pass; the 2026-12-01 convert pass ported to_simplicial_complex, which follows it.",
+      "xgi": "No network attribute: to_simplicial_complex copies _net_attr from another complex but not from a hypergraph, so the same lookups raise XGIError('This attribute has not been set.')."
     },
     {
       "api": "SimplicialComplex.remove_node_from_edge and SimplicialComplex.double_edge_swap",
@@ -393,12 +393,12 @@
       "xgi": "UnboundLocalError(\"cannot access local variable 'H' where it is not associated with a value\"): no branch creates the network."
     },
     {
-      "api": "add_edges_from with ids (formats 2 and 4), and dual() and update(edges=...), which go through it",
+      "api": "add_edges_from with ids (formats 2 and 4), and what goes through it: dual(), update(edges=...), from_hyperedge_dict, and a dict given to Hypergraph or to_hypergraph",
       "class": "upstream-bug",
       "id": "D64",
-      "ours": "Every integer id advances the counter past it: add_edges_from([([0], 0), ([3], 3), ([2, 3], 2), ([1, 2], 1)]) leaves _edge_uid at 4, and the next add_edge([9]) gets id 4.",
-      "reason": "XGI calls update_uid_counter in the StopIteration branch of its loop, after the last edge, so only the last id counts. The counter exists so that an automatic id is new; the library keeps it past every id, as XGI's add_edge and add_node_to_edge do. Found by the 2026-12-01 HIF pass.",
-      "xgi": "update_uid_counter is called once, with the last id: the same call leaves _edge_uid at 2, and add_edge([9]) gets id 2, which exists. add_edge does not check an automatic id, so edge 2's members become {9} while nodes 2 and 3 still list edge 2."
+      "ours": "Every integer id advances the counter past it: add_edges_from([([0], 0), ([3], 3), ([2, 3], 2), ([1, 2], 1)]) leaves _edge_uid at 4, and the next add_edge([9]) gets id 4. Hypergraph({'e': [1, 2], 7: [2, 3], 'f': ['x']}) leaves it at 8.",
+      "reason": "XGI calls update_uid_counter in the StopIteration branch of its loop, after the last edge, so only the last id counts. The counter exists so that an automatic id is new; the library keeps it past every id, as XGI's add_edge and add_node_to_edge do. Found by the 2026-12-01 HIF pass; the 2026-12-01 convert pass found it in from_hyperedge_dict, which hands add_edges_from (members, id) pairs.",
+      "xgi": "update_uid_counter is called once, with the last id: the same call leaves _edge_uid at 2, and add_edge([9]) gets id 2, which exists. add_edge does not check an automatic id, so edge 2's members become {9} while nodes 2 and 3 still list edge 2. The dict leaves it at 0, its last id being a str."
     },
     {
       "api": "An edge id that float() refuses (a frozenset, a complex number, an object) or that cannot be compared with an int (bytes), given to add_edge, add_edges_from, add_node_to_edge, DiHypergraph.add_edge or SimplicialComplex.add_simplex",
@@ -407,41 +407,43 @@
       "ours": "Accepted like any hashable id: H.add_edge([1], idx=frozenset({1})) adds the edge and leaves _edge_uid at 0.",
       "reason": "XGI documents an edge id as any hashable, and update_uid_counter skips the ids that cannot be integers by type (str, tuple) but not these. Found by the 2026-12-01 HIF pass.",
       "xgi": "update_uid_counter raises TypeError (\"float() argument must be a string or a real number, not 'frozenset'\"; \"'<=' not supported between instances of 'int' and 'bytes'\") after the edge is added, so the call fails and the edge is there. In add_edges_from only the last id is checked (D64)."
+    },
+    {
+      "api": "to_hypergraph, to_dihypergraph and to_simplicial_complex: the return value",
+      "class": "upstream-bug",
+      "id": "D66",
+      "ours": "Each returns the network it fills: to_hypergraph(numpy.array([[1, 0], [1, 1]])) is a Hypergraph with 2 nodes and 2 edges, and to_hypergraph([[1, 2]], create_using=H) returns H.",
+      "reason": "Each function documents the network it returns; the missing returns are fall-throughs of XGI's if/elif chains. Code that ignores the return value sees no difference. Found by the 2026-12-01 convert pass.",
+      "xgi": "Some branches fill the network and return None: to_hypergraph for every incidence matrix, and for a list, a dict or a DataFrame when create_using is a Hypergraph instance; to_dihypergraph for a DiHypergraph, a list or a dict when create_using is a DiHypergraph instance; to_simplicial_complex for a list, a dict or a DataFrame when create_using is a SimplicialComplex instance. The class constructors, which pass themselves as create_using, ignore the return value."
+    },
+    {
+      "api": "from_bipartite_pandas_dataframe(df, create_using) with a SimplicialComplex, and SimplicialComplex(df) and to_simplicial_complex(df, create_using) for a DataFrame df",
+      "class": "upstream-bug",
+      "id": "D67",
+      "ours": "Each simplex keeps its id from the edge column, as an edge of a Hypergraph does, and the complex is the one from_simplex_dict builds from {edge id: members}: SimplicialComplex(pandas.DataFrame([[1, 'a'], [2, 'a'], [2, 'b'], [3, 'b']])) has the simplices 'a' and 'b'.",
+      "reason": "The edge column names the edges. XGI keeps the names when it reads the DataFrame into a Hypergraph and when to_simplicial_complex(df) converts that hypergraph, so one DataFrame gave two complexes depending on the path. Found by the 2026-12-01 convert pass.",
+      "xgi": "The simplices are numbered from 0 in the order of the edge column, the column's ids dropped: the same complex has the simplices 0 and 1. to_simplicial_complex(df) without create_using reads df into a Hypergraph first, and keeps them."
+    },
+    {
+      "api": "to_dihypergraph(data) for a list or a dict, without create_using",
+      "class": "upstream-bug",
+      "id": "D68",
+      "ours": "A DiHypergraph, as with create_using=DiHypergraph: to_dihypergraph([([1, 2], [3])]) has the edge 0 with tail {1, 2} and head {3}.",
+      "reason": "to_dihypergraph is documented to make a dihypergraph, and XGI hands create_using=None to functions whose default is Hypergraph. The DiHypergraph constructor passes itself as create_using and is not affected. Found by the 2026-12-01 convert pass.",
+      "xgi": "from_hyperedge_list or from_hyperedge_dict with create_using=None, which builds an undirected Hypergraph: to_dihypergraph([([1, 2], [3])]) raises TypeError('object is not iterable'), to_dihypergraph({'e': ([1], [2])}) raises XGIError('Invalid ebunch format'), and to_dihypergraph([[1, 2], [3]]) returns a Hypergraph with the edges {1, 2} and {3}."
+    },
+    {
+      "api": "max_edge_order(D) and cut_to_order(D, order) for a DiHypergraph D",
+      "class": "upstream-bug",
+      "id": "D69",
+      "ours": "TypeError(\"'DiHypergraph' object is not an instance of 'Hypergraph'\"): both take a Hypergraph or a SimplicialComplex.",
+      "reason": "The order of a directed edge is the size of its tail and head together, less one, as XGI's own D.edges.order gives it; a wrong maximum lets cut_to_order keep edges above the order asked for. A refusal is better than a wrong answer until directed versions are written. Found by the 2026-12-01 convert pass.",
+      "xgi": "max_edge_order reads each edge's {'in': ..., 'out': ...} record as a two-member edge, so it is 1 for any DiHypergraph with an edge: for DiHypergraph([([1], [2, 3]), ([1], [2])]), whose edge orders are 2 and 1, it is 1, and cut_to_order(D, 1) keeps both edges."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
   "exclusions": {
     "files": [
-      {
-        "class": "deferred-symbol",
-        "path": "convert/test_pandas.py",
-        "reason": "pandas integration not ported (spec \u00a74.4)."
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "convert/test_encapsulation_dag.py",
-        "reason": "deferred: to_encapsulation_dag (convert, \u00a7A ledger)."
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "convert/test_higher_order_network.py",
-        "reason": "deferred: to_hypergraph/to_dihypergraph/to_simplicial_complex dispatchers not ported (\u00a7A ledger); also exercises pandas (spec \u00a74.4)."
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "convert/test_incidence.py",
-        "reason": "deferred: to_incidence_matrix/from_incidence_matrix CONVERT dispatchers not ported (\u00a7A ledger)."
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "convert/test_k_skeleton.py",
-        "reason": "deferred: k_skeleton (convert, \u00a7A ledger)."
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "convert/test_line_graph.py",
-        "reason": "deferred: to_line_graph (convert, \u00a7A ledger)."
-      },
       {
         "class": "deferred-symbol",
         "path": "readwrite/test_xgi_data.py",
@@ -481,12 +483,6 @@
       }
     ],
     "invisible_test_counts": {
-      "convert/test_encapsulation_dag.py": 1,
-      "convert/test_higher_order_network.py": 11,
-      "convert/test_incidence.py": 3,
-      "convert/test_k_skeleton.py": 1,
-      "convert/test_line_graph.py": 4,
-      "convert/test_pandas.py": 2,
       "drawing/test_draw.py": 18,
       "drawing/test_draw_utils.py": 3,
       "readwrite/test_ahorn_data.py": 18,
@@ -501,18 +497,6 @@
         "path": "algorithms/test_properties.py",
         "reason": "binding gap: `H._net_attr` (and `_node_attr`/`_edge_attr`) return a snapshot PyDict copy, not a live reference into the binding's Rust-side attr store \u2014 real XGI's `_net_attr` IS the live dict, so `del H1._net_attr['test']` mutates it in place; here the deletion is silently lost. `xgi.equal` itself is correctly implemented (verified: the assertions up to and including `H1['test'] = ...` all pass). A live-reference fix needs a custom mutable-mapping proxy type wired to the core attr store \u2014 out of scope for this binding pass; not a core gap (Task 15 triage bucket 1, deferred as a documented binding limitation rather than fixed here).",
         "test": "test_equal"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "generators/test_classic.py",
-        "reason": "deferred: empty_dihypergraph (generators, \u00a7A ledger).",
-        "test": "test_empty_dihypergraph"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "generators/test_classic.py",
-        "reason": "deferred: empty_simplicial_complex (generators, \u00a7A ledger).",
-        "test": "test_empty_simplicial_complex"
       },
       {
         "class": "deferred-symbol",
@@ -599,22 +583,10 @@
         "test": "test_adjacency_tensor"
       },
       {
-        "class": "deferred-symbol",
-        "path": "core/test_hypergraph.py",
-        "reason": "deferred: numpy incidence-matrix (from_incidence_matrix) and pandas-dataframe constructors \u2014 convert dispatchers not ported (\u00a7A ledger, spec \u00a74.4).",
-        "test": "test_constructor"
-      },
-      {
         "class": "divergence",
         "path": "core/test_hypergraph.py",
         "reason": "deferred: merge_rule='union' stores each attr as a Python `set`; the core/binding edge-attr channel is JSON-typed (serde_json::Value has no Set variant), so a deduplicated JSON array stands in instead \u2014 documented representational deviation (Task 16 execution note, hypergraph.rs merge_duplicate_edges_impl). rename='first'/'tuple'/'new' and merge_rule='first'/'intersection' are fully implemented and exercised by the earlier assertions in this same test function; only the union-attrs assertion is unattainable.",
         "test": "test_merge_duplicate_edges"
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "core/test_simplicialcomplex.py",
-        "reason": "pandas-dataframe constructor path (SimplicialComplex(dataframe5)) \u2014 pandas integration not ported (spec \u00a74.4), same deferral as Hypergraph's constructor.",
-        "test": "test_constructor"
       },
       {
         "class": "binding-gap",
@@ -953,22 +925,14 @@
       "communities.spectral",
       "convert.bipartite_edges",
       "convert.bipartite_graph",
-      "convert.encapsulation_dag",
       "convert.graph",
-      "convert.higher_order_network",
       "convert.hyperedges",
-      "convert.incidence",
-      "convert.line_graph",
-      "convert.pandas",
-      "convert.simplex",
       "core.dihypergraph",
       "core.hypergraph",
       "core.simplicialcomplex",
-      "core.views",
       "drawing.draw",
       "drawing.draw_utils",
       "drawing.layout",
-      "generators.classic",
       "generators.random",
       "generators.randomizing",
       "generators.simple",
@@ -992,12 +956,20 @@
       "algorithms.assortativity",
       "communities",
       "convert",
+      "convert.encapsulation_dag",
       "convert.hif_dict",
+      "convert.higher_order_network",
+      "convert.incidence",
+      "convert.line_graph",
+      "convert.pandas",
+      "convert.simplex",
       "core",
       "core.globalviews",
+      "core.views",
       "drawing",
       "exception",
       "generators",
+      "generators.classic",
       "generators.growth",
       "generators.lattice",
       "linalg",
@@ -1098,10 +1070,10 @@
     "edge_positions_from_barycenters": "deferred",
     "edgestat_func": "bound",
     "edit_simpliciality": "bound",
-    "empirical_subsets_filter": "deferred",
-    "empty_dihypergraph": "deferred",
+    "empirical_subsets_filter": "bound",
+    "empty_dihypergraph": "bound",
     "empty_hypergraph": "bound",
-    "empty_simplicial_complex": "deferred",
+    "empty_simplicial_complex": "bound",
     "equal": "bound",
     "face_edit_simpliciality": "bound",
     "fast_random_hypergraph": "bound",
@@ -1110,13 +1082,13 @@
     "flag_complex_d2": "deferred",
     "from_bipartite_edgelist": "bound",
     "from_bipartite_graph": "bound",
-    "from_bipartite_pandas_dataframe": "deferred",
+    "from_bipartite_pandas_dataframe": "bound",
     "from_hif_dict": "bound",
     "from_hyperedge_dict": "bound",
     "from_hyperedge_list": "bound",
-    "from_incidence_matrix": "deferred",
-    "from_max_simplices": "deferred",
-    "from_simplex_dict": "deferred",
+    "from_incidence_matrix": "bound",
+    "from_max_simplices": "bound",
+    "from_simplex_dict": "bound",
     "geometric": "bound",
     "get_network_type": "bound",
     "h_eigenvector_centrality": "deferred",
@@ -1128,7 +1100,7 @@
     "is_connected": "bound",
     "is_possible_order": "bound",
     "is_uniform": "bound",
-    "k_skeleton": "deferred",
+    "k_skeleton": "bound",
     "katz_centrality": "bound",
     "laplacian": "bound",
     "largest_connected_component": "bound",
@@ -1185,17 +1157,17 @@
     "sunflower": "bound",
     "to_bipartite_edgelist": "bound",
     "to_bipartite_graph": "bound",
-    "to_bipartite_pandas_dataframe": "deferred",
-    "to_dihypergraph": "deferred",
-    "to_encapsulation_dag": "deferred",
+    "to_bipartite_pandas_dataframe": "bound",
+    "to_dihypergraph": "bound",
+    "to_encapsulation_dag": "bound",
     "to_graph": "bound",
     "to_hif_dict": "bound",
     "to_hyperedge_dict": "bound",
     "to_hyperedge_list": "bound",
-    "to_hypergraph": "deferred",
-    "to_incidence_matrix": "deferred",
-    "to_line_graph": "deferred",
-    "to_simplicial_complex": "deferred",
+    "to_hypergraph": "bound",
+    "to_incidence_matrix": "bound",
+    "to_line_graph": "bound",
+    "to_simplicial_complex": "bound",
     "trivial_hypergraph": "bound",
     "ttsv1": "deferred",
     "ttsv2": "deferred",

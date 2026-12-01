@@ -21,6 +21,20 @@ use crate::errors::id_not_found;
 use crate::hypergraph::PyHypergraph;
 use crate::pyid::json_to_py;
 
+/// XGI's views hand out `self._id_dict[id].copy()`, not the stored set. A copy is built at once
+/// from the stored set, so for string ids its iteration order can differ from the stored set's
+/// (whose table grew one insertion at a time), and a `SimplicialComplex` made from a hypergraph
+/// numbers its faces in that order. The stored set here is built as XGI builds its own, one
+/// member at a time in the order they were added, and is copied the same way, so both libraries
+/// iterate a view's set alike. A `frozenset` (a complex's members) is its own copy.
+fn xgi_view_copy(set: Bound<'_, PyAny>) -> PyResult<Bound<'_, PyAny>> {
+    if set.is_instance_of::<PySet>() {
+        set.call_method0("copy")
+    } else {
+        Ok(set)
+    }
+}
+
 /// XGI's `IDView.__repr__`: the class name and the ids as a tuple, `NodeView((1, 2, 3))`.
 pub(crate) fn id_view_repr(view: &Bound<'_, PyAny>) -> PyResult<String> {
     let name = view.get_type().name()?;
@@ -341,22 +355,6 @@ impl PyNodeView {
         self.__len__(py) > 0
     }
 
-    /// `H.nodes == H2.nodes` — XGI's `IDView` is a `Set`, so equality compares the ID sets
-    /// (views.py: `IDView(Mapping, Set)`), not attrs.
-    fn __eq__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let Ok(other_view) = other.extract::<PyRef<PyNodeView>>() else {
-            return Ok(false);
-        };
-        let hg1 = self.hg.borrow(py);
-        let ids1 = hg1.node_ids.clone_via_py(py);
-        let a = reprs_of(py, ids1, &self.effective_ids(&hg1))?;
-        drop(hg1);
-        let hg2 = other_view.hg.borrow(py);
-        let ids2 = hg2.node_ids.clone_via_py(py);
-        let b = reprs_of(py, ids2, &other_view.effective_ids(&hg2))?;
-        Ok(a == b)
-    }
-
     fn __getitem__(&self, py: Python<'_>, n: &Bound<'_, PyAny>) -> PyResult<Py<PyDict>> {
         let hg = self.hg.borrow(py);
         let repr = crate::errors::id_str(n);
@@ -441,53 +439,6 @@ impl PyNodeView {
         Ok(set.unbind())
     }
 
-    fn __sub__(&self, py: Python<'_>, other: PyRef<'_, PyNodeView>) -> PyNodeView {
-        let hg = self.hg.borrow(py);
-        let ob: std::collections::HashSet<String> = other.effective_ids(&hg).into_iter().collect();
-        let ids: Vec<String> = self
-            .effective_ids(&hg)
-            .into_iter()
-            .filter(|i| !ob.contains(i))
-            .collect();
-        drop(hg);
-        self.sub(py, ids)
-    }
-
-    fn __and__(&self, py: Python<'_>, other: PyRef<'_, PyNodeView>) -> PyNodeView {
-        let hg = self.hg.borrow(py);
-        let ob: std::collections::HashSet<String> = other.effective_ids(&hg).into_iter().collect();
-        let ids: Vec<String> = self
-            .effective_ids(&hg)
-            .into_iter()
-            .filter(|i| ob.contains(i))
-            .collect();
-        drop(hg);
-        self.sub(py, ids)
-    }
-
-    fn __or__(&self, py: Python<'_>, other: PyRef<'_, PyNodeView>) -> PyNodeView {
-        let hg = self.hg.borrow(py);
-        let mut ids = self.effective_ids(&hg);
-        let existing: std::collections::HashSet<String> = ids.iter().cloned().collect();
-        for i in other.effective_ids(&hg) {
-            if !existing.contains(&i) {
-                ids.push(i);
-            }
-        }
-        drop(hg);
-        self.sub(py, ids)
-    }
-
-    fn __xor__(&self, py: Python<'_>, other: PyRef<'_, PyNodeView>) -> PyNodeView {
-        let hg = self.hg.borrow(py);
-        let a: std::collections::HashSet<String> = self.effective_ids(&hg).into_iter().collect();
-        let b: std::collections::HashSet<String> = other.effective_ids(&hg).into_iter().collect();
-        let mut ids: Vec<String> = hg.inner.node_ids();
-        ids.retain(|i| a.contains(i) ^ b.contains(i));
-        drop(hg);
-        self.sub(py, ids)
-    }
-
     /// `H.nodes.memberships(n=None, dtype=dict)` -> a SET of edge ids for `n`, or, when `n` is
     /// omitted, the sets of all nodes in this view as a dict (`dtype=dict`, the default) or a list
     /// in view order (`dtype=list`). Anything else raises `XGIError`.
@@ -509,7 +460,7 @@ impl PyNodeView {
                         set.add(o)?;
                     }
                 }
-                Ok(set.into_any().unbind())
+                Ok(xgi_view_copy(set.into_any())?.unbind())
             }
             None => {
                 let as_dict = node_dtype_is_dict(py, dtype)?;
@@ -524,7 +475,7 @@ impl PyNodeView {
                             set.add(o)?;
                         }
                     }
-                    d.set_item(obj, set)?;
+                    d.set_item(obj, xgi_view_copy(set.into_any())?)?;
                 }
                 if as_dict {
                     Ok(d.into_any().unbind())
@@ -761,17 +712,6 @@ impl PyNodeView {
     }
 }
 
-fn reprs_of(py: Python<'_>, ids: crate::pyid::PyIdMap, cores: &[String]) -> PyResult<Vec<String>> {
-    let mut out: Vec<String> = cores
-        .iter()
-        .filter_map(|c| ids.get_obj(py, c))
-        .filter_map(|o| o.repr().ok())
-        .map(|r| r.to_string())
-        .collect();
-    out.sort();
-    Ok(out)
-}
-
 // ---------------------------------------------------------------------------------------------
 // EdgeView
 // ---------------------------------------------------------------------------------------------
@@ -884,21 +824,6 @@ impl PyEdgeView {
         self.__len__(py) > 0
     }
 
-    /// `H.edges == H2.edges` — id-set equality (see `PyNodeView::__eq__`).
-    fn __eq__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<bool> {
-        let Ok(other_view) = other.extract::<PyRef<PyEdgeView>>() else {
-            return Ok(false);
-        };
-        let hg1 = self.hg.borrow(py);
-        let ids1 = hg1.edge_ids.clone_via_py(py);
-        let a = reprs_of(py, ids1, &self.effective_ids(&hg1))?;
-        drop(hg1);
-        let hg2 = other_view.hg.borrow(py);
-        let ids2 = hg2.edge_ids.clone_via_py(py);
-        let b = reprs_of(py, ids2, &other_view.effective_ids(&hg2))?;
-        Ok(a == b)
-    }
-
     /// `H.edges[e]` -> attribute dict.
     fn __getitem__(&self, py: Python<'_>, e: &Bound<'_, PyAny>) -> PyResult<Py<PyDict>> {
         let hg = self.hg.borrow(py);
@@ -976,53 +901,6 @@ impl PyEdgeView {
             }
         }
         Ok(set.unbind())
-    }
-
-    fn __sub__(&self, py: Python<'_>, other: PyRef<'_, PyEdgeView>) -> PyEdgeView {
-        let hg = self.hg.borrow(py);
-        let ob: std::collections::HashSet<String> = other.effective_ids(&hg).into_iter().collect();
-        let ids: Vec<String> = self
-            .effective_ids(&hg)
-            .into_iter()
-            .filter(|i| !ob.contains(i))
-            .collect();
-        drop(hg);
-        self.sub(py, ids)
-    }
-
-    fn __and__(&self, py: Python<'_>, other: PyRef<'_, PyEdgeView>) -> PyEdgeView {
-        let hg = self.hg.borrow(py);
-        let ob: std::collections::HashSet<String> = other.effective_ids(&hg).into_iter().collect();
-        let ids: Vec<String> = self
-            .effective_ids(&hg)
-            .into_iter()
-            .filter(|i| ob.contains(i))
-            .collect();
-        drop(hg);
-        self.sub(py, ids)
-    }
-
-    fn __or__(&self, py: Python<'_>, other: PyRef<'_, PyEdgeView>) -> PyEdgeView {
-        let hg = self.hg.borrow(py);
-        let mut ids = self.effective_ids(&hg);
-        let existing: std::collections::HashSet<String> = ids.iter().cloned().collect();
-        for i in other.effective_ids(&hg) {
-            if !existing.contains(&i) {
-                ids.push(i);
-            }
-        }
-        drop(hg);
-        self.sub(py, ids)
-    }
-
-    fn __xor__(&self, py: Python<'_>, other: PyRef<'_, PyEdgeView>) -> PyEdgeView {
-        let hg = self.hg.borrow(py);
-        let a: std::collections::HashSet<String> = self.effective_ids(&hg).into_iter().collect();
-        let b: std::collections::HashSet<String> = other.effective_ids(&hg).into_iter().collect();
-        let mut ids: Vec<String> = hg.inner.edge_ids();
-        ids.retain(|i| a.contains(i) ^ b.contains(i));
-        drop(hg);
-        self.sub(py, ids)
     }
 
     /// `H.edges.neighbors(idx, s=1)` — edges sharing at least `s` members with `idx` (and at least
@@ -1103,7 +981,7 @@ impl PyEdgeView {
                 if !self.effective_ids(&hg).contains(&core) {
                     return Err(crate::errors::not_in_this_view(&repr));
                 }
-                Ok(hg.member_set(py, &core, frozen)?.unbind())
+                Ok(xgi_view_copy(hg.member_set(py, &core, frozen)?)?.unbind())
             }
             None => {
                 let is_dict = Self::dtype_is_valid(py, dtype)?;
@@ -1113,13 +991,13 @@ impl PyEdgeView {
                         let Some(obj) = hg.edge_ids.get_obj(py, &eid) else {
                             continue;
                         };
-                        d.set_item(obj, hg.member_set(py, &eid, frozen)?)?;
+                        d.set_item(obj, xgi_view_copy(hg.member_set(py, &eid, frozen)?)?)?;
                     }
                     Ok(d.into_any().unbind())
                 } else {
                     let list = PyList::empty(py);
                     for eid in self.effective_ids(&hg) {
-                        list.append(hg.member_set(py, &eid, frozen)?)?;
+                        list.append(xgi_view_copy(hg.member_set(py, &eid, frozen)?)?)?;
                     }
                     Ok(list.into_any().unbind())
                 }

@@ -24,6 +24,8 @@ SIMPLICIAL_DOC = EVIDENCE_DIR / "2026-12-01-simplicial-parity.md"
 HIF_DOC = EVIDENCE_DIR / "2026-12-01-hif-and-utils-parity.md"
 """The 2026-12-01 HIF and utilities pass: the text of every entry it reworded or added. It wins over
 SIMPLICIAL_DOC."""
+CONVERT_DOC = EVIDENCE_DIR / "2026-12-01-convert-parity.md"
+"""The 2026-12-01 convert pass: the text of every entry it reworded or added. It wins over HIF_DOC."""
 
 RETIRED = {"D2", "D3", "D4", "D11", "D14", "D17", "D26", "D29", "D34", "D38", "D49"}
 """Entries retired because XGI 1.1 now agrees with the library: D11, D14 and D17 by the XGI 1.1 pass, D34
@@ -67,9 +69,9 @@ def test_register_is_populated() -> None:
     3 and added 4; the 2026-11-30 parity audit retired 1 and added 1; the
     signature-parity pass added 5; the stats pass retired 3 and added 4; the
     SimplicialComplex pass retired 1 and added 7; the HIF and utilities pass
-    retired 3 and added 5."""
-    assert len(_register()) == 51, (
-        "the measured register is 51 entries; a short register reads as "
+    retired 3 and added 5; the convert pass added 4."""
+    assert len(_register()) == 55, (
+        "the measured register is 55 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -129,9 +131,10 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(STATS_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(SIMPLICIAL_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(HIF_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(CONVERT_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 51 shipped entries.
+    # Bounded: one pass over the 55 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -184,4 +187,11 @@ def test_the_hif_pass_names_every_entry_it_touched() -> None:
     """The 2026-12-01 HIF and utilities pass's block holds exactly its reworded and new entries."""
     assert {e["id"] for e in _evidence_entries(HIF_DOC)} == {
         "D5", "D23", "D41", "D61", "D62", "D63", "D64", "D65"
+    }
+
+
+def test_the_convert_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-01 convert pass's block holds exactly its reworded and new entries."""
+    assert {e["id"] for e in _evidence_entries(CONVERT_DOC)} == {
+        "D5", "D47", "D55", "D64", "D66", "D67", "D68", "D69"
     }

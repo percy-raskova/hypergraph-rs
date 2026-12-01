@@ -9,36 +9,6 @@
 # docs/superpowers/plans/2026-07-30-xgi-honest-gate-t0.md.)
 
 [[file_exclusion]]
-path = "convert/test_pandas.py"
-class = "deferred-symbol"
-reason = "pandas integration not ported (spec §4.4)."
-
-[[file_exclusion]]
-path = "convert/test_encapsulation_dag.py"
-class = "deferred-symbol"
-reason = "deferred: to_encapsulation_dag (convert, §A ledger)."
-
-[[file_exclusion]]
-path = "convert/test_higher_order_network.py"
-class = "deferred-symbol"
-reason = "deferred: to_hypergraph/to_dihypergraph/to_simplicial_complex dispatchers not ported (§A ledger); also exercises pandas (spec §4.4)."
-
-[[file_exclusion]]
-path = "convert/test_incidence.py"
-class = "deferred-symbol"
-reason = "deferred: to_incidence_matrix/from_incidence_matrix CONVERT dispatchers not ported (§A ledger)."
-
-[[file_exclusion]]
-path = "convert/test_k_skeleton.py"
-class = "deferred-symbol"
-reason = "deferred: k_skeleton (convert, §A ledger)."
-
-[[file_exclusion]]
-path = "convert/test_line_graph.py"
-class = "deferred-symbol"
-reason = "deferred: to_line_graph (convert, §A ledger)."
-
-[[file_exclusion]]
 path = "readwrite/test_xgi_data.py"
 class = "deferred-symbol"
 reason = "network reader load_xgi_data/download_xgi_data gated off (spec §4.3)."
@@ -80,18 +50,6 @@ path = "algorithms/test_properties.py"
 test = "test_equal"
 class = "binding-gap"
 reason = "binding gap: `H._net_attr` (and `_node_attr`/`_edge_attr`) return a snapshot PyDict copy, not a live reference into the binding's Rust-side attr store — real XGI's `_net_attr` IS the live dict, so `del H1._net_attr['test']` mutates it in place; here the deletion is silently lost. `xgi.equal` itself is correctly implemented (verified: the assertions up to and including `H1['test'] = ...` all pass). A live-reference fix needs a custom mutable-mapping proxy type wired to the core attr store — out of scope for this binding pass; not a core gap (Task 15 triage bucket 1, deferred as a documented binding limitation rather than fixed here)."
-
-[[test_exclusion]]
-path = "generators/test_classic.py"
-test = "test_empty_dihypergraph"
-class = "deferred-symbol"
-reason = "deferred: empty_dihypergraph (generators, §A ledger)."
-
-[[test_exclusion]]
-path = "generators/test_classic.py"
-test = "test_empty_simplicial_complex"
-class = "deferred-symbol"
-reason = "deferred: empty_simplicial_complex (generators, §A ledger)."
 
 [[test_exclusion]]
 path = "generators/test_random.py"
@@ -179,21 +137,9 @@ reason = "deferred: adjacency_tensor (Phase 3 'Deferred', §A ledger)."
 
 [[test_exclusion]]
 path = "core/test_hypergraph.py"
-test = "test_constructor"
-class = "deferred-symbol"
-reason = "deferred: numpy incidence-matrix (from_incidence_matrix) and pandas-dataframe constructors — convert dispatchers not ported (§A ledger, spec §4.4)."
-
-[[test_exclusion]]
-path = "core/test_hypergraph.py"
 test = "test_merge_duplicate_edges"
 class = "divergence"
 reason = "deferred: merge_rule='union' stores each attr as a Python `set`; the core/binding edge-attr channel is JSON-typed (serde_json::Value has no Set variant), so a deduplicated JSON array stands in instead — documented representational deviation (Task 16 execution note, hypergraph.rs merge_duplicate_edges_impl). rename='first'/'tuple'/'new' and merge_rule='first'/'intersection' are fully implemented and exercised by the earlier assertions in this same test function; only the union-attrs assertion is unattainable."
-
-[[test_exclusion]]
-path = "core/test_simplicialcomplex.py"
-test = "test_constructor"
-class = "deferred-symbol"
-reason = "pandas-dataframe constructor path (SimplicialComplex(dataframe5)) — pandas integration not ported (spec §4.4), same deferral as Hypergraph's constructor."
 
 [[test_exclusion]]
 path = "core/test_views.py"
