@@ -85,7 +85,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 70 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 71 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -96,17 +96,18 @@ and the sampling helpers of `generators::rng`); they come first.
   a small p, an unknown HIF network type raises `XGIError`, `add_edges_from` keeps the counter past every id, an
   edge id `float()` refuses is accepted), D66 to D69 (the `to_*` functions return what they fill, a complex
   read from a DataFrame keeps the edge ids, `to_dihypergraph` of a list makes a `DiHypergraph`, `max_edge_order`
-  and `cut_to_order` refuse a `DiHypergraph`), D70 to D77 (the tensor centralities, listed under Added) and D78
-  to D84 (a block of probability 1 in the uniform SBM, `node_swap` in place, the Chung-Lu and DCSBM skip, tiny
+  and `cut_to_order` refuse a `DiHypergraph`), D70 to D77 (the tensor centralities, listed under Added), D78 to
+  D84 (a block of probability 1 in the uniform SBM, `node_swap` in place, the Chung-Lu and DCSBM skip, tiny
   probabilities and large candidate counts, `shuffle_hyperedges` redraws a repeated edge, Chung-Lu's degenerate
-  sequences, an edge size of 0). D5 (now all three classes and `to_bipartite_pandas_dataframe`),
-  D23 (NaN and infinity are stored as `None`), D28, D41, D47 (now `from_incidence_matrix` and the constructors),
-  D43 (the generators ported in Python draw from numpy), D55 (now `to_simplicial_complex`) and D64 (now
-  `from_hyperedge_dict`) are reworded. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the
+  sequences, an edge size of 0) and D85 (`density` with more possible edges than a float holds). D5 (now all
+  three classes and `to_bipartite_pandas_dataframe`), D23 (NaN and infinity are stored as `None`), D28, D41, D47
+  (now `from_incidence_matrix` and the constructors), D43 (the generators ported in Python draw from numpy), D55
+  (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are reworded. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the
   counter), D26, D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went
   within 0.4.0. The evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
   `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md`,
-  `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md` and `2026-12-01-generators-parity.md`.
+  `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md`, `2026-12-01-generators-parity.md`
+  and `2026-12-01-combinatorics-overflow.md`.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
@@ -187,6 +188,8 @@ and the sampling helpers of `generators::rng`); they come first.
   `uniform_planted_partition_model`, `degree_corrected_stochastic_block_model_hypergraph` (D80),
   `shuffle_hyperedges` (D82), `node_swap` (D79), `flag_complex`, `flag_complex_d2`, `random_flag_complex` and
   `random_flag_complex_d2`. The flag complexes need networkx, the `networkx` extra.
+- `utils::combinatorics`: `binomial_u128`, exact or `None`, and `Scaled`, a count past `u128` and past `f64`'s
+  range. `tests/ported/test_density_differential.py` compares `density` with exact rationals and with XGI 1.1.
 - `tests/ported/test_generators_differential.py` compares those generators with XGI 1.1 draw for draw, and
   Chung-Lu, the DCSBM and the uniform SBM with the probabilities of their models.
 - The stats `H.nodes.h_eigenvector_centrality`, `H.nodes.z_eigenvector_centrality` and
@@ -288,6 +291,11 @@ Wrong samples from the random generators, found by the generators pass:
   candidate edges the sample covered only the first ones, and `n^m` with `multiedges=True` overflowed. Counts and
   indices are now exact in `u128`, and a count above 2^128 raises (D81).
 - **`uniform_erdos_renyi_model` with an edge size of 0** panicked in debug builds (D84).
+- **`density` wrapped around from 50 nodes.** `C(n, k)` was computed as two unchecked 128-bit products,
+  which wrap in release builds: on 99 nodes `density(H, order=20)` was 6.3e-17 where XGI's is 4.9e-20. The
+  count is now exact in `u128` and scaled past it (`utils::combinatorics`), so `density` agrees with XGI, and
+  past 1.8e308 possible edges, where XGI raises `OverflowError`, it gives the rational (D85).
+- **`katz_centrality` on 1024 nodes or more** used an attenuation of 0 where XGI's `1 / 2**n` is subnormal.
 
 Silent differences that the convert pass and its differential test found:
 

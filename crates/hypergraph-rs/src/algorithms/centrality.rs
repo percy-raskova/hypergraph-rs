@@ -216,6 +216,12 @@ fn l1(v: &[f64]) -> f64 {
     v.iter().map(|x| x.abs()).sum()
 }
 
+/// XGI's attenuation `1 / 2**n`, a Python integer division: correctly rounded, subnormal from
+/// n = 1023 and 0 from n = 1075. `1.0 / 2f64.powi(n)` is 0 from n = 1024, as `2^1024` overflows.
+fn katz_alpha(n: usize) -> f64 {
+    0.5f64.powi(i32::try_from(n).unwrap_or(i32::MAX))
+}
+
 /// Katz centrality via the truncated power series
 /// `mat = Σ αⁱ Aⁱ⁺¹`, then `c = mat · (1/n · 1)`, L1-normalized.
 /// XGI parity: `katz_centrality(H, cutoff)` (`centrality.py:218-296`).
@@ -241,7 +247,7 @@ pub fn katz_centrality<N, E, M>(h: &Hypergraph<N, E, M>, cutoff: usize) -> Index
         return result;
     }
     let (a, _rows) = clique_motif_matrix(h);
-    let alpha = 1.0 / 2f64.powi(n as i32);
+    let alpha = katz_alpha(n);
     let mut mat = a.clone();
     // Bounded loop: `cutoff` iterations.
     for _ in 1..cutoff {
@@ -708,4 +714,20 @@ pub fn line_vector_centrality<N, E, M>(
         out.insert(node.clone(), per_size);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::katz_alpha;
+
+    /// Python's `1 / 2**n` for these n: 0.5, 1.1125369292536007e-308, 8.691694759794e-311, 5e-324, 0.0.
+    #[test]
+    fn katz_alpha_is_xgis_integer_division() {
+        assert_eq!(katz_alpha(1), 0.5);
+        assert_eq!(katz_alpha(1023), 1.112_536_929_253_600_7e-308);
+        assert_eq!(katz_alpha(1030), 8.691_694_759_794e-311);
+        assert_eq!(katz_alpha(1074), 5e-324);
+        assert_eq!(katz_alpha(1075), 0.0);
+        assert_eq!(katz_alpha(usize::MAX), 0.0);
+    }
 }

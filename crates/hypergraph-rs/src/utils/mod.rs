@@ -2,8 +2,10 @@
 //!
 //! Ported: `dual_dict`, `powerset`, `subfaces`, `get_network_type`,
 //! `convert_labels_to_integers`, and in [`tensor`] the tensor-times-same-vector kernels of
-//! `xgi/utils/tensor.py`. See the Phase-6 plan header for the exclusion list.
+//! `xgi/utils/tensor.py`. See the Phase-6 plan header for the exclusion list. [`combinatorics`]
+//! counts possible edges without overflow, as XGI's Python integers do.
 
+pub mod combinatorics;
 pub mod tensor;
 
 use crate::Hypergraph;

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::utils::combinatorics::{next_binomial, Scaled};
 use crate::Hypergraph;
 
 /// Number of edges of order `d` (size `d+1`); all edges if `d` is `None`.
@@ -135,19 +136,29 @@ pub fn edge_neighborhood<N, E, M>(
         .collect()
 }
 
-/// Binomial coefficient `n choose k` (exact, u128 to resist overflow at scale).
-fn comb(n: usize, k: usize) -> f64 {
-    if k > n {
-        return 0.0;
+/// The number of possible edges with `first..=last` members on `n` nodes, the sum of `C(n, s)`:
+/// exact while it fits `u128` (`Ok`), else a scaled count (`Err`). XGI sums Python integers.
+///
+/// `C(n, s) = C(n, s - 1) * (n - s + 1) / s`, kept exact with the gcd step of
+/// [`binomial_u128`](crate::utils::combinatorics::binomial_u128) and scaled beside it once it
+/// passes `u128`.
+fn possible_edges(n: usize, first: usize, last: usize) -> Result<u128, Scaled> {
+    let n = n as u64;
+    let (mut exact, mut scaled): (Option<u128>, Scaled) = (Some(1), Scaled::new(1.0));
+    let (mut sum_exact, mut sum_scaled): (Option<u128>, Scaled) = (Some(0), Scaled::new(0.0));
+    // Bounded loop: one step per size up to `last`, which is below n.
+    for size in 1..=last as u64 {
+        exact = exact.and_then(|c| next_binomial(c, n, size));
+        scaled = match exact {
+            Some(c) => Scaled::new(c as f64),
+            None => scaled.times((n + 1 - size) as f64 / size as f64),
+        };
+        if size >= first as u64 {
+            sum_exact = sum_exact.zip(exact).and_then(|(a, c)| a.checked_add(c));
+            sum_scaled = sum_scaled.plus(scaled);
+        }
     }
-    let k = k.min(n - k);
-    let mut num: u128 = 1;
-    let mut den: u128 = 1;
-    for i in 0..k {
-        num *= (n - i) as u128;
-        den *= (i + 1) as u128;
-    }
-    (num / den) as f64
+    sum_exact.ok_or(sum_scaled)
 }
 
 /// Hypergraph density = existing edges / possible edges.
@@ -167,38 +178,41 @@ pub fn density<N, E, M>(
     let count_order = |d: usize| num_edges_order(h, Some(d));
     let count_leq = |dmax: usize| (0..=dmax).map(count_order).sum::<usize>();
 
-    let (numer, denom): (f64, f64) = match (order, max_order) {
+    // XGI divides Python integers, correctly rounded. The count of possible edges is exact in u128
+    // while it fits, and scaled past that, so it never overflows or wraps.
+    let (numer, denom): (usize, Result<u128, Scaled>) = match (order, max_order) {
         (None, None) => {
-            let mut numer = h.num_edges() as f64;
-            let mut denom = 2f64.powi(n as i32) - 1.0;
-            if ignore_singletons {
-                numer -= count_order(0) as f64;
-                denom -= n as f64;
-            }
+            // 2^n - 1 edges of 1 to n members; ignore_singletons leaves out the n singletons.
+            let (numer, minus) = if ignore_singletons {
+                (h.num_edges() - count_order(0), 1 + n as u128)
+            } else {
+                (h.num_edges(), 1)
+            };
+            let denom = (n < 128)
+                .then(|| (1u128 << n) - minus)
+                .ok_or_else(|| Scaled::pow2(n as u64).minus(minus as f64));
             (numer, denom)
         }
         (None, Some(mo)) => {
             assert!(mo < n, "max_order must be smaller than the number of nodes");
-            let mut numer = count_leq(mo) as f64;
-            let mut denom: f64 = (0..=mo).map(|o| comb(n, o + 1)).sum();
             if ignore_singletons {
-                numer -= count_order(0) as f64;
-                denom -= n as f64;
+                (count_leq(mo) - count_order(0), possible_edges(n, 2, mo + 1))
+            } else {
+                (count_leq(mo), possible_edges(n, 1, mo + 1))
             }
-            (numer, denom)
         }
         (Some(o), _) => {
             assert!(o < n, "order must be smaller than the number of nodes");
             if ignore_singletons && o == 0 {
                 return 0.0;
             }
-            (count_order(o) as f64, comb(n, o + 1))
+            (count_order(o), possible_edges(n, o + 1, o + 1))
         }
     };
-    if denom == 0.0 {
-        0.0
-    } else {
-        numer / denom
+    match denom {
+        Ok(0) => 0.0,
+        Ok(d) => numer as f64 / d as f64,
+        Err(scaled) => Scaled::divide(numer as f64, scaled),
     }
 }
 

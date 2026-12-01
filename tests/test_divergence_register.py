@@ -30,6 +30,8 @@ LINALG_DOC = EVIDENCE_DIR / "2026-12-01-linalg-centrality-parity.md"
 """The 2026-12-01 linalg and centrality pass: the text of every entry it added. It wins over CONVERT_DOC."""
 GENERATORS_DOC = EVIDENCE_DIR / "2026-12-01-generators-parity.md"
 """The 2026-12-01 generators pass: the text of every entry it reworded or added. It wins over LINALG_DOC."""
+OVERFLOW_DOC = EVIDENCE_DIR / "2026-12-01-combinatorics-overflow.md"
+"""The 2026-12-01 combinatorics overflow pass: the text of the entry it added. It wins over GENERATORS_DOC."""
 
 RETIRED = {"D2", "D3", "D4", "D11", "D14", "D17", "D26", "D29", "D34", "D38", "D49"}
 """Entries retired because XGI 1.1 now agrees with the library: D11, D14 and D17 by the XGI 1.1 pass, D34
@@ -74,9 +76,10 @@ def test_register_is_populated() -> None:
     signature-parity pass added 5; the stats pass retired 3 and added 4; the
     SimplicialComplex pass retired 1 and added 7; the HIF and utilities pass
     retired 3 and added 5; the convert pass added 4; the linalg and
-    centrality pass added 8; the generators pass added 7."""
-    assert len(_register()) == 70, (
-        "the measured register is 70 entries; a short register reads as "
+    centrality pass added 8; the generators pass added 7; the combinatorics
+    overflow pass added 1."""
+    assert len(_register()) == 71, (
+        "the measured register is 71 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -139,9 +142,10 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(CONVERT_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(LINALG_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(GENERATORS_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(OVERFLOW_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 70 shipped entries.
+    # Bounded: one pass over the 71 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -216,3 +220,8 @@ def test_the_generators_pass_names_every_entry_it_touched() -> None:
     assert {e["id"] for e in _evidence_entries(GENERATORS_DOC)} == {
         "D43", "D78", "D79", "D80", "D81", "D82", "D83", "D84"
     }
+
+
+def test_the_overflow_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-01 combinatorics overflow pass's block holds exactly its new entry."""
+    assert {e["id"] for e in _evidence_entries(OVERFLOW_DOC)} == {"D85"}
