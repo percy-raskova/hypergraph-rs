@@ -559,6 +559,14 @@
       "ours": "ValueError('invalid parameter: the edge size m must be at least 1').",
       "reason": "An m-uniform hypergraph's edges have m nodes, and the degree reading divides by m; m = 0 is read as a mistaken argument. Before this pass the library computed m - 1 in an unsigned integer, which panicked in debug builds. Found by the 2026-12-01 generators pass.",
       "xgi": "With p_type='prob', the n nodes and, with probability p, one empty edge: uniform_erdos_renyi_model(10, 0, 0.5, seed=1) gives {0: set()}. With p_type='degree', a RuntimeWarning for the division by 0 and ValueError('Probability not in [0, 1].')."
+    },
+    {
+      "api": "density(H, order, max_order, ignore_singletons) when the network has more possible edges than a float holds, above 1.8e308: C(n, order + 1) for an order near n / 2 from about 1030 nodes, or 2**n - 1 from 1024 nodes",
+      "class": "upstream-bug",
+      "id": "D85",
+      "ours": "The quotient of exact counts: the possible edges are counted exactly in 128 bits and as a scaled float past that, so the density is the rational's value within n units of 2**-52, subnormal or 0. For 1040 nodes and an edge of 520 nodes, density(H, order=519) is 3.431511947555e-312, which is 1 / C(1040, 520).",
+      "reason": "The density is a number in [0, 1], and XGI counts the possible edges with exact integers; only its final conversion fails. Before this pass the library computed C(n, k) as two unchecked 128-bit products, which wrap in release builds: on 99 nodes, density(H, order=20) was 6.3e-17 where the density is 4.9e-20. Found by the 2026-12-01 combinatorics overflow pass.",
+      "xgi": "float(numer) / denom converts the integer count to a float and raises OverflowError('int too large to convert to float'), whether or not an edge has the order."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",

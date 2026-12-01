@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 70 entries. First measured against XGI 0.10.2
+# both libraries. 71 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -23,7 +23,9 @@
 # (docs/superpowers/specs/evidence/2026-12-01-linalg-centrality-parity.md)
 # added D70-D77. The generators pass
 # (docs/superpowers/specs/evidence/2026-12-01-generators-parity.md) reworded
-# D43 and added D78-D84.
+# D43 and added D78-D84, and the combinatorics overflow pass
+# (docs/superpowers/specs/evidence/2026-12-01-combinatorics-overflow.md) added
+# D85.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -553,3 +555,11 @@ ours = "ValueError('invalid parameter: the edge size m must be at least 1')."
 xgi = "With p_type='prob', the n nodes and, with probability p, one empty edge: uniform_erdos_renyi_model(10, 0, 0.5, seed=1) gives {0: set()}. With p_type='degree', a RuntimeWarning for the division by 0 and ValueError('Probability not in [0, 1].')."
 class = "divergence"
 reason = "An m-uniform hypergraph's edges have m nodes, and the degree reading divides by m; m = 0 is read as a mistaken argument. Before this pass the library computed m - 1 in an unsigned integer, which panicked in debug builds. Found by the 2026-12-01 generators pass."
+
+[[divergence]]
+id = "D85"
+api = "density(H, order, max_order, ignore_singletons) when the network has more possible edges than a float holds, above 1.8e308: C(n, order + 1) for an order near n / 2 from about 1030 nodes, or 2**n - 1 from 1024 nodes"
+ours = "The quotient of exact counts: the possible edges are counted exactly in 128 bits and as a scaled float past that, so the density is the rational's value within n units of 2**-52, subnormal or 0. For 1040 nodes and an edge of 520 nodes, density(H, order=519) is 3.431511947555e-312, which is 1 / C(1040, 520)."
+xgi = "float(numer) / denom converts the integer count to a float and raises OverflowError('int too large to convert to float'), whether or not an edge has the order."
+class = "upstream-bug"
+reason = "The density is a number in [0, 1], and XGI counts the possible edges with exact integers; only its final conversion fails. Before this pass the library computed C(n, k) as two unchecked 128-bit products, which wrap in release builds: on 99 nodes, density(H, order=20) was 6.3e-17 where the density is 4.9e-20. Found by the 2026-12-01 combinatorics overflow pass."

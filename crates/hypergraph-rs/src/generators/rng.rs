@@ -116,28 +116,7 @@ pub fn comb(n: u64, k: u64) -> u64 {
 /// exact: [`comb`] saturates at `u64::MAX`, which would cut the index space short and leave out
 /// every combination past it (register D81). `C(n, k)` divides each running product exactly.
 pub fn comb_u128(n: u64, k: u64) -> Option<u128> {
-    if k > n {
-        return Some(0);
-    }
-    let k = k.min(n - k);
-    let mut acc: u128 = 1;
-    // Bounded loop: exactly k iterations. After step i, acc = C(n, i + 1) = C(n, i) * (n - i) / (i + 1).
-    // With g = gcd(C(n, i), i + 1), (i + 1) / g divides n - i, so the step never forms a value
-    // above C(n, i + 1): None means C(n, k) itself exceeds u128.
-    for i in 0..k {
-        let (top, bottom) = ((n - i) as u128, (i + 1) as u128);
-        let g = gcd(acc, bottom);
-        acc = (acc / g).checked_mul(top / (bottom / g))?;
-    }
-    Some(acc)
-}
-
-fn gcd(mut a: u128, mut b: u128) -> u128 {
-    // Bounded: Euclid's algorithm takes O(log b) steps.
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    a
+    crate::utils::combinatorics::binomial_u128(n, k)
 }
 
 /// Map a linear index to the `m`-combination of `0..n` at that index (sorted,
