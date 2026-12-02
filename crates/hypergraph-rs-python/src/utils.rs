@@ -20,10 +20,15 @@ use crate::pyid::PyIdMap;
 /// `xgi.dual_dict(edge_dict)` — XGI parity: values are Python `set`s, not lists
 /// (`xgi/utils/utilities.py:65-94`: `node_dict = defaultdict(set)`).
 #[pyfunction]
-fn dual_dict(py: Python<'_>, edge_dict: Bound<'_, PyDict>) -> PyResult<Py<PyDict>> {
+fn dual_dict(py: Python<'_>, edge_dict: Bound<'_, PyAny>) -> PyResult<Py<PyDict>> {
     let mut ids = PyIdMap::new();
     let mut core_dict: indexmap::IndexMap<String, Vec<String>> = indexmap::IndexMap::new();
-    for (k, v) in edge_dict.iter() {
+    // XGI reads `edge_dict.items()`, so any mapping does: a network's `_edge` or `_node` among them.
+    for item in edge_dict
+        .call_method0(pyo3::intern!(py, "items"))?
+        .try_iter()?
+    {
+        let (k, v): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item?.extract()?;
         let ek = ids.intern(&k)?;
         let mut members = Vec::new();
         for m in v.try_iter()? {

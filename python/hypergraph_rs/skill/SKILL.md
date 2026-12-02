@@ -502,5 +502,7 @@ most:
   D61).
 
 The network is held in Rust, so the private dicts XGI's code reaches into
-(`H._node`, `H._edge`, `H._node_attr`, `H._edge_attr`) are rebuilt on each
-access: read them, but change the network through its methods (D27).
+(`H._node`, `H._edge`, `H._node_attr`, `H._edge_attr`) are live mappings over
+it rather than dicts: `H._edge[e]` reads one edge, a write goes through the
+network's methods and keeps it consistent, a copy (`.copy()`, `dict(...)`)
+is a plain dict, and `isinstance(H._edge, dict)` is False (D27).

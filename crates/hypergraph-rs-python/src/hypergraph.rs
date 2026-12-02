@@ -92,7 +92,7 @@ impl PyHypergraph {
         crate::attrs::check_keywords(attr.as_ref())?;
         *self = Self::empty(py);
         if let Some(data) = incoming_data {
-            self.ingest(py, &data)?;
+            self.ingest(py, &plain_mapping(data)?)?;
         }
         if let Some(a) = attr {
             self.net_attr.bind(py).update(a.as_mapping())?;
@@ -250,10 +250,134 @@ impl PyHypergraph {
         self.net_attr = d.unbind();
     }
 
-    /// `H._edge` — `{edge_id: {member_ids...}}`, mirroring XGI's internal `_edge` IDDict: sets,
-    /// or frozensets in a `SimplicialComplex`.
+    /// `H._edge`: `{edge: members}`, XGI's internal `IDDict` of each edge's members (sets, or
+    /// frozensets in a `SimplicialComplex`), as a live mapping over the network: a lookup reads one
+    /// edge, and a write goes through the network's own methods (D27).
     #[getter]
-    fn _edge(slf: &Bound<'_, Self>) -> PyResult<Py<PyDict>> {
+    fn _edge(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        network_dict(slf.as_any(), "EdgeDict")
+    }
+
+    /// `H._node`: `{node: edges}`, each node's memberships, as `_edge`.
+    #[getter]
+    fn _node(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        network_dict(slf.as_any(), "NodeDict")
+    }
+
+    /// `H._node_attr`: `{node: attrs}`, each `attrs` the node's dict itself, as `_edge`.
+    #[getter]
+    fn _node_attr(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        network_dict(slf.as_any(), "NodeAttrDict")
+    }
+
+    /// `H._edge_attr`: `{edge: attrs}`, as `_node_attr`.
+    #[getter]
+    fn _edge_attr(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        network_dict(slf.as_any(), "EdgeAttrDict")
+    }
+
+    /// `H._edge[e]`: `e`'s members as `_edge` holds them. A missing id raises XGI's
+    /// `IDNotFound("ID e not found")`, an unhashable one Python's error for a dict key.
+    fn _edge_item<'py>(
+        slf: &Bound<'py, Self>,
+        e: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let frozen = is_complex(slf.as_any());
+        let this = slf.borrow();
+        let core = this
+            .edge_ids
+            .get_key(e)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(e)))?;
+        this.member_set(slf.py(), &core, frozen)
+    }
+
+    /// `H._node[n]`: the edges `n` belongs to, a set, as `_edge_item`.
+    fn _node_item<'py>(
+        &self,
+        py: Python<'py>,
+        n: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PySet>> {
+        let core = self
+            .node_ids
+            .get_key(n)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(n)))?;
+        let set = PySet::empty(py)?;
+        for eid in self.inner.memberships(&core).unwrap_or_default() {
+            if let Some(o) = self.edge_ids.get_obj(py, &eid) {
+                set.add(o)?;
+            }
+        }
+        Ok(set)
+    }
+
+    /// `H._node_attr[n]`: `n`'s attribute dict itself, as `_edge_item`.
+    fn _node_attr_item<'py>(
+        &self,
+        py: Python<'py>,
+        n: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let core = self
+            .node_ids
+            .get_key(n)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(n)))?;
+        let a = self
+            .inner
+            .node_attrs(&core)
+            .ok_or_else(|| id_not_found(&core))?;
+        Ok(a.dict(py).clone())
+    }
+
+    /// `H._edge_attr[e]`, as `_node_attr_item`.
+    fn _edge_attr_item<'py>(
+        &self,
+        py: Python<'py>,
+        e: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let core = self
+            .edge_ids
+            .get_key(e)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(e)))?;
+        let a = self
+            .inner
+            .edge_attrs(&core)
+            .ok_or_else(|| id_not_found(&core))?;
+        Ok(a.dict(py).clone())
+    }
+
+    /// `H._node_attr[n] = d`: `d` itself becomes `n`'s attribute dict, as in XGI.
+    fn _set_node_attr_item(&mut self, n: &Bound<'_, PyAny>, d: &Bound<'_, PyDict>) -> PyResult<()> {
+        self.frozen_check()?;
+        let core = self
+            .node_ids
+            .get_key(n)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(n)))?;
+        let slot = self
+            .inner
+            .node_attrs_mut(&core)
+            .ok_or_else(|| id_not_found(&core))?;
+        *slot = Attrs::adopt(d);
+        Ok(())
+    }
+
+    /// `H._edge_attr[e] = d`, as `_set_node_attr_item`.
+    fn _set_edge_attr_item(&mut self, e: &Bound<'_, PyAny>, d: &Bound<'_, PyDict>) -> PyResult<()> {
+        self.frozen_check()?;
+        let core = self
+            .edge_ids
+            .get_key(e)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(e)))?;
+        let slot = self
+            .inner
+            .edge_attrs_mut(&core)
+            .ok_or_else(|| id_not_found(&core))?;
+        *slot = Attrs::adopt(d);
+        Ok(())
+    }
+
+    /// The whole of `H._edge` at once, as a new dict, for the mapping's `copy()`, `items()`
+    /// and `values()`: `{edge_id: {member_ids...}}`, mirroring XGI's internal `_edge` IDDict: sets,
+    /// or frozensets in a `SimplicialComplex`.
+    fn _edge_dict(slf: &Bound<'_, Self>) -> PyResult<Py<PyDict>> {
         let py = slf.py();
         let frozen = is_complex(slf.as_any());
         let this = slf.borrow();
@@ -267,9 +391,8 @@ impl PyHypergraph {
         Ok(d.unbind())
     }
 
-    /// `H._node` — `{node_id: {edge_ids...}}`, mirroring XGI's internal `_node` IDDict.
-    #[getter]
-    fn _node(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+    /// The whole of `H._node` at once, as `_edge_dict`: `{node_id: {edge_ids...}}`.
+    fn _node_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let d = PyDict::new(py);
         for nid in self.inner.node_ids() {
             let Some(obj) = self.node_ids.get_obj(py, &nid) else {
@@ -286,10 +409,9 @@ impl PyHypergraph {
         Ok(d.unbind())
     }
 
-    /// `H._node_attr`: `{node: attrs}`, each `attrs` the node's dict itself, so a write to it is
-    /// a write to the network. The outer dict is built on each access (D27).
-    #[getter]
-    fn _node_attr(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+    /// The whole of `H._node_attr` at once, as `_edge_dict`: `{node: attrs}`, each `attrs` the
+    /// node's dict itself.
+    fn _node_attr_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let d = PyDict::new(py);
         for nid in self.inner.node_ids() {
             let (Some(obj), Some(a)) =
@@ -302,9 +424,8 @@ impl PyHypergraph {
         Ok(d.unbind())
     }
 
-    /// `H._edge_attr`: `{edge: attrs}`, as `_node_attr`.
-    #[getter]
-    fn _edge_attr(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+    /// The whole of `H._edge_attr` at once, as `_edge_dict`: `{edge: attrs}`, as `_node_attr`.
+    fn _edge_attr_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let d = PyDict::new(py);
         for eid in self.inner.edge_ids() {
             let (Some(obj), Some(a)) =
@@ -390,6 +511,7 @@ impl PyHypergraph {
     ) -> PyResult<()> {
         crate::attrs::check_keywords(attr.as_ref())?;
         self.frozen_check()?;
+        let ebunch_to_add = plain_mapping(ebunch_to_add)?;
 
         // Format 5: dict of {idx: members}. XGI gives each edge an empty dict: the keyword
         // attributes are not applied in this format (`hypergraph.py:807-825`).
@@ -442,15 +564,20 @@ impl PyHypergraph {
             } else {
                 let len = first.len()?;
                 if len == 2 {
-                    let second = first.get_item(1)?;
-                    if second.cast::<PyDict>().is_ok() {
-                        Fmt::Three
-                    } else {
+                    // XGI: `issubclass(type(first_edge[1]), Hashable)` reads an id, anything
+                    // else (a dict, a list of pairs) attributes.
+                    let hashable = py.import("collections.abc")?.getattr("Hashable")?;
+                    if first.get_item(1)?.is_instance(&hashable)? {
                         Fmt::Two
+                    } else {
+                        Fmt::Three
                     }
                 } else if len == 3 {
                     Fmt::Four
+                } else if elem_is_str {
+                    return Err(xgi_error("Members cannot be specified as a string"));
                 } else {
+                    // XGI matches no format and fails on a variable it never set (D97).
                     return Err(xgi_error("Invalid ebunch format"));
                 }
             }
@@ -472,20 +599,16 @@ impl PyHypergraph {
             ) = match fmt {
                 Fmt::One => (current.clone(), None, None),
                 Fmt::Two => (current.get_item(0)?, Some(current.get_item(1)?), None),
-                Fmt::Three => {
-                    let d = current
-                        .get_item(1)?
-                        .cast_into::<PyDict>()
-                        .map_err(|_| xgi_error("Invalid ebunch format"))?;
-                    (current.get_item(0)?, None, Some(d))
-                }
-                Fmt::Four => {
-                    let d = current
-                        .get_item(2)?
-                        .cast_into::<PyDict>()
-                        .map_err(|_| xgi_error("Invalid ebunch format"))?;
-                    (current.get_item(0)?, Some(current.get_item(1)?), Some(d))
-                }
+                Fmt::Three => (
+                    current.get_item(0)?,
+                    None,
+                    Some(edge_attr_items(&current.get_item(1)?)?),
+                ),
+                Fmt::Four => (
+                    current.get_item(0)?,
+                    Some(current.get_item(1)?),
+                    Some(edge_attr_items(&current.get_item(2)?)?),
+                ),
             };
             // XGI: `factory()`, then `update(attr)`, then `update(eattr)`.
             let merged = Attrs::of(py, &[attr.as_ref(), extra_attrs.as_ref()])?;
@@ -1349,6 +1472,40 @@ pub(crate) fn of_class_unless_complex<'py>(
         return Ok(Bound::new(net.py(), data)?.into_any());
     }
     new_of_class(net, data)
+}
+
+/// An edge's attributes given in `add_edges_from`, read as XGI's `dict.update(eattr)` reads them:
+/// a mapping or an iterable of pairs, with Python's own error for anything else. Read before the
+/// edge is added, so an edge whose attributes are refused is not added (XGI adds it first, D7).
+pub(crate) fn edge_attr_items<'py>(eattr: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(eattr.py());
+    d.call_method1(pyo3::intern!(eattr.py(), "update"), (eattr,))?;
+    Ok(d)
+}
+
+/// `obj` as XGI sees it where it asks `isinstance(obj, dict)`: a network's internal mapping
+/// (`H._edge` and its siblings, dicts in XGI) as a plain dict, anything else as it is.
+pub(crate) fn plain_mapping<'py>(obj: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let py = obj.py();
+    let base = py
+        .import(pyo3::intern!(py, "hypergraph_rs.core._netdicts"))?
+        .getattr(pyo3::intern!(py, "NetworkDict"))?;
+    if obj.is_instance(&base)? {
+        Ok(PyDict::from_sequence(&obj.call_method0(pyo3::intern!(py, "items"))?)?.into_any())
+    } else {
+        Ok(obj)
+    }
+}
+
+/// One of a network's live internal mappings (`_node`, `_edge`, `_node_attr`, `_edge_attr`): the
+/// class `name` of `hypergraph_rs.core._netdicts`, over `net`.
+pub(crate) fn network_dict(net: &Bound<'_, PyAny>, name: &str) -> PyResult<Py<PyAny>> {
+    let py = net.py();
+    Ok(py
+        .import(pyo3::intern!(py, "hypergraph_rs.core._netdicts"))?
+        .getattr(name)?
+        .call1((net,))?
+        .unbind())
 }
 
 pub(crate) fn is_complex(net: &Bound<'_, PyAny>) -> bool {

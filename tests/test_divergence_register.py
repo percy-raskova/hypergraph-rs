@@ -52,6 +52,9 @@ ID_VALIDATION_DOC = EVIDENCE_DIR / "2026-12-02-id-validation-parity.md"
 """The 2026-12-02 id-validation pass: the text of the entry it reworded. It wins over PASS_DOC (D7)."""
 DOC_EXAMPLES_DOC = EVIDENCE_DIR / "2026-12-02-doc-examples-parity.md"
 """The 2026-12-02 documentation-examples pass: the text of the entry it reworded. It wins over GENERATORS_DOC (D43)."""
+INTERNAL_DICTS_DOC = EVIDENCE_DIR / "2026-12-02-internal-dicts.md"
+"""The 2026-12-02 internal-dicts pass: the text of the entries it reworded and added. It wins over
+ATTRIBUTE_DOC (D27)."""
 REVIEW_DOC = EVIDENCE_DIR / "2026-12-02-register-review.md"
 """The 2026-12-02 register review: the text of the entries it reworded and added. It wins over the documents
 that measured D19, D41, D52, D55, D75 and D84 first."""
@@ -116,9 +119,9 @@ def test_register_is_populated() -> None:
     layout pass retired 1 and added 1; the return-types pass retired 4 and
     added 1; the drawing pass retired 1; the online-loaders pass added 2;
     the view-queries pass added 1; the directed-connectivity pass added 2;
-    the register review retired 3 and added 2."""
-    assert len(_register()) == 66, (
-        "the measured register is 66 entries; a short register reads as "
+    the register review retired 3 and added 2; the internal-dicts pass added 2."""
+    assert len(_register()) == 68, (
+        "the measured register is 68 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -193,9 +196,10 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(ID_VALIDATION_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(DOC_EXAMPLES_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(REVIEW_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(INTERNAL_DICTS_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 66 shipped entries.
+    # Bounded: one pass over the 68 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -335,3 +339,8 @@ def test_the_register_review_names_every_entry_it_touched() -> None:
     assert {e["id"] for e in entries} == {"D19", "D41", "D52", "D55", "D75", "D84", "D94", "D95"}
     assert {e["class"] for e in entries} == {"upstream-bug"}
     assert {"D30", "REV-1", "REV-2"} <= RETIRED
+
+
+def test_the_internal_dicts_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-02 internal-dicts pass reworded D27, added D96 and D97, and retired nothing."""
+    assert {e["id"] for e in _evidence_entries(INTERNAL_DICTS_DOC)} == {"D27", "D96", "D97"}

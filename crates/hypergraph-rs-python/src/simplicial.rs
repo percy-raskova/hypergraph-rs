@@ -71,7 +71,7 @@ impl PySimplicialComplex {
         let base = slf.as_super();
         **base = PyHypergraph::empty(py);
         if let Some(data) = incoming_data {
-            base.sc_ingest(py, &data)?;
+            base.sc_ingest(py, &crate::hypergraph::plain_mapping(data)?)?;
         }
         if let Some(a) = attr {
             base.net_attr.bind(py).update(a.as_mapping())?;
@@ -351,6 +351,7 @@ impl PySimplicialComplex {
     ) -> PyResult<()> {
         crate::attrs::check_keywords(attr.as_ref())?;
         let max_order = max_order_arg(max_order)?;
+        let ebunch_to_add = crate::hypergraph::plain_mapping(ebunch_to_add)?;
         slf.as_super()
             .sc_add_simplices(py, &ebunch_to_add, attr.as_ref(), max_order)
     }
@@ -817,16 +818,27 @@ impl PyHypergraph {
             } else {
                 let len = first.len()?;
                 if len == 2 {
-                    let second = first.get_item(1)?;
-                    if second.cast::<PyDict>().is_ok() {
-                        Fmt::Three
-                    } else {
+                    // XGI: `issubclass(type(first_edge[1]), Hashable)` reads an id, anything
+                    // else attributes.
+                    let hashable = py.import("collections.abc")?.getattr("Hashable")?;
+                    if first.get_item(1)?.is_instance(&hashable)? {
                         Fmt::Two
+                    } else {
+                        Fmt::Three
                     }
                 } else if len == 3 {
                     Fmt::Four
+                } else if elem
+                    .as_ref()
+                    .is_some_and(|e| e.cast::<pyo3::types::PyString>().is_ok())
+                {
+                    return Err(PyTypeError::new_err(
+                        "Members cannot be specified as a string",
+                    ));
                 } else {
-                    return Err(xgi_error("Invalid ebunch format"));
+                    // XGI matches no format and fails on a variable it never set (D97); its
+                    // other refusals of an ebunch in this class are ValueErrors.
+                    return Err(PyValueError::new_err("Invalid ebunch format"));
                 }
             }
         } else {
@@ -854,20 +866,16 @@ impl PyHypergraph {
             ) = match fmt {
                 Fmt::One => (current.clone(), None, None),
                 Fmt::Two => (current.get_item(0)?, Some(current.get_item(1)?), None),
-                Fmt::Three => {
-                    let d = current
-                        .get_item(1)?
-                        .cast_into::<PyDict>()
-                        .map_err(|_| xgi_error("Invalid ebunch format"))?;
-                    (current.get_item(0)?, None, Some(d))
-                }
-                Fmt::Four => {
-                    let d = current
-                        .get_item(2)?
-                        .cast_into::<PyDict>()
-                        .map_err(|_| xgi_error("Invalid ebunch format"))?;
-                    (current.get_item(0)?, Some(current.get_item(1)?), Some(d))
-                }
+                Fmt::Three => (
+                    current.get_item(0)?,
+                    None,
+                    Some(crate::hypergraph::edge_attr_items(&current.get_item(1)?)?),
+                ),
+                Fmt::Four => (
+                    current.get_item(0)?,
+                    Some(current.get_item(1)?),
+                    Some(crate::hypergraph::edge_attr_items(&current.get_item(2)?)?),
+                ),
             };
             // XGI checks that the members are iterable, then skips an empty simplex, which spends
             // no id. XGI cannot reach an empty FIRST simplex: its format sniffing raises

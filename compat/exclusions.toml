@@ -44,18 +44,6 @@ class = "float-parity"
 reason = "float non-determinism (§9.4): the hand-rolled power-iteration core (deviation #5, centrality.rs) converges to a value that agrees with XGI's scipy/networkx katz_centrality to ~15 significant digits but not bit-for-bit (last-ULP divergence from a different floating-point operation order); the oracle test asserts exact dict `==`, not `pytest.approx`."
 
 [[test_exclusion]]
-path = "utils/test_utilities.py"
-test = "test_iddict"
-class = "binding-gap"
-reason = "deferred: `H._edge`/`H._node` return snapshot copies, not a live mutable reference into the binding's Rust-side store — `H._edge[None] = {1,2,3}` (expected to raise XGIError) and `del H._node[\"test\"]` (expected IDNotFound) mutate a throwaway dict instead. Same category as algorithms/test_properties.py::test_equal's `_net_attr` gap (Task 17 execution note) — a live-reference fix needs a custom mutable-mapping proxy type, out of scope for this pass."
-
-[[test_exclusion]]
-path = "core/test_hypergraph.py"
-test = "test_cleanup_empties"
-class = "binding-gap"
-reason = "the test mutates H._edge live (a binding returns snapshot copies, as in test_iddict); no task of the raise changes that. Task 14 adds cleanup(empties=) and tests it in test_xgi_1_1_additions.py."
-
-[[test_exclusion]]
 path = "algorithms/test_centrality.py"
 test = "test_node_edge_centrality_xgi_data"
 class = "env"

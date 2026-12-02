@@ -116,7 +116,7 @@ impl PyDiHypergraph {
         crate::attrs::check_keywords(attr.as_ref())?;
         *self = Self::empty(py);
         if let Some(data) = incoming_data {
-            self.ingest(py, &data)?;
+            self.ingest(py, &crate::hypergraph::plain_mapping(data)?)?;
         }
         if let Some(a) = attr {
             self.net_attr.bind(py).update(a.as_mapping())?;
@@ -219,10 +219,134 @@ impl PyDiHypergraph {
         self.net_attr = d.unbind();
     }
 
-    /// `DH._node_attr`: `{node: attrs}`, each `attrs` the node's dict itself. The outer dict is
-    /// built on each access (D27).
+    /// `DH._node_attr`: `{node: attrs}`, each `attrs` the node's dict itself, as a live mapping
+    /// over the network (D27), as `Hypergraph._node_attr`.
     #[getter]
-    fn _node_attr(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+    fn _node_attr(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        crate::hypergraph::network_dict(slf.as_any(), "NodeAttrDict")
+    }
+
+    /// `DH._edge_attr`: `{edge: attrs}`, as `_node_attr`.
+    #[getter]
+    fn _edge_attr(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        crate::hypergraph::network_dict(slf.as_any(), "EdgeAttrDict")
+    }
+
+    /// `DH._edge`: `{edge: {"in": tail, "out": head}}`, XGI's internal layout, as a live mapping.
+    #[getter]
+    fn _edge(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        crate::hypergraph::network_dict(slf.as_any(), "EdgeDict")
+    }
+
+    /// `DH._node`: `{node: {"in": edges, "out": edges}}`, `"in"` the edges whose head holds the
+    /// node and `"out"` those whose tail does, as XGI's `add_edge` fills it; a live mapping.
+    #[getter]
+    fn _node(slf: &Bound<'_, Self>) -> PyResult<Py<PyAny>> {
+        crate::hypergraph::network_dict(slf.as_any(), "NodeDict")
+    }
+
+    /// `DH._edge[e]`: `{"in": tail, "out": head}`, new sets. A missing id raises XGI's
+    /// `IDNotFound("ID e not found")`, an unhashable one Python's error for a dict key.
+    fn _edge_item<'py>(
+        &self,
+        py: Python<'py>,
+        e: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let core = self
+            .edge_ids
+            .get_key(e)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(e)))?;
+        let (tail, head) = self.inner.dimembers(&core).unwrap_or_default();
+        let entry = PyDict::new(py);
+        entry.set_item("in", self.node_set(py, tail)?)?;
+        entry.set_item("out", self.node_set(py, head)?)?;
+        Ok(entry)
+    }
+
+    /// `DH._node[n]`: `{"in": edges, "out": edges}`, new sets, as `_edge_item`.
+    fn _node_item<'py>(
+        &self,
+        py: Python<'py>,
+        n: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let core = self
+            .node_ids
+            .get_key(n)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(n)))?;
+        let (in_e, out_e) = self.inner.dimemberships(&core).unwrap_or_default();
+        let entry = PyDict::new(py);
+        entry.set_item("in", self.edge_set(py, in_e)?)?;
+        entry.set_item("out", self.edge_set(py, out_e)?)?;
+        Ok(entry)
+    }
+
+    /// `DH._node_attr[n]`: `n`'s attribute dict itself, as `_edge_item`.
+    fn _node_attr_item<'py>(
+        &self,
+        py: Python<'py>,
+        n: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let core = self
+            .node_ids
+            .get_key(n)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(n)))?;
+        let a = self
+            .inner
+            .node_attrs(&core)
+            .ok_or_else(|| id_not_found(&core))?;
+        Ok(a.dict(py).clone())
+    }
+
+    /// `DH._edge_attr[e]`, as `_node_attr_item`.
+    fn _edge_attr_item<'py>(
+        &self,
+        py: Python<'py>,
+        e: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let core = self
+            .edge_ids
+            .get_key(e)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(e)))?;
+        let a = self
+            .inner
+            .edge_attrs(&core)
+            .ok_or_else(|| id_not_found(&core))?;
+        Ok(a.dict(py).clone())
+    }
+
+    /// `DH._node_attr[n] = d`: `d` itself becomes `n`'s attribute dict, as in XGI.
+    fn _set_node_attr_item(&mut self, n: &Bound<'_, PyAny>, d: &Bound<'_, PyDict>) -> PyResult<()> {
+        self.frozen_check()?;
+        let core = self
+            .node_ids
+            .get_key(n)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(n)))?;
+        let slot = self
+            .inner
+            .node_attrs_mut(&core)
+            .ok_or_else(|| id_not_found(&core))?;
+        *slot = Attrs::adopt(d);
+        Ok(())
+    }
+
+    /// `DH._edge_attr[e] = d`, as `_set_node_attr_item`.
+    fn _set_edge_attr_item(&mut self, e: &Bound<'_, PyAny>, d: &Bound<'_, PyDict>) -> PyResult<()> {
+        self.frozen_check()?;
+        let core = self
+            .edge_ids
+            .get_key(e)?
+            .ok_or_else(|| id_not_found(&crate::errors::id_str(e)))?;
+        let slot = self
+            .inner
+            .edge_attrs_mut(&core)
+            .ok_or_else(|| id_not_found(&core))?;
+        *slot = Attrs::adopt(d);
+        Ok(())
+    }
+
+    /// The whole of `DH._node_attr` at once, as `_edge_dict`: `{node: attrs}`, each `attrs` the
+    /// node's dict itself.
+    fn _node_attr_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let d = PyDict::new(py);
         for nid in self.inner.node_ids() {
             let (Some(obj), Some(a)) =
@@ -235,9 +359,8 @@ impl PyDiHypergraph {
         Ok(d.unbind())
     }
 
-    /// `DH._edge_attr`: `{edge: attrs}`, as `_node_attr`.
-    #[getter]
-    fn _edge_attr(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+    /// The whole of `DH._edge_attr` at once, as `_edge_dict`: `{edge: attrs}`, as `_node_attr`.
+    fn _edge_attr_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let d = PyDict::new(py);
         for eid in self.inner.edge_ids() {
             let (Some(obj), Some(a)) =
@@ -250,10 +373,10 @@ impl PyDiHypergraph {
         Ok(d.unbind())
     }
 
-    /// `DH._edge` — `{edge_id: {"in": tail_set, "out": head_set}}` (XGI internal layout;
+    /// The whole of `DH._edge` at once, as a new dict, for the mapping's `copy()`, `items()`
+    /// and `values()`: `{edge_id: {"in": tail_set, "out": head_set}}` (XGI internal layout;
     /// tests read it directly, e.g. `H2._edge.items()`).
-    #[getter]
-    fn _edge(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+    fn _edge_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let d = PyDict::new(py);
         for eid in self.inner.edge_ids() {
             let Some(obj) = self.edge_ids.get_obj(py, &eid) else {
@@ -280,11 +403,10 @@ impl PyDiHypergraph {
         Ok(d.unbind())
     }
 
-    /// `DH._node` — `{node_id: {"in": in_edge_ids, "out": out_edge_ids}}` (mirrors `_edge`;
-    /// `"in"` = edges where the node is a head/receiver, `"out"` = edges where it's a
-    /// tail/sender — the same `dimemberships()` pair).
-    #[getter]
-    fn _node(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+    /// The whole of `DH._node` at once, as `_edge_dict`: `{node_id: {"in": in_edge_ids, "out":
+    /// out_edge_ids}}`, `"in"` the edges where the node is a head and `"out"` those where it is in
+    /// the tail.
+    fn _node_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let d = PyDict::new(py);
         for nid in self.inner.node_ids() {
             let Some(obj) = self.node_ids.get_obj(py, &nid) else {
@@ -352,6 +474,7 @@ impl PyDiHypergraph {
     ) -> PyResult<()> {
         crate::attrs::check_keywords(attr.as_ref())?;
         self.frozen_check()?;
+        let ebunch_to_add = crate::hypergraph::plain_mapping(ebunch_to_add)?;
 
         if let Ok(dict) = ebunch_to_add.cast::<PyDict>() {
             // XGI 1.1 (`dihypergraph.py:739-768`): each edge of the dict form gets an empty dict;
@@ -406,14 +529,18 @@ impl PyDiHypergraph {
             if len == 3 {
                 Fmt::Four
             } else if len == 2 {
-                let second = first.get_item(1)?;
-                if second.cast::<PyDict>().is_ok() {
-                    Fmt::Three
-                } else {
+                // XGI: `issubclass(type(first_edge[1]), Hashable)` reads an id, anything else
+                // attributes.
+                let hashable = py.import("collections.abc")?.getattr("Hashable")?;
+                if first.get_item(1)?.is_instance(&hashable)? {
                     Fmt::Two
+                } else {
+                    Fmt::Three
                 }
             } else {
-                return Err(xgi_error("Invalid ebunch format"));
+                // XGI matches no format and fails on a variable it never set (D97); its
+                // other refusals of an ebunch in this class are ValueErrors.
+                return Err(PyValueError::new_err("Invalid ebunch format"));
             }
         };
 
@@ -426,20 +553,16 @@ impl PyDiHypergraph {
             ) = match fmt {
                 Fmt::One => (current.clone(), None, None),
                 Fmt::Two => (current.get_item(0)?, Some(current.get_item(1)?), None),
-                Fmt::Three => {
-                    let d = current
-                        .get_item(1)?
-                        .cast_into::<PyDict>()
-                        .map_err(|_| xgi_error("Invalid ebunch format"))?;
-                    (current.get_item(0)?, None, Some(d))
-                }
-                Fmt::Four => {
-                    let d = current
-                        .get_item(2)?
-                        .cast_into::<PyDict>()
-                        .map_err(|_| xgi_error("Invalid ebunch format"))?;
-                    (current.get_item(0)?, Some(current.get_item(1)?), Some(d))
-                }
+                Fmt::Three => (
+                    current.get_item(0)?,
+                    None,
+                    Some(crate::hypergraph::edge_attr_items(&current.get_item(1)?)?),
+                ),
+                Fmt::Four => (
+                    current.get_item(0)?,
+                    Some(current.get_item(1)?),
+                    Some(crate::hypergraph::edge_attr_items(&current.get_item(2)?)?),
+                ),
             };
             // XGI: `factory()`, then `update(attr)`, then `update(eattr)`.
             let merged = Attrs::of(py, &[attr.as_ref(), extra_attrs.as_ref()])?;
@@ -1026,6 +1149,28 @@ impl EdgeCaller {
 }
 
 impl PyDiHypergraph {
+    /// The node objects of core node ids, as a new set.
+    fn node_set<'py>(&self, py: Python<'py>, ids: Vec<String>) -> PyResult<Bound<'py, PySet>> {
+        let set = PySet::empty(py)?;
+        for n in ids {
+            if let Some(o) = self.node_ids.get_obj(py, &n) {
+                set.add(o)?;
+            }
+        }
+        Ok(set)
+    }
+
+    /// The edge objects of core edge ids, as a new set.
+    fn edge_set<'py>(&self, py: Python<'py>, ids: Vec<String>) -> PyResult<Bound<'py, PySet>> {
+        let set = PySet::empty(py)?;
+        for e in ids {
+            if let Some(o) = self.edge_ids.get_obj(py, &e) {
+                set.add(o)?;
+            }
+        }
+        Ok(set)
+    }
+
     fn frozen_check(&self) -> PyResult<()> {
         if self.inner.is_frozen() {
             Err(xgi_error("Frozen higher-order network can't be modified"))

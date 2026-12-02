@@ -65,12 +65,12 @@
       "xgi": "classic.py checks `assert end >= start`, so it raises a bare AssertionError, with no message; under `python -O` the assert is dropped and it returns n nodes and no edges, as the library does."
     },
     {
-      "api": "Hypergraph._node / _edge / _node_attr / _edge_attr and the same on DiHypergraph (the outer dicts)",
-      "class": "binding-gap",
+      "api": "Hypergraph._node / _edge / _node_attr / _edge_attr, and the same on DiHypergraph and SimplicialComplex",
+      "class": "divergence",
       "id": "D27",
-      "ours": "Built on each access: `del H._node['test']` leaves the node in place, `H._edge[None] = {1}` is not refused, and `H._edge_attr[e] = {...}` does not replace e's dict. Each node's and edge's dict inside them, and `H._net_attr`, are the network's own, so `H._node_attr[n]['k'] = v` and `del H._net_attr['k']` take effect.",
-      "reason": "The structure lives in the core, which the outer dicts are read from; a write to them would need a mapping proxy over the core. Already recorded in exclusions.toml (utils/test_utilities.py::test_iddict, core/test_hypergraph.py::test_cleanup_empties). The 2026-12-01 attribute-store pass made `_net_attr` and the inner dicts live.",
-      "xgi": "These are the network's own IDDicts: `del H._node['test']` removes the entry (leaving the network inconsistent), `H._edge[None] = ...` raises XGIError, and assigning an entry replaces it."
+      "ours": "Live mappings over the network (a collections.abc.MutableMapping, not a dict). A lookup reads one id and raises IDDict's errors; iteration follows H.nodes or H.edges. A write goes through the network's methods, so the network stays consistent: H._edge[e] = members adds the edge e or changes its members in place, H._node[n] = edges sets the edges n belongs to, del removes the node (its edges stay) or the edge, and H._node_attr[n] = d makes d the node's attribute dict; deleting an attribute dict raises TypeError, and a SimplicialComplex refuses a write that changes a simplex's members. A member set read is a new set, so H._edge[e].add(9) changes nothing. isinstance(H._edge, dict) and H._edge is H._edge are False; a copy is a plain dict, and the constructors and the bulk adds read a mapping as the dict it is in XGI.",
+      "reason": "The network lives in the Rust core, and a dict beside it would be a second copy to keep in step. A mapping over the core reads one id in about 1.6 microseconds (XGI's dict about 0.08), where the library rebuilt the whole dict on each access before the 2026-12-02 internal-dicts pass (3.4 ms per lookup on 4,000 edges), and its writes keep every member a node. XGI's own test_iddict and test_cleanup_empties pass.",
+      "xgi": "The network's own IDDicts: a write changes that dict and nothing else, so H._edge[7] = {4, 9} leaves 4 and 9 out of H._node, del H._node[n] leaves n in its edges, and H._edge[e].add(9) adds 9 to the edge e alone, 9 being no node."
     },
     {
       "api": "Hypergraph.add_edges_from with an empty edge in FIRST position",
@@ -527,6 +527,22 @@
       "ours": "k is left as given. A degree that is not a non-negative integer (an int, or a float with an integral value) raises ValueError('A degree must be a non-negative integer, not 2.5'), m < 0 raises ValueError('negative dimensions are not allowed'), and degrees whose stubs do not fit in memory raise ValueError('the degrees sum to ... stubs, more than memory holds').",
       "reason": "A generator that changes its argument changes the caller's degree sequence, so a second call with the same k samples another model. A degree is a count of stubs, and the remainder check is only correct when it counts the stubs built. Found by the 2026-12-02 register review, while porting XGI's algorithm (D30 retired).",
       "xgi": "Raises the degrees in the caller's dict: after k = {0: 1, 1: 1}; uniform_configuration_model(k, 3), sum(k.values()) is 3. A degree becomes int(k[n]) stubs while the remainder sums the raw values, so {'a': 2.5, 'b': 0.5} and {'a': -1, 'b': 4} pass the remainder check and fail later with numpy's ValueError('Cannot take a larger sample than population when replace is False'). With m < 0 the same ValueError('negative dimensions are not allowed') as the library when there are stubs, and a network with no edges when there are none."
+    },
+    {
+      "api": "The attribute dicts: H.nodes[n], H.edges[e], H._node_attr[n] and H._edge_attr[e] on all three classes",
+      "class": "upstream-bug",
+      "id": "D96",
+      "ours": "Plain dicts: a missing attribute raises KeyError('color'), and any hashable, None among them, can name an attribute.",
+      "reason": "An attribute name is not an id. IDDict's checks are for the ids of nodes and edges, and XGI uses the class as its attribute dict factory, so a missing attribute is reported as a missing id. except KeyError catches both. Found by the 2026-12-02 internal-dicts pass, which compared the mappings' value types.",
+      "xgi": "IDDicts, XGI's dict of node and edge ids: a missing attribute raises IDNotFound('ID color not found'), which is a KeyError, and H.nodes[n][None] = 1 raises XGIError('None cannot be a node or edge')."
+    },
+    {
+      "api": "Hypergraph.add_edges_from, DiHypergraph.add_edges_from, SimplicialComplex.add_simplices_from and the constructors, when the first item fits none of XGI's formats",
+      "class": "upstream-bug",
+      "id": "D97",
+      "ours": "'Invalid ebunch format': XGIError for a Hypergraph, ValueError for a DiHypergraph and a SimplicialComplex, as each class refuses other bunches. Hypergraph().add_edges_from([[(1,), 2, 3, 4]]) and DiHypergraph().add_edges_from([(([1], [2]),)]) raise it. DiHypergraph({0: {'in': {1}, 'out': {2}}}) raises TypeError('Directed edge must be a list or tuple!').",
+      "reason": "An UnboundLocalError, an IndexError or a KeyError(0) names XGI's internals, not what is wrong with the input. Found by the 2026-12-02 internal-dicts pass, which made every other first item read as XGI reads it.",
+      "xgi": "No format flag is set and the loop reads a variable it never assigned: UnboundLocalError(\"cannot access local variable 'idx' where it is not associated with a value\"), with 'members' for a SimplicialComplex. A DiHypergraph's first item of one element raises IndexError('list index out of range'), and a dict of its own {'in': ..., 'out': ...} records KeyError(0)."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -571,18 +587,6 @@
         "path": "algorithms/test_centrality.py",
         "reason": "float non-determinism (\u00a79.4): the hand-rolled power-iteration core (deviation #5, centrality.rs) converges to a value that agrees with XGI's scipy/networkx katz_centrality to ~15 significant digits but not bit-for-bit (last-ULP divergence from a different floating-point operation order); the oracle test asserts exact dict `==`, not `pytest.approx`.",
         "test": "test_katz_centrality"
-      },
-      {
-        "class": "binding-gap",
-        "path": "utils/test_utilities.py",
-        "reason": "deferred: `H._edge`/`H._node` return snapshot copies, not a live mutable reference into the binding's Rust-side store \u2014 `H._edge[None] = {1,2,3}` (expected to raise XGIError) and `del H._node[\"test\"]` (expected IDNotFound) mutate a throwaway dict instead. Same category as algorithms/test_properties.py::test_equal's `_net_attr` gap (Task 17 execution note) \u2014 a live-reference fix needs a custom mutable-mapping proxy type, out of scope for this pass.",
-        "test": "test_iddict"
-      },
-      {
-        "class": "binding-gap",
-        "path": "core/test_hypergraph.py",
-        "reason": "the test mutates H._edge live (a binding returns snapshot copies, as in test_iddict); no task of the raise changes that. Task 14 adds cleanup(empties=) and tests it in test_xgi_1_1_additions.py.",
-        "test": "test_cleanup_empties"
       },
       {
         "class": "env",

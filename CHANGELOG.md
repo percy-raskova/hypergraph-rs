@@ -141,7 +141,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 66 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 68 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -160,10 +160,11 @@ and the sampling helpers of `generators::rng`); they come first.
   node's id), D88 (spectral clustering's k-means is Lloyd's algorithm), D89 (`load_hypergraphx_data` checks
   certificates), D90 (a hypergraphx edge id of 0 is kept), D91 (`maximal` with an empty edge), D92 (the connected functions
   take a DiHypergraph), D93 (`subhypergraph` of a DiHypergraph), D94 (`is_possible_order` of a network with no
-  nodes) and D95 (`uniform_configuration_model` leaves `k` as given and refuses a degree that is no count). D1-ripple (measured again on XGI's
+  nodes), D95 (`uniform_configuration_model` leaves `k` as given and refuses a degree that is no count), D96
+  (attribute dicts are plain dicts, not XGI's id dicts) and D97 (a bunch whose first item fits no format). D1-ripple (measured again on XGI's
   Laplacian code), D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
-  `_node_attr` and `_edge_attr` are built on each access), D41, D47 (now `from_incidence_matrix` and the
+  `_node_attr` and `_edge_attr` are live mappings over the network, listed under Fixed), D41, D47 (now `from_incidence_matrix` and the
   constructors), D43 (the generators ported in Python draw from numpy, and it names every seeded function bound from Rust,
   `random_edge_shuffle` among them), D50 (the total is a Python `float`), D55
   (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are
@@ -181,7 +182,7 @@ and the sampling helpers of `generators::rng`); they come first.
   `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md`, `2026-12-01-return-types-parity.md`, `2026-12-01-drawing-parity.md`,
   `2026-12-01-online-loaders-parity.md`, `2026-12-02-view-queries-parity.md`,
   `2026-12-02-directed-connectivity-parity.md`, `2026-12-02-id-validation-parity.md`,
-  `2026-12-02-doc-examples-parity.md` and `2026-12-02-register-review.md`.
+  `2026-12-02-doc-examples-parity.md`, `2026-12-02-register-review.md` and `2026-12-02-internal-dicts.md`.
 - **`uniform_configuration_model` returns a `Result`** in Rust and runs XGI's algorithm (listed under Fixed):
   an edge size of 0 is `GeneratorError::InvalidParameter`, as are more degrees to raise than nodes and degrees
   whose stubs do not fit in memory.
@@ -349,6 +350,19 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Fixed
 
+- **`H._edge`, `H._node`, `H._node_attr` and `H._edge_attr` are live mappings over the network.** Each was a
+  dict rebuilt on every access, so `H._edge[e]` cost the whole network (3.4 ms per lookup on 4,000 edges; now
+  1.6 µs) and a write to one was lost. A lookup reads one id with `IDDict`'s errors, and a write goes through
+  the network's methods and keeps it consistent: `H._edge[e] = members` adds or changes an edge in place,
+  `H._node[n] = edges` sets a node's memberships, `del` removes the node or edge, and `H._node_attr[n] = d`
+  makes `d` the attribute dict. XGI's `test_iddict` and `test_cleanup_empties` pass. They are mappings, not
+  dicts, and a copy is a plain dict (D27 reworded). The constructors, the bulk adds and the converters read
+  one as the dict it is in XGI, and `dual_dict` takes any mapping.
+- **`add_edges_from` and `add_simplices_from` read a bunch's format as XGI does.** A second element that is not
+  hashable is the edge's attributes, which may be any mapping or list of pairs that `dict.update` takes (they
+  had to be a dict, and an unhashable second element was read as an id), and a str first member with no format
+  raises XGI's `"Members cannot be specified as a string"`. A first item that fits no format raises
+  `"Invalid ebunch format"`, where XGI fails on a variable it never set (D97).
 - **`uniform_configuration_model` is XGI's algorithm.** When the degrees do not sum to a multiple of `m` it
   warns as XGI does and raises random degrees until they do, then draws `m` stubs at a time and keeps the draw as
   an edge when its nodes are distinct. It dropped the leftover stubs instead, so no warning was given and the

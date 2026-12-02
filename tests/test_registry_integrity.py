@@ -247,9 +247,9 @@ def test_flip_entries_carry_an_owner_or_a_reason() -> None:
     )
     # The 2026-12-01 generators pass bound the three generators this set also named; the
     # attribute-store pass made test_pos_stat pass (tuples stay tuples); the layout pass made the two
-    # test_spring_layouts_* tests pass (XGI's layouts, which take a Generator as XGI does).
+    # test_spring_layouts_* tests pass (XGI's layouts, which take a Generator as XGI does); the
+    # 2026-12-02 internal-dicts pass made test_cleanup_empties pass (H._edge is a live mapping).
     flip_without_owner = {
-        ("core/test_hypergraph.py", "test_cleanup_empties"),
         ("algorithms/test_centrality.py", "test_node_edge_centrality_xgi_data"),
         ("algorithms/test_centrality.py", "test_h_eigenvector_centrality_xgi_data"),
     }
