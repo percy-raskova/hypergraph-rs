@@ -279,7 +279,8 @@ def largest_connected_hypergraph(H, in_place=False):
 
 
 def _plain_bfs(H, source):
-    """A fast BFS node generator
+    """A fast BFS: the set of nodes reachable from `source`, `source` included. XGI's docstring
+    calls it a node generator; it returns a set.
 
     Source:
     https://networkx.org/documentation/stable/_modules/networkx/algorithms/components/connected.html
