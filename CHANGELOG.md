@@ -5,7 +5,7 @@ All notable changes to this project are written here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Each version says which XGI release it
 mirrors; the README's "Versions and XGI" section has the table.
 
-## [0.4.0] - unreleased
+## [0.4.0] - 2026-12-02
 
 Mirrors XGI 1.1.
 
