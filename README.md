@@ -204,6 +204,7 @@ section in `CHANGELOG.md` opens with the same fact.
 
 | hypergraph-rs | Mirrors XGI | On crates.io |
 | --- | --- | --- |
+| 0.4.0 | 1.1 | yes |
 | 0.3.0 | 1.1 | yes |
 | 0.2.0 | 0.10.2 | no |
 | 0.1.0 | 0.10.2 | no |
