@@ -267,22 +267,42 @@ fn num_edges_order(H: PyRef<'_, PyHypergraph>, d: Option<usize>) -> usize {
     hypergraph_rs::algorithms::properties::num_edges_order(&H.inner, d)
 }
 
-/// `xgi.max_edge_order(H)`.
+/// Whether `H` has an edge and every edge is empty: the edges' order is then -1, which the
+/// core's `usize` orders leave out.
+fn only_empty_edges(h: &PyHypergraph) -> bool {
+    hypergraph_rs::algorithms::properties::unique_edge_sizes(&h.inner) == [0]
+}
+
+/// `xgi.max_edge_order(H)`: the largest order, `size - 1`. When every edge is empty it is -1,
+/// as `H.edges.order` gives an empty edge; with no edges it is 0, or `None` with no nodes.
 #[pyfunction]
 #[allow(non_snake_case)]
-fn max_edge_order(H: PyRef<'_, PyHypergraph>) -> Option<usize> {
-    hypergraph_rs::algorithms::properties::max_edge_order(&H.inner)
+fn max_edge_order(H: PyRef<'_, PyHypergraph>) -> Option<i64> {
+    match hypergraph_rs::algorithms::properties::max_edge_order(&H.inner) {
+        Some(d) => Some(d as i64),
+        None if only_empty_edges(&H) => Some(-1),
+        None => None,
+    }
 }
 
 /// `xgi.is_uniform(H)`. XGI returns the order `int` when uniform, else the literal `False`
 /// (`properties.py:164-197`) — the oracle tests assert `is False` (identity), so `None` does
-/// not suffice; return the exact Python object.
+/// not suffice; return the exact Python object. When the only size left after the singletons
+/// is 0, every such edge has the order -1 and `H` is (-1)-uniform, as in XGI.
 #[pyfunction]
 #[allow(non_snake_case)]
 fn is_uniform(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> Py<PyAny> {
     match hypergraph_rs::algorithms::properties::is_uniform(&H.inner) {
         Some(d) => d.into_pyobject(py).unwrap().into_any().unbind(),
-        None => PyBool::new(py, false).to_owned().into_any().unbind(),
+        None => {
+            let mut sizes = hypergraph_rs::algorithms::properties::unique_edge_sizes(&H.inner);
+            sizes.retain(|&s| s != 1);
+            if sizes == [0] {
+                (-1i64).into_pyobject(py).unwrap().into_any().unbind()
+            } else {
+                PyBool::new(py, false).to_owned().into_any().unbind()
+            }
+        }
     }
 }
 

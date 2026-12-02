@@ -17,7 +17,7 @@ reason = "asserts xgi package import-time budget; not a semantic conformance tes
 path = "generators/test_uniform.py"
 test = "test_uniform_configuration_model"
 class = "divergence"
-reason = "divergence D30: core deviation, degree-sequence PARITY gap (documented in `uniform.rs::uniform_hypergraph_configuration_model`; XGI 1.0 renamed it uniform_configuration_model): remainder stubs are dropped and within-edge stub picks are deduplicated so the loop terminates deterministically (Power-of-10 rule 2) — the resulting degree sequence is close to but not always bit-exact with the requested `k`, so `dict(H.degree()) == k` does not hold in general. Documented core-level deviation from an earlier phase; not reopened here (Task 15 triage bucket 2 — not pre-approved for this pass; reviewed again at Task 19 and left as-is, exact parity with XGI's configuration model is unattainable under the bounded-loop policy, not a fixable binding bug)."
+reason = "divergence D43: the library runs XGI's algorithm (D30 retired by the 2026-12-02 register review) but draws from its own random stream, and the test's first half asserts the network numpy's stream gives for seed=8: with it, no stub pair collides and every node keeps its degree. The library's seed 8 drops two edges. The second half (the warning, and degrees raised to a multiple of m) passes, and tests/test_generator_statistics.py compares the two distributions."
 
 [[test_exclusion]]
 path = "linalg/test_matrix.py"

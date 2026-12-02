@@ -105,30 +105,60 @@ pub fn uniform_erdos_renyi_model(
     Ok(h)
 }
 
-/// m-uniform configuration model from a node-degree sequence.
-/// XGI `uniform_configuration_model(k, m)`.
+/// m-uniform configuration model from a node-degree sequence. XGI `uniform_configuration_model(k, m)`.
 ///
-/// XGI increases random node degrees when `sum(k) % m != 0`; we instead drop the
-/// remainder stubs (documented deviation — still deterministic, avoids mutating
-/// the caller's degree map). Loopy/duplicate-collapsed edges are discarded.
+/// XGI's algorithm, drawing from the library's own random stream (register D43). When the degrees
+/// do not sum to a multiple of `m`, the degrees of `m - remainder` distinct nodes, drawn at random,
+/// each go up by one, so that they do (XGI warns; the Python binding does too); `k` itself is not
+/// changed. Then, while stubs remain, `m` distinct stubs are drawn and removed: they make an edge
+/// when they belong to `m` distinct nodes, and are dropped otherwise, so that every edge has `m`
+/// nodes. A node keeps its degree exactly when none of its stubs is dropped.
+///
+/// # Errors
+///
+/// [`GeneratorError::InvalidParameter`] when `m` is 0, when raising the degrees needs more
+/// distinct nodes than `k` has (`m - remainder > k.len()`; numpy's `choice` refuses that in XGI),
+/// or when the degrees sum past `usize` or to more stubs than memory holds.
 pub fn uniform_configuration_model(
     k: &IndexMap<String, usize>,
     m: usize,
     seed: Option<u64>,
-) -> Hypergraph {
+) -> Result<Hypergraph, GeneratorError> {
+    if m == 0 {
+        return Err(GeneratorError::InvalidParameter(
+            "the edge size m must be at least 1".into(),
+        ));
+    }
     let mut rng = seeded_rng(seed);
-
-    // stub list: each node id repeated by its degree, in insertion order
-    let mut stubs: Vec<String> = Vec::new();
-    for (idx, &deg) in k {
-        for _ in 0..deg {
-            stubs.push(idx.clone());
+    let mut degrees: Vec<usize> = k.values().copied().collect();
+    let total = degrees
+        .iter()
+        .try_fold(0usize, |acc, &d| acc.checked_add(d))
+        .ok_or_else(|| GeneratorError::InvalidParameter("the degrees sum past usize".into()))?;
+    let remainder = total % m;
+    if remainder != 0 {
+        let raise = m - remainder;
+        if raise > degrees.len() {
+            return Err(GeneratorError::InvalidParameter(
+                "Cannot take a larger sample than population when replace is False".into(),
+            ));
+        }
+        for i in choice_without_replacement(&mut rng, degrees.len(), raise) {
+            degrees[i] = degrees[i].saturating_add(1);
         }
     }
-    // drop remainder stubs so len is divisible by m (deviation from XGI)
-    let rem = stubs.len() % m;
-    for _ in 0..rem {
-        stubs.pop();
+
+    // The stubs: each node once per unit of its degree, in the order of `k`. Reserved up front, so
+    // degrees too large to hold their stubs are an error, not an abort.
+    let total = total.saturating_add(if remainder == 0 { 0 } else { m - remainder });
+    let mut stubs: Vec<&String> = Vec::new();
+    stubs.try_reserve_exact(total).map_err(|_| {
+        GeneratorError::InvalidParameter(format!(
+            "the degrees sum to {total} stubs, more than memory holds"
+        ))
+    })?;
+    for (idx, &deg) in k.keys().zip(&degrees) {
+        stubs.extend(std::iter::repeat_n(idx, deg));
     }
 
     let mut h = Hypergraph::new();
@@ -136,29 +166,26 @@ pub fn uniform_configuration_model(
         h.add_node(key, Value::Null);
     }
 
-    // Bounded: each iteration removes exactly m stubs; stubs.len()/m iterations.
+    // Bounded: each iteration removes exactly m stubs, and their count is a multiple of m.
     while stubs.len() >= m {
         let picks = choice_without_replacement(&mut rng, stubs.len(), m);
-        // Dedup in draw order (NOT via HashSet iteration, whose order is
-        // process-randomized) so `members()` is reproducible bit-for-bit given
-        // a seed, per the Global Constraint.
-        let mut seen: HashSet<String> = HashSet::new();
+        // In draw order (not a HashSet's, which changes from run to run), so the same seed gives
+        // the same members.
+        let mut seen: HashSet<&String> = HashSet::with_capacity(m);
         let mut members: Vec<String> = Vec::with_capacity(m);
         for &pi in &picks {
-            let s = stubs[pi].clone();
-            if seen.insert(s.clone()) {
-                members.push(s);
+            if seen.insert(stubs[pi]) {
+                members.push(stubs[pi].clone());
             }
         }
         if members.len() == m {
             let _ = h.add_edge(members, None, Value::Null);
         }
-        // remove chosen stubs, largest index first
-        let mut sorted = picks.clone();
+        let mut sorted = picks;
         sorted.sort_unstable_by(|a, b| b.cmp(a));
         for pi in sorted {
-            stubs.remove(pi);
+            stubs.swap_remove(pi);
         }
     }
-    h
+    Ok(h)
 }

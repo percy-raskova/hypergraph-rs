@@ -49,22 +49,6 @@
       "xgi": "The copy is mutable (is_frozen False) and accepts add_edge."
     },
     {
-      "api": "is_uniform(H) when, after discarding singleton (size-1) edges, the only remaining edge size is 0",
-      "class": "divergence",
-      "id": "REV-1",
-      "ours": "Returns False (falsy) \u2014 usize cannot represent -1.",
-      "reason": "Oracle-verified deviation (properties.rs:64-79, which documents this exact case). Measured via single add_edge calls per fixture (add_edges_from would hit D32's first-position IndexError on an all-empty edge list): only-empty, empty+size-1, and two-empty edges all diverge (ours False, xgi -1); empty+size-2 and empty+size-3 AGREE (both False), since the non-singleton size set then has 2 elements on both sides.",
-      "xgi": "Discards singleton edges first (same unique_edge_sizes()-minus-{1} rule as ours); returns int -1 (TRUTHY) only when what remains is exactly {0}. `if is_uniform(H):` takes the branch under xgi and not under us in that case."
-    },
-    {
-      "api": "max_edge_order(H) when at least one edge exists and the largest is size 0",
-      "class": "divergence",
-      "id": "REV-2",
-      "ours": "Returns None, so `max_edge_order(H) + 1` raises TypeError.",
-      "reason": "Same usize/-1 unrepresentability as REV-1. Tightly bounded: the true no-edges-with-nodes case is 0 on both, and empty+size-3 is 2 on both.",
-      "xgi": "Returns int -1, so the same expression yields 0."
-    },
-    {
       "api": "sunflower(l, c, m) with m == c",
       "class": "upstream-bug",
       "id": "D18",
@@ -74,11 +58,11 @@
     },
     {
       "api": "complete_hypergraph(n, max_order=0, include_singletons=False)",
-      "class": "divergence",
+      "class": "upstream-bug",
       "id": "D19",
-      "ours": "Empty `start..=(max_order+1)` range: returns 4 nodes, 0 edges, no exception.",
-      "reason": "The Rust port has no equivalent assertion. A caller relying on the call to validate max_order sees success-with-wrong-result instead of a raise.",
-      "xgi": "classic.py:264 asserts end >= start unconditionally: bare AssertionError."
+      "ours": "n nodes and no edges: no edge size lies from 2 to max_order + 1 = 1.",
+      "reason": "An argument check written as an assert depends on the interpreter's -O flag and carries no message. The network asked for, every edge of 2 to 1 nodes on n nodes, is the empty edge set, which is what XGI itself returns under -O. Reclassified by the 2026-12-02 register review: the entry said the library returned a wrong result, but the result is XGI's own.",
+      "xgi": "classic.py checks `assert end >= start`, so it raises a bare AssertionError, with no message; under `python -O` the assert is dropped and it returns n nodes and no edges, as the library does."
     },
     {
       "api": "Hypergraph._node / _edge / _node_attr / _edge_attr and the same on DiHypergraph (the outer dicts)",
@@ -87,14 +71,6 @@
       "ours": "Built on each access: `del H._node['test']` leaves the node in place, `H._edge[None] = {1}` is not refused, and `H._edge_attr[e] = {...}` does not replace e's dict. Each node's and edge's dict inside them, and `H._net_attr`, are the network's own, so `H._node_attr[n]['k'] = v` and `del H._net_attr['k']` take effect.",
       "reason": "The structure lives in the core, which the outer dicts are read from; a write to them would need a mapping proxy over the core. Already recorded in exclusions.toml (utils/test_utilities.py::test_iddict, core/test_hypergraph.py::test_cleanup_empties). The 2026-12-01 attribute-store pass made `_net_attr` and the inner dicts live.",
       "xgi": "These are the network's own IDDicts: `del H._node['test']` removes the entry (leaving the network inconsistent), `H._edge[None] = ...` raises XGIError, and assigning an entry replaces it."
-    },
-    {
-      "api": "uniform_configuration_model(k, m, seed)",
-      "class": "divergence",
-      "id": "D30",
-      "ours": "Remainder stubs dropped and within-edge picks deduplicated for bounded termination, so both the EDGE COUNT and the realised degree sequence differ: k={i:3 for i in range(12)}, m=3, seed 42 gives 11 edges with degrees [1,2,3x10].",
-      "reason": "Documented core deviation (uniform.rs); exact parity is unattainable under the bounded-loop policy. XGI 1.0 renamed uniform_hypergraph_configuration_model to uniform_configuration_model, and the library follows with no alias (Rust and Python). Re-measured 2026-11-30 against XGI 1.1: same numbers.",
-      "xgi": "Stub-matching that warns when k is unrealizable; the same input gives 12 edges with degrees [3]x12, hitting k exactly and emitting no warning."
     },
     {
       "api": "Hypergraph.add_edges_from with an empty edge in FIRST position",
@@ -122,11 +98,11 @@
     },
     {
       "api": "Hypergraph._edge_uid / DiHypergraph._edge_uid / SimplicialComplex._edge_uid",
-      "class": "binding-gap",
+      "class": "upstream-bug",
       "id": "D41",
       "ours": "Read-only: assigning raises AttributeError (\"attribute '_edge_uid' ... is not writable\"). Reading gives the next auto id, as in XGI, and it survives copy, pickle and removal. utils.update_uid_counter(H, idx) raises it as XGI's does; an idx past 2**64 - 1 raises OverflowError, and an edge id past 2**64 - 1 leaves the counter where it is.",
-      "reason": "The counter lives in the Rust core as a u64 and only rises; a binding setter that can lower it would let an auto id collide with an existing one. update_uid_counter only raises it, so the 2026-12-01 HIF pass bound it.",
-      "xgi": "A plain int attribute: H._edge_uid = 7 succeeds and the next auto id is 7. utils.update_uid_counter writes it, to any int: after add_edge([1], idx=10**20) it is 10**20 + 1."
+      "reason": "XGI's add_edge checks the id it is given against the edges but not the automatic one, so a counter set below an edge id breaks the network. The library's counter lives in the core as a u64 and only rises, so an automatic id never meets an existing one; update_uid_counter only raises it, so the 2026-12-01 HIF pass bound it. Reclassified from binding-gap by the 2026-12-02 register review.",
+      "xgi": "A plain int attribute: H._edge_uid = 7 succeeds and the next auto id is 7. utils.update_uid_counter writes it, to any int: after add_edge([1], idx=10**20) it is 10**20 + 1. A lowered counter makes add_edge overwrite an edge: after H = Hypergraph([[1, 2], [3, 4]]); H._edge_uid = 0; H.add_edge([5, 6]), H._edge is {0: {5, 6}, 1: {3, 4}} and nodes 1 and 2 still list edge 0."
     },
     {
       "api": "Rust crate: generators::pseudofractal_simplicial_complex / generators::apollonian_complex",
@@ -202,10 +178,10 @@
     },
     {
       "api": "A stat name that is not a stat function: H.nodes.np, H.nodes.xgi, H.nodes.__file__, H.__name__",
-      "class": "divergence",
+      "class": "upstream-bug",
       "id": "D52",
       "ours": "AttributeError: a view looks up only callables of its stat module and no dunder names (Stat 'np' not defined), and a network only its views' stats.",
-      "reason": "Those names are the stat modules' imports and module attributes, not statistics, and evaluating such a stat fails. Protocol probes (hasattr, copy, pickle) get a plain AttributeError. A function registered with nodestat_func or its siblings resolves in both. Found by the 2026-11-30 stats pass.",
+      "reason": "Those names are the stat modules' imports and module attributes, not statistics, and evaluating such a stat fails. Protocol probes (hasattr, copy, pickle) get a plain AttributeError. A function registered with nodestat_func or its siblings resolves in both. Found by the 2026-11-30 stats pass; reclassified by the 2026-12-02 register review, since XGI's views dispatch any module attribute, an import included.",
       "xgi": "Any attribute of the stat module is a stat: H.nodes.np is NodeStat('numpy'), H.nodes.xgi is NodeStat('xgi'), hasattr(H.nodes, '__file__') is True and H.__name__ is a function."
     },
     {
@@ -226,10 +202,10 @@
     },
     {
       "api": "SimplicialComplex(H) and to_simplicial_complex(H) for a Hypergraph H with network attributes",
-      "class": "divergence",
+      "class": "upstream-bug",
       "id": "D55",
       "ours": "The complex gets H's network attributes, as Hypergraph(H), Hypergraph(S), DiHypergraph(D) and SimplicialComplex(S) get theirs in both libraries: SimplicialComplex(Hypergraph([[1, 2]], name='h'))['name'] and to_simplicial_complex(Hypergraph([[1, 2]], name='h'))['name'] are 'h'.",
-      "reason": "The one conversion of the five that leaves the attributes behind; the library keeps them in all five. A keyword attribute wins over a copied one in both. Found by the 2026-12-01 SimplicialComplex pass; the 2026-12-01 convert pass ported to_simplicial_complex, which follows it.",
+      "reason": "The one conversion of the five that leaves the attributes behind; the library keeps them in all five. A keyword attribute wins over a copied one in both. Found by the 2026-12-01 SimplicialComplex pass; the 2026-12-01 convert pass ported to_simplicial_complex, which follows it. Reclassified by the 2026-12-02 register review: an omission in one branch of XGI's converter, not a design.",
       "xgi": "No network attribute: to_simplicial_complex copies _net_attr from another complex but not from a hypergraph, so the same lookups raise XGIError('This attribute has not been set.')."
     },
     {
@@ -386,10 +362,10 @@
     },
     {
       "api": "adjacency_tensor(H, order, normalized, index) when H has no edge of order + 1 nodes",
-      "class": "divergence",
+      "class": "upstream-bug",
       "id": "D75",
       "ours": "Zeros of the tensor's shape, float when normalized and int otherwise, as when there are edges; with index=True the node index {0: n0, 1: n1, ...}.",
-      "reason": "The dtype and the index follow the arguments and the network, not whether an edge of that order exists, so code that indexes the tensor by node needs no special case. Found by the 2026-12-01 linalg and centrality pass.",
+      "reason": "The tensor has a row for every node, so its index cannot be empty, and the dtype and the index follow the arguments and the network, not whether an edge of that order exists; code that indexes the tensor by node needs no special case. Found by the 2026-12-01 linalg and centrality pass; reclassified by the 2026-12-02 register review.",
       "xgi": "Integer zeros whatever normalized is, and an empty dict for the index."
     },
     {
@@ -458,11 +434,11 @@
     },
     {
       "api": "uniform_erdos_renyi_model(n, 0, p)",
-      "class": "divergence",
+      "class": "upstream-bug",
       "id": "D84",
       "ours": "ValueError('invalid parameter: the edge size m must be at least 1').",
-      "reason": "An m-uniform hypergraph's edges have m nodes, and the degree reading divides by m; m = 0 is read as a mistaken argument. Before this pass the library computed m - 1 in an unsigned integer, which panicked in debug builds. Found by the 2026-12-01 generators pass.",
-      "xgi": "With p_type='prob', the n nodes and, with probability p, one empty edge: uniform_erdos_renyi_model(10, 0, 0.5, seed=1) gives {0: set()}. With p_type='degree', a RuntimeWarning for the division by 0 and ValueError('Probability not in [0, 1].')."
+      "reason": "The library enforces the domain XGI documents. An m-uniform hypergraph's edges have m nodes, and the degree reading divides by m. Before the 2026-12-01 generators pass the library computed m - 1 in an unsigned integer, which panicked in debug builds. Reclassified by the 2026-12-02 register review.",
+      "xgi": "Its docstring documents `m : int > 0` and the code does not check it. With p_type='prob', the n nodes and, with probability p, one empty edge: uniform_erdos_renyi_model(10, 0, 0.5, seed=1) gives {0: set()}. With p_type='degree', a RuntimeWarning for the division by 0 and ValueError('Probability not in [0, 1].')."
     },
     {
       "api": "density(H, order, max_order, ignore_singletons) when the network has more possible edges than a float holds, above 1.8e308: C(n, order + 1) for an order near n / 2 from about 1030 nodes, or 2**n - 1 from 1024 nodes",
@@ -535,6 +511,22 @@
       "ours": "XGI's code, with each kept edge added by its tail and head (D.edges.dimembers): an edge in edges whose tail and head lie in nodes is kept with its id and attributes, and the result is a frozen DiHypergraph with D's network attributes. For D = DiHypergraph([([1, 2], [3]), ([3], [4])]), subhypergraph(D, nodes=[1, 2, 3]) has the one edge 0, ({1, 2}, {3}).",
       "reason": "A part of a directed network is a directed network: its edges keep their tails and heads, which XGI's own DiHypergraph.add_edges_from takes as a (tail, head) pair. Found by the 2026-12-02 directed-connectivity pass.",
       "xgi": "Each kept edge is added by its members (D.edges.members), which DiHypergraph.add_edges_from refuses: ValueError('Invalid ebunch format') whenever an edge is kept. It works only when none is."
+    },
+    {
+      "api": "is_possible_order(H, d) for a network with no nodes",
+      "class": "upstream-bug",
+      "id": "D94",
+      "ours": "False for every d.",
+      "reason": "A network with no nodes has no edge of any order, so no order is possible. Found by the 2026-12-02 register review, which measured the network with no nodes alongside REV-1 and REV-2.",
+      "xgi": "max_edge_order(H) is None, which XGI compares d with: TypeError(\"'<=' not supported between instances of 'int' and 'NoneType'\") for d >= 0, and False for d < 0."
+    },
+    {
+      "api": "uniform_configuration_model(k, m, seed)",
+      "class": "upstream-bug",
+      "id": "D95",
+      "ours": "k is left as given. A degree that is not a non-negative integer (an int, or a float with an integral value) raises ValueError('A degree must be a non-negative integer, not 2.5'), m < 0 raises ValueError('negative dimensions are not allowed'), and degrees whose stubs do not fit in memory raise ValueError('the degrees sum to ... stubs, more than memory holds').",
+      "reason": "A generator that changes its argument changes the caller's degree sequence, so a second call with the same k samples another model. A degree is a count of stubs, and the remainder check is only correct when it counts the stubs built. Found by the 2026-12-02 register review, while porting XGI's algorithm (D30 retired).",
+      "xgi": "Raises the degrees in the caller's dict: after k = {0: 1, 1: 1}; uniform_configuration_model(k, 3), sum(k.values()) is 3. A degree becomes int(k[n]) stubs while the remainder sums the raw values, so {'a': 2.5, 'b': 0.5} and {'a': -1, 'b': 4} pass the remainder check and fail later with numpy's ValueError('Cannot take a larger sample than population when replace is False'). With m < 0 the same ValueError('negative dimensions are not allowed') as the library when there are stubs, and a network with no edges when there are none."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
@@ -553,7 +545,7 @@
       {
         "class": "divergence",
         "path": "generators/test_uniform.py",
-        "reason": "divergence D30: core deviation, degree-sequence PARITY gap (documented in `uniform.rs::uniform_hypergraph_configuration_model`; XGI 1.0 renamed it uniform_configuration_model): remainder stubs are dropped and within-edge stub picks are deduplicated so the loop terminates deterministically (Power-of-10 rule 2) \u2014 the resulting degree sequence is close to but not always bit-exact with the requested `k`, so `dict(H.degree()) == k` does not hold in general. Documented core-level deviation from an earlier phase; not reopened here (Task 15 triage bucket 2 \u2014 not pre-approved for this pass; reviewed again at Task 19 and left as-is, exact parity with XGI's configuration model is unattainable under the bounded-loop policy, not a fixable binding bug).",
+        "reason": "divergence D43: the library runs XGI's algorithm (D30 retired by the 2026-12-02 register review) but draws from its own random stream, and the test's first half asserts the network numpy's stream gives for seed=8: with it, no stub pair collides and every node keeps its degree. The library's seed 8 drops two edges. The second half (the warning, and degrees raised to a multiple of m) passes, and tests/test_generator_statistics.py compares the two distributions.",
         "test": "test_uniform_configuration_model"
       },
       {

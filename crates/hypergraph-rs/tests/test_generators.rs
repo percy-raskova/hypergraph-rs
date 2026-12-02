@@ -551,7 +551,7 @@ fn test_configuration_model_is_m_uniform() {
     for i in 0..30 {
         k.insert(i.to_string(), 3);
     }
-    let h = uniform_configuration_model(&k, 3, Some(5));
+    let h = uniform_configuration_model(&k, 3, Some(5)).unwrap();
     assert_eq!(h.num_nodes(), 30);
     for e in h.edge_ids() {
         assert_eq!(h.members(&e).unwrap().len(), 3);
@@ -564,8 +564,8 @@ fn test_configuration_model_is_deterministic() {
     for i in 0..30 {
         k.insert(i.to_string(), 3);
     }
-    let a = uniform_configuration_model(&k, 3, Some(5));
-    let b = uniform_configuration_model(&k, 3, Some(5));
+    let a = uniform_configuration_model(&k, 3, Some(5)).unwrap();
+    let b = uniform_configuration_model(&k, 3, Some(5)).unwrap();
     assert!(a == b);
 }
 

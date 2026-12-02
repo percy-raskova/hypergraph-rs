@@ -228,3 +228,23 @@ def test_chung_lu_and_nested_seeds(make):
     assert make(1).edges.members(dtype=dict) != make(2).edges.members(dtype=dict)
     rng = np.random.default_rng(3)
     assert make(rng).edges.members(dtype=dict) != make(rng).edges.members(dtype=dict)
+
+
+# --- uniform_configuration_model ---------------------------------------------------------------------------
+
+CONFIG_K = {i: 1 + i % 4 for i in range(24)}  # degrees sum to 60, a multiple of 3 and not of 4
+
+
+@pytest.mark.parametrize("m", [3, 4])
+def test_uniform_configuration_model_matches_xgi(m):
+    """XGI's algorithm (D30 retired): raise random degrees to a multiple of m, then draw m stubs at a
+    time and keep them as an edge when their nodes are distinct."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ours = [hr.uniform_configuration_model(dict(CONFIG_K), m, seed=s) for s in OUR_SEEDS]
+        theirs = [xgi.uniform_configuration_model(dict(CONFIG_K), m, seed=s) for s in XGI_SEEDS]
+    assert_same_distribution([H.num_edges for H in ours], [H.num_edges for H in theirs], "edges")
+    assert_same_counts(pooled_degrees(ours), pooled_degrees(theirs), "degree")
+    assert all(len(e) == m for H in ours for e in _edge_sets(H))
