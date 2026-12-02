@@ -218,3 +218,9 @@ jobs:
       - run: pip install maturin
       - run: maturin build --release --out dist        # build wheel to dist/, do NOT upload
       - run: python -c "import glob; assert glob.glob('dist/*.whl'), 'no wheel built'"
+      # The data files the package reads at run time: the divergence register and the agent skill.
+      - run: >-
+          python -c "import glob, zipfile;
+          names = set(zipfile.ZipFile(glob.glob('dist/*.whl')[0]).namelist());
+          need = {'hypergraph_rs/compat/manifest.json', 'hypergraph_rs/skill/SKILL.md', 'hypergraph_rs/skill/README.md'};
+          assert need <= names, sorted(need - names)"

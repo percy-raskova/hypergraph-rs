@@ -213,7 +213,11 @@ and the sampling helpers of `generators::rng`); they come first.
   `algorithms.assortativity._choose_degrees`.
 - **`barycenter_spring_layout`, `weighted_barycenter_spring_layout`, `barycenter_kamada_kawai_layout`,
   `pca_transform`, `spiral_layout` and `edge_positions_from_barycenters`**, which were deferred stubs.
-- **XGI's module paths.** Every module of XGI 1.1's package tree except `xgi.skill` now exists at the same path
+- **`hypergraph_rs.skill`, an agent skill**, as XGI 1.1 ships `xgi.skill`: `SKILL.md` teaches an AI coding
+  assistant the library (XGI's skill, adapted, with where the library differs from XGI and how to read the
+  divergence register from Python), and `SKILL_DIR` and `SKILL_FILE` locate it. Every Python snippet in it
+  runs in the test suite (`tests/test_skill.py`), and the release wheel is checked to hold it.
+- **XGI's module paths.** Every module of XGI 1.1's package tree now exists at the same path
   under `hypergraph_rs` (`hypergraph_rs.core.hypergraph`, `hypergraph_rs.algorithms.connected`,
   `hypergraph_rs.readwrite.edgelist`, `hypergraph_rs.drawing.layout` and 19 more), with XGI's `__all__` and the
   package's own objects, so code that imports from XGI's submodules runs unchanged. The modules that existed with

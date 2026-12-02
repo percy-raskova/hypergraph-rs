@@ -723,9 +723,7 @@
       "utils.trie",
       "utils.utilities"
     ],
-    "missing": [
-      "skill"
-    ],
+    "missing": [],
     "resolved": [
       "algorithms",
       "algorithms.assortativity",
@@ -782,6 +780,7 @@
       "readwrite.hypergraphx_data",
       "readwrite.incidence",
       "readwrite.xgi_data",
+      "skill",
       "stats",
       "stats.diedgestats",
       "stats.dinodestats",

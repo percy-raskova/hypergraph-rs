@@ -147,9 +147,9 @@ published to PyPI.
 The copied tests in `tests/ported` carry XGI's license in `tests/ported/LICENSE-XGI.md`. The
 known differences from XGI are measured in `compat/divergences.toml`. The matplotlib drawing
 functions are XGI's code and need matplotlib and networkx (the `mpl` extra), and the online data
-loaders are XGI's code and need requests (the `online` extra). Two parts of XGI 1.1 are not
-mirrored yet: `xgi.skill`, and XGI's documentation examples run as tests. `CHANGELOG.md` lists the
-rest.
+loaders are XGI's code and need requests (the `online` extra). `hypergraph_rs.skill` ships an
+agent skill (`SKILL.md`) for AI coding assistants, as `xgi.skill` does. One part of XGI 1.1 is not
+mirrored yet: XGI's documentation examples run as tests. `CHANGELOG.md` lists the rest.
 
 ## Bevy
 
