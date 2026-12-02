@@ -147,7 +147,7 @@ fn test_edgeview_duplicates() {
         v(),
     )
     .unwrap();
-    // ids 0 and 2 share member-set {0,1,2}; first-sorted (0) kept, 2 is a duplicate
+    // ids 0 and 2 share member-set {0,1,2}; the first added (0) is kept, 2 is a duplicate
     assert_eq!(h.edges().duplicates().ids(), &["2".to_string()]);
 }
 
@@ -226,4 +226,92 @@ fn duplicate_groups_of_nodes_use_membership_sets() {
     )
     .unwrap();
     assert_eq!(h.nodes().duplicate_groups(), vec![vec!["a", "b"]]);
+}
+
+/// A hypergraph whose edges have the given ids and members, in that order.
+fn edges_of(edges: &[(&str, &[&str])]) -> Hypergraph {
+    let mut h: Hypergraph = Hypergraph::new();
+    for (id, members) in edges {
+        h.add_edge(
+            members.iter().map(|m| m.to_string()).collect(),
+            Some(id.to_string()),
+            v(),
+        )
+        .unwrap();
+    }
+    h
+}
+
+#[test]
+fn duplicates_keep_the_first_edge_added_of_each_group() {
+    // By string order "10" and "2" would come first; by the order added, "9" and "3" do.
+    let h = edges_of(&[
+        ("9", &["a", "b"]),
+        ("10", &["b", "a"]),
+        ("3", &["c"]),
+        ("2", &["c"]),
+    ]);
+    assert_eq!(
+        h.edges().duplicates().ids(),
+        &["10".to_string(), "2".to_string()]
+    );
+}
+
+#[test]
+fn maximal_handles_an_empty_edge() {
+    let h = edges_of(&[
+        ("0", &[]),
+        ("1", &["a"]),
+        ("2", &["a", "b"]),
+        ("3", &["a", "b"]),
+    ]);
+    assert_eq!(
+        h.edges().maximal(false).ids(),
+        &["2".to_string(), "3".to_string()]
+    );
+    assert!(h.edges().maximal(true).ids().is_empty());
+    let empties = edges_of(&[("0", &[]), ("1", &[])]);
+    assert_eq!(
+        empties.edges().maximal(false).ids(),
+        &["0".to_string(), "1".to_string()]
+    );
+    assert!(empties.edges().maximal(true).ids().is_empty());
+    let one = edges_of(&[("0", &[])]);
+    assert_eq!(one.edges().maximal(true).ids(), &["0".to_string()]);
+}
+
+#[test]
+fn maximal_agrees_with_the_pairwise_definition() {
+    use rand::{RngExt, SeedableRng};
+    let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+    for _ in 0..200 {
+        let mut h: Hypergraph = Hypergraph::new();
+        for e in 0..rng.random_range(0..12) {
+            let members: Vec<String> = (0..6)
+                .filter(|_| rng.random_bool(0.4))
+                .map(|n| n.to_string())
+                .collect();
+            h.add_edge(members, Some(e.to_string()), v()).unwrap();
+        }
+        let sets: Vec<(String, std::collections::BTreeSet<String>)> = h
+            .edge_ids()
+            .into_iter()
+            .map(|e| {
+                let m = h.members(&e).unwrap().into_iter().collect();
+                (e, m)
+            })
+            .collect();
+        for strict in [false, true] {
+            let expected: Vec<String> = sets
+                .iter()
+                .filter(|(e, s)| {
+                    !sets
+                        .iter()
+                        .any(|(f, t)| f != e && s.is_subset(t) && (strict || t.len() > s.len()))
+                })
+                .map(|(e, _)| e.clone())
+                .collect();
+            assert_eq!(h.edges().maximal(strict).ids(), expected.as_slice());
+        }
+    }
 }

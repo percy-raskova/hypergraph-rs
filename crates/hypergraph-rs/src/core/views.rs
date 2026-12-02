@@ -7,9 +7,12 @@
 use super::hypergraph::Hypergraph;
 use std::collections::{BTreeSet, HashMap};
 
-/// Group `(id, key)` pairs by key; keep groups of two or more, in order of first occurrence.
-fn group_by_key(items: impl Iterator<Item = (String, BTreeSet<String>)>) -> Vec<Vec<String>> {
-    let mut index: HashMap<BTreeSet<String>, usize> = HashMap::new();
+/// Group `(id, key)` pairs by key; keep groups of two or more, in order of first occurrence, each
+/// group's ids in the order given.
+pub(crate) fn group_by_key<K: std::hash::Hash + Eq>(
+    items: impl Iterator<Item = (String, K)>,
+) -> Vec<Vec<String>> {
+    let mut index: HashMap<K, usize> = HashMap::new();
     let mut groups: Vec<Vec<String>> = Vec::new();
     for (id, key) in items {
         match index.get(&key) {
@@ -300,30 +303,21 @@ impl<'a, N, E, M> EdgeView<'a, N, E, M> {
         }))
     }
 
-    /// Sub-view of edges that duplicate an earlier one (same member-set).
-    /// The first (sorted) id of each group is kept; the rest are duplicates.
-    /// XGI parity: `H.edges.duplicates()` (views.py:409-465).
+    /// Sub-view of edges that duplicate an earlier one: in each group of
+    /// [`Self::duplicate_groups`], every id but the first added, in this view's order. XGI's
+    /// `H.edges.duplicates()` documents the same rule ("only the first ID added is not a
+    /// duplicate"); its code keeps the smallest id by Python's `sorted` instead, which the Python
+    /// binding follows.
     pub fn duplicates(&self) -> EdgeView<'a, N, E, M> {
-        use std::collections::BTreeMap;
-        let mut groups: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
-        for eid in &self.ids {
-            let mut mem = self.graph.members(eid).unwrap_or_default();
-            mem.sort();
-            groups.entry(mem).or_default().push(eid.clone());
-        }
-        let mut dups: Vec<String> = Vec::new();
-        for members_ids in groups.values() {
-            if members_ids.len() > 1 {
-                let mut sorted = members_ids.clone();
-                sorted.sort();
-                dups.extend(sorted.into_iter().skip(1));
-            }
-        }
-        // Preserve insertion order among the flagged ids.
+        let dups: std::collections::HashSet<String> = self
+            .duplicate_groups()
+            .into_iter()
+            .flat_map(|g| g.into_iter().skip(1))
+            .collect();
         let ids = self
             .ids
             .iter()
-            .filter(|e| dups.contains(e))
+            .filter(|e| dups.contains(*e))
             .cloned()
             .collect();
         EdgeView {
@@ -357,44 +351,51 @@ impl<'a, N, E, M> EdgeView<'a, N, E, M> {
         }
     }
 
-    /// Sub-view of maximal edges (not a subset of any other edge).
-    /// `strict=false` keeps maximal multiedges; `strict=true` excludes any edge
-    /// that is a subset of or equal to another. XGI parity: `H.edges.maximal()`
-    /// (views.py:777-847).
+    /// Sub-view of the maximal edges of this view: those no other edge of the view holds.
+    /// `strict=false` keeps every copy of a maximal multiedge (an edge is dropped only when
+    /// another edge holds it and more); `strict=true` also drops an edge that another edge equals.
+    /// The empty edge is held by every edge, so it is maximal only when every other edge is empty
+    /// (`strict=false`) or it is the only edge (`strict=true`). Each edge is checked against the
+    /// edges holding its rarest member, not against every edge. XGI parity: `H.edges.maximal()`,
+    /// except that XGI raises `TypeError` on an empty edge (D91).
     pub fn maximal(&self, strict: bool) -> EdgeView<'a, N, E, M> {
-        use std::collections::BTreeSet;
-        let sets: Vec<(String, BTreeSet<String>)> = self
+        let sets: Vec<BTreeSet<String>> = self
             .ids
             .iter()
             .map(|e| {
-                let s: BTreeSet<String> = self
-                    .graph
+                self.graph
                     .members(e)
                     .unwrap_or_default()
                     .into_iter()
-                    .collect();
-                (e.clone(), s)
+                    .collect()
             })
             .collect();
-
+        // For each node, the positions (in this view) of the edges holding it.
+        let mut holders: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, set) in sets.iter().enumerate() {
+            for n in set {
+                holders.entry(n.as_str()).or_default().push(i);
+            }
+        }
+        // Whether edge j disqualifies edge i: it holds i and, unless strict, more besides.
+        let beats = |i: usize, j: usize| {
+            j != i && (strict || sets[j].len() > sets[i].len()) && sets[i].is_subset(&sets[j])
+        };
         let ids = self
             .ids
             .iter()
-            .filter(|e| {
-                let me = &sets.iter().find(|(id, _)| id == *e).unwrap().1;
-                // Keep e unless some OTHER edge f makes it non-maximal.
-                !sets.iter().any(|(fid, mf)| {
-                    if fid == *e {
-                        return false;
-                    }
-                    if strict {
-                        me.is_subset(mf) // subset OR equal disqualifies (strict)
-                    } else {
-                        me.is_subset(mf) && me.len() < mf.len() // strict subset only
-                    }
-                })
+            .enumerate()
+            .filter(|&(i, _)| {
+                let rarest = sets[i]
+                    .iter()
+                    .filter_map(|n| holders.get(n.as_str()))
+                    .min_by_key(|h| h.len());
+                match rarest {
+                    Some(candidates) => !candidates.iter().any(|&j| beats(i, j)),
+                    None => !(0..sets.len()).any(|j| beats(i, j)),
+                }
             })
-            .cloned()
+            .map(|(_, e)| e.clone())
             .collect();
         EdgeView {
             graph: self.graph,

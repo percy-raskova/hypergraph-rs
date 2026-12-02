@@ -583,3 +583,61 @@ fn test_attrs_mut_edits_in_place() {
     assert!(dh.edge_attrs_mut("9").is_none());
     assert!(dh.node_attrs_mut("9").is_none());
 }
+
+/// A directed hypergraph whose edges have the given ids, tails and heads, in that order.
+fn directed(edges: &[(&str, &[&str], &[&str])]) -> DiHypergraph {
+    let mut dh: DiHypergraph = DiHypergraph::new();
+    let ids = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    for (id, tail, head) in edges {
+        dh.add_edge(ids(tail), ids(head), Some(id.to_string()), v())
+            .unwrap();
+    }
+    dh
+}
+
+#[test]
+fn neighbors_count_shared_edges_in_either_direction() {
+    let dh = directed(&[
+        ("e0", &["1", "2"], &["3"]),
+        ("e1", &["3"], &["1", "2"]),
+        ("e2", &["4"], &["5"]),
+    ]);
+    assert_eq!(dh.node_neighbors("1", 1).unwrap(), vec!["2", "3"]);
+    assert_eq!(dh.node_neighbors("1", 2).unwrap(), vec!["2", "3"]);
+    assert_eq!(dh.node_neighbors("1", 3).unwrap(), Vec::<String>::new());
+    assert_eq!(dh.node_neighbors("4", 0).unwrap(), vec!["5"]);
+    assert_eq!(dh.edge_neighbors("e0", 1).unwrap(), vec!["e1"]);
+    assert_eq!(dh.edge_neighbors("e0", 3).unwrap(), vec!["e1"]);
+    assert_eq!(dh.edge_neighbors("e2", 1).unwrap(), Vec::<String>::new());
+    assert!(dh.node_neighbors("9", 1).is_none());
+    assert!(dh.edge_neighbors("e9", 1).is_none());
+}
+
+#[test]
+fn lookup_matches_tail_and_head_together() {
+    let dh = directed(&[
+        ("e0", &["1", "2"], &["3"]),
+        ("e1", &["3"], &["1", "2"]),
+        ("e2", &["4"], &["5"]),
+    ]);
+    let s = |x: &[&str]| x.iter().map(|y| y.to_string()).collect::<Vec<String>>();
+    assert_eq!(dh.edge_lookup(&s(&["3", "2", "1"])), vec!["e0", "e1"]);
+    assert_eq!(dh.edge_lookup(&s(&["1", "2"])), Vec::<String>::new());
+    assert_eq!(dh.node_lookup(&s(&["e1", "e0"])), vec!["1", "2", "3"]);
+    assert_eq!(dh.node_lookup(&s(&["e2"])), vec!["4", "5"]);
+}
+
+#[test]
+fn duplicate_groups_respect_direction() {
+    let dh = directed(&[
+        ("e0", &["1", "2"], &["3"]),
+        ("e1", &["3"], &["1", "2"]),
+        ("e2", &["2", "1"], &["3"]),
+        ("e3", &["4"], &["5"]),
+        ("e4", &["5"], &["4"]),
+    ]);
+    assert_eq!(dh.edge_duplicate_groups(), vec![vec!["e0", "e2"]]);
+    // 1 and 2 are in the same tails and heads; 4 and 5 swap sides between e3 and e4.
+    assert_eq!(dh.node_duplicate_groups(), vec![vec!["1", "2"]]);
+    assert!(directed(&[]).edge_duplicate_groups().is_empty());
+}

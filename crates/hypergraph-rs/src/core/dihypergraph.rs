@@ -15,6 +15,8 @@ use rustworkx_core::petgraph::Direction;
 use super::error::{EdgeError, MembershipError, NodeError};
 use super::idmap::IdMap;
 use super::kinds::{DiMembershipEdge, DiRole, NodeKind};
+use super::views::group_by_key;
+use std::collections::BTreeSet;
 
 /// Deduplicate a Vec of ids, preserving first-seen order.
 fn dedup_preserve(items: Vec<String>) -> Vec<String> {
@@ -23,6 +25,37 @@ fn dedup_preserve(items: Vec<String>) -> Vec<String> {
         .into_iter()
         .filter(|x| seen.insert(x.clone()))
         .collect()
+}
+
+/// The ids in `items` other than `own`, each with the number of times it occurs, in first-seen
+/// order.
+fn count_shared(items: impl Iterator<Item = String>, own: &str) -> Vec<(String, usize)> {
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for id in items.filter(|id| id != own) {
+        match index.get(&id) {
+            Some(&i) => counts[i].1 += 1,
+            None => {
+                index.insert(id.clone(), counts.len());
+                counts.push((id, 1));
+            }
+        }
+    }
+    counts
+}
+
+/// The ids counted at least `s` times (at least once whatever `s` is).
+fn at_least(counts: Vec<(String, usize)>, s: usize) -> Vec<String> {
+    counts
+        .into_iter()
+        .filter(|&(_, k)| k >= s)
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The ids as a set, for comparing memberships without regard to order.
+fn sorted_set(ids: Vec<String>) -> BTreeSet<String> {
+    ids.into_iter().collect()
 }
 
 /// A directed hypergraph. XGI parity: `xgi.DiHypergraph`.
@@ -772,6 +805,88 @@ impl<N, E, M> DiHypergraph<N, E, M> {
             .into_iter()
             .filter(|n| self.degree(n) == 0)
             .collect()
+    }
+
+    /// The node ids that share at least `s` edges with `node_id`, and at least one whatever `s`
+    /// is, an edge being shared when both nodes are in it, in its tail or its head (as
+    /// [`Self::memberships`] counts them). `node_id` itself is left out; the rest come in first-seen
+    /// order. `None` when the node is absent. The Python binding's `DH.nodes.neighbors(n, s)`;
+    /// XGI's raises `IDNotFound` on every directed network (D40).
+    pub fn node_neighbors(&self, node_id: &str, s: usize) -> Option<Vec<String>> {
+        let edges = self.memberships(node_id)?;
+        let shared = count_shared(
+            edges
+                .iter()
+                .flat_map(|e| self.members(e).unwrap_or_default()),
+            node_id,
+        );
+        Some(at_least(shared, s))
+    }
+
+    /// The edge ids that share at least `s` nodes with `edge_id`, and at least one whatever `s`
+    /// is, a node being shared when it is in both edges, in the tail or the head (as
+    /// [`Self::members`] counts them). `edge_id` itself is left out; the rest come in first-seen
+    /// order. `None` when the edge is absent. The Python binding's `DH.edges.neighbors(e, s)`;
+    /// XGI's raises `IDNotFound` on every directed network (D40).
+    pub fn edge_neighbors(&self, edge_id: &str, s: usize) -> Option<Vec<String>> {
+        let nodes = self.members(edge_id)?;
+        let shared = count_shared(
+            nodes
+                .iter()
+                .flat_map(|n| self.memberships(n).unwrap_or_default()),
+            edge_id,
+        );
+        Some(at_least(shared, s))
+    }
+
+    /// The node ids whose memberships, tail and head together, are exactly `edges`, in node
+    /// order. The Python binding's `DH.nodes.lookup(edges)`; XGI's finds nothing on a directed
+    /// network (D40).
+    pub fn node_lookup(&self, edges: &[String]) -> Vec<String> {
+        let sought: BTreeSet<&str> = edges.iter().map(String::as_str).collect();
+        self.node_ids()
+            .into_iter()
+            .filter(|n| {
+                let got = self.memberships(n).unwrap_or_default();
+                got.len() == sought.len() && got.iter().all(|e| sought.contains(e.as_str()))
+            })
+            .collect()
+    }
+
+    /// The edge ids whose members, tail and head together, are exactly `nodes`, in edge order:
+    /// `([1, 2], [3])` and `([3], [1, 2])` are both found by `[1, 2, 3]`. The Python binding's
+    /// `DH.edges.lookup(nodes)`; XGI's finds nothing on a directed network (D40).
+    pub fn edge_lookup(&self, nodes: &[String]) -> Vec<String> {
+        let sought: BTreeSet<&str> = nodes.iter().map(String::as_str).collect();
+        self.edge_ids()
+            .into_iter()
+            .filter(|e| {
+                let got = self.members(e).unwrap_or_default();
+                got.len() == sought.len() && got.iter().all(|n| sought.contains(n.as_str()))
+            })
+            .collect()
+    }
+
+    /// Groups of node ids with the same in-edges and the same out-edges, so that swapping two
+    /// nodes of a group leaves every edge's tail and head as they were. Only groups of two or
+    /// more, in order of first occurrence, each in node order. The Python binding's
+    /// `DH.nodes.duplicate_groups()`; XGI's puts every node in one group (D40).
+    pub fn node_duplicate_groups(&self) -> Vec<Vec<String>> {
+        group_by_key(self.node_ids().into_iter().map(|n| {
+            let (i, o) = self.dimemberships(&n).unwrap_or_default();
+            (n, (sorted_set(i), sorted_set(o)))
+        }))
+    }
+
+    /// Groups of edge ids with the same tail and the same head: parallel directed edges.
+    /// `([1], [2])` and `([2], [1])` are not in one group. Only groups of two or more, in order of
+    /// first occurrence, each in edge order. The Python binding's `DH.edges.duplicate_groups()`;
+    /// XGI's puts every edge in one group (D40).
+    pub fn edge_duplicate_groups(&self) -> Vec<Vec<String>> {
+        group_by_key(self.edge_ids().into_iter().map(|e| {
+            let (t, h) = self.dimembers(&e).unwrap_or_default();
+            (e, (sorted_set(t), sorted_set(h)))
+        }))
     }
 
     /// Remove all nodes and edges (keeps the uid counter, like Phase 1).

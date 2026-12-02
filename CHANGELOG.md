@@ -141,7 +141,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 64 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 65 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -158,21 +158,22 @@ and the sampling helpers of `generators::rng`); they come first.
   sequences, an edge size of 0), D85 (`density` with more possible edges than a float holds), D86 (with
   `min_size=0` the empty set is a missing subface once), D87 (a barycenter layout's phantom node never takes a
   node's id), D88 (spectral clustering's k-means is Lloyd's algorithm), D89 (`load_hypergraphx_data` checks
-  certificates) and D90 (a hypergraphx edge id of 0 is kept). D1-ripple (measured again on XGI's
+  certificates), D90 (a hypergraphx edge id of 0 is kept) and D91 (`maximal` with an empty edge). D1-ripple (measured again on XGI's
   Laplacian code), D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
   `_node_attr` and `_edge_attr` are built on each access), D41, D47 (now `from_incidence_matrix` and the
   constructors), D43 (the generators ported in Python draw from numpy), D50 (the total is a Python `float`), D55
   (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are
-  reworded. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the counter), D20, D21
+  reworded, and so is D40 (the directed views' `neighbors`, `lookup`, `duplicate_groups` and `duplicates`, listed
+  under Added). D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the counter), D20, D21
   (`bipartite_spring_layout`), D22, D23, D31 and D33 (the attribute store), D24, D25, D36 and D37 (result types), D39 (the drawing functions),
   D26, D28 (stat caching), D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went within 0.4.0. The
   evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
   `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md`,
   `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md`, `2026-12-01-generators-parity.md`,
   `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md`, `2026-12-01-stat-caching.md`,
-  `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md`, `2026-12-01-return-types-parity.md`, `2026-12-01-drawing-parity.md` and
-  `2026-12-01-online-loaders-parity.md`.
+  `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md`, `2026-12-01-return-types-parity.md`, `2026-12-01-drawing-parity.md`,
+  `2026-12-01-online-loaders-parity.md` and `2026-12-02-view-queries-parity.md`.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
@@ -186,6 +187,13 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Added
 
+- **`neighbors`, `lookup`, `duplicate_groups` and `duplicates` on `DiHypergraph.nodes` and `.edges`**, which
+  the directed views lacked. `neighbors` and `lookup` read a node's edges and an edge's nodes tail and head
+  together; two edges are duplicates when their tails and their heads agree, two nodes when their in-edges and
+  their out-edges do. XGI's, inherited from the undirected views, read each id's `{"in", "out"}` record as its
+  members and are wrong on every directed network (D40 reworded). In Rust, `DiHypergraph` gains
+  `node_neighbors`, `edge_neighbors`, `node_lookup`, `edge_lookup`, `node_duplicate_groups` and
+  `edge_duplicate_groups`.
 - **The online data loaders**: `load_xgi_data`, `download_xgi_data`, `load_ahorn_data`, `load_bigg_data`,
   `load_hypergraphx_data`, `request_from_url` and `request_from_url_cached`, which were deferred stubs, are XGI's
   code (`readwrite/*_data.py`, `utils/utilities.py`). They request with `requests`, an optional `online` extra;
@@ -317,6 +325,16 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Fixed
 
+- **The view queries answer as XGI's do.** `duplicates()` kept the first id of each group by the order of the
+  core's string keys, so of edges 10 and 9 with the same members it kept 10; it keeps the first by Python's
+  `sorted`, as XGI does (9), and the first added when the ids do not compare. On a filtered view,
+  `duplicates()`, `lookup()`, `maximal()` and `isolates(ignore_singletons=True)` answered for the view's ids
+  only; XGI's read the whole network, and so do they now. `lookup()` of an unhashable member raises Python's own
+  `TypeError`, and `neighbors()` returns a set that iterates as XGI's does, where its order changed from run to
+  run. `maximal()` on a network with an empty edge answers, where XGI raises `TypeError` (D91).
+- **The core's `EdgeView::duplicates` kept the first id of each group by string order** (`"10"` before
+  `"9"`); it keeps the first edge added, the rule XGI's docstring states. `EdgeView::maximal` checks each edge
+  against the edges holding its rarest member instead of every edge, with the same answers.
 - **The core's `communities::kmeans` could stop after its first assignment**: it compared that assignment with
   an all-zero one, so when every point was nearest the first centroid it stopped before any centroid moved. It
   now compares each assignment only with the one before it.
