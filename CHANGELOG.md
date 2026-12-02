@@ -163,7 +163,8 @@ and the sampling helpers of `generators::rng`); they come first.
   Laplacian code), D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
   `_node_attr` and `_edge_attr` are built on each access), D41, D47 (now `from_incidence_matrix` and the
-  constructors), D43 (the generators ported in Python draw from numpy), D50 (the total is a Python `float`), D55
+  constructors), D43 (the generators ported in Python draw from numpy, and it names every seeded function bound from Rust,
+  `random_edge_shuffle` among them), D50 (the total is a Python `float`), D55
   (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are
   reworded, and so are D40 (the directed views' `neighbors`, `lookup`, `duplicate_groups` and `duplicates`,
   listed under Added) and D7 (`None` is refused as XGI refuses it, and an edge refused is not added at all,
@@ -176,7 +177,8 @@ and the sampling helpers of `generators::rng`); they come first.
   `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md`, `2026-12-01-stat-caching.md`,
   `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md`, `2026-12-01-return-types-parity.md`, `2026-12-01-drawing-parity.md`,
   `2026-12-01-online-loaders-parity.md`, `2026-12-02-view-queries-parity.md`,
-  `2026-12-02-directed-connectivity-parity.md` and `2026-12-02-id-validation-parity.md`.
+  `2026-12-02-directed-connectivity-parity.md`, `2026-12-02-id-validation-parity.md` and
+  `2026-12-02-doc-examples-parity.md`.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
@@ -217,6 +219,10 @@ and the sampling helpers of `generators::rng`); they come first.
   assistant the library (XGI's skill, adapted, with where the library differs from XGI and how to read the
   divergence register from Python), and `SKILL_DIR` and `SKILL_FILE` locate it. Every Python snippet in it
   runs in the test suite (`tests/test_skill.py`), and the release wheel is checked to hold it.
+- **XGI's documentation examples run as tests.** Every `>>>` example in XGI 1.1's docstrings (645 in 116
+  docstrings) runs against the library with `import xgi` read as `import hypergraph_rs as xgi`
+  (`tests/ported/test_xgi_doc_examples_differential.py`). 644 print what XGI documents; the other is the
+  network after `random_edge_shuffle(seed=42)`, which follows the library's own random stream (D43).
 - **XGI's module paths.** Every module of XGI 1.1's package tree now exists at the same path
   under `hypergraph_rs` (`hypergraph_rs.core.hypergraph`, `hypergraph_rs.algorithms.connected`,
   `hypergraph_rs.readwrite.edgelist`, `hypergraph_rs.drawing.layout` and 19 more), with XGI's `__all__` and the

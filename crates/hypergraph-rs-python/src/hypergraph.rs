@@ -914,13 +914,8 @@ impl PyHypergraph {
             ),
             None => None,
         };
-        let seed = seed.unwrap_or_else(|| {
-            use std::time::{SystemTime, UNIX_EPOCH};
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos() as u64)
-                .unwrap_or(0)
-        });
+        // `extract_seed` draws a fresh seed from `os.urandom` for `None`, so it always gives one.
+        let seed = seed.unwrap_or_default();
         self.inner
             .random_edge_shuffle(e1c.as_deref(), e2c.as_deref(), seed)
             .map_err(|e| match e {
