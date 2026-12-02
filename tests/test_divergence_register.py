@@ -41,8 +41,9 @@ LAYOUT_DOC = EVIDENCE_DIR / "2026-12-01-layout-parity.md"
 RETURN_TYPES_DOC = EVIDENCE_DIR / "2026-12-01-return-types-parity.md"
 """The 2026-12-01 return-types pass: the text of the entries it reworded or added. It wins over LAYOUT_DOC."""
 DRAWING_DOC = EVIDENCE_DIR / "2026-12-01-drawing-parity.md"
-LOADERS_DOC = EVIDENCE_DIR / "2026-12-01-online-loaders-parity.md"
 """The 2026-12-01 drawing pass: it retired D39 and touched no other entry."""
+LOADERS_DOC = EVIDENCE_DIR / "2026-12-01-online-loaders-parity.md"
+"""The 2026-12-01 online-loaders pass: the text of the entries it reworded or added. It wins over RETURN_TYPES_DOC."""
 
 RETIRED = {
     "D2", "D3", "D4", "D11", "D14", "D17", "D20", "D21", "D22", "D23", "D24", "D25", "D26", "D28", "D29",
