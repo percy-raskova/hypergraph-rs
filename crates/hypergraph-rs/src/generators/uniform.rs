@@ -135,22 +135,27 @@ pub fn uniform_configuration_model(
         .iter()
         .try_fold(0usize, |acc, &d| acc.checked_add(d))
         .ok_or_else(|| GeneratorError::InvalidParameter("the degrees sum past usize".into()))?;
-    let remainder = total % m;
-    if remainder != 0 {
-        let raise = m - remainder;
-        if raise > degrees.len() {
-            return Err(GeneratorError::InvalidParameter(
-                "Cannot take a larger sample than population when replace is False".into(),
-            ));
-        }
+    let raise = match total % m {
+        0 => 0,
+        remainder => m - remainder,
+    };
+    if raise > degrees.len() {
+        return Err(GeneratorError::InvalidParameter(
+            "Cannot take a larger sample than population when replace is False".into(),
+        ));
+    }
+    let total = total
+        .checked_add(raise)
+        .ok_or_else(|| GeneratorError::InvalidParameter("the degrees sum past usize".into()))?;
+    if raise > 0 {
         for i in choice_without_replacement(&mut rng, degrees.len(), raise) {
-            degrees[i] = degrees[i].saturating_add(1);
+            // No overflow: a degree is at most the old sum, and the old sum plus `raise` fits.
+            degrees[i] += 1;
         }
     }
 
     // The stubs: each node once per unit of its degree, in the order of `k`. Reserved up front, so
     // degrees too large to hold their stubs are an error, not an abort.
-    let total = total.saturating_add(if remainder == 0 { 0 } else { m - remainder });
     let mut stubs: Vec<&String> = Vec::new();
     stubs.try_reserve_exact(total).map_err(|_| {
         GeneratorError::InvalidParameter(format!(
