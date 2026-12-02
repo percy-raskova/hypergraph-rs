@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 65 entries. First measured against XGI 0.10.2
+# both libraries. 67 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -40,7 +40,9 @@
 # (docs/superpowers/specs/evidence/2026-12-01-online-loaders-parity.md) reworded
 # D69 and added D89 and D90, and the view-queries pass
 # (docs/superpowers/specs/evidence/2026-12-02-view-queries-parity.md) reworded
-# D40 and added D91.
+# D40 and added D91, and the directed-connectivity pass
+# (docs/superpowers/specs/evidence/2026-12-02-directed-connectivity-parity.md)
+# added D92 and D93.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -536,3 +538,17 @@ ours = "The empty edge is held by every edge: it is maximal only when every othe
 xgi = "Raises TypeError('reduce() of empty iterable with no initial value'), with either strict: the edges holding an edge are found by intersecting its members' memberships, and the empty edge has no members to intersect."
 class = "upstream-bug"
 reason = "The empty set is a subset of every edge, so whether an empty edge is maximal is defined, and it does not change which other edges are; an exception for every network that has one leaves maximal unusable there. A SimplicialComplex can hold one (add_simplex([])). Found by the 2026-12-02 view-queries pass."
+[[divergence]]
+id = "D92"
+api = "is_connected, connected_components, number_connected_components, largest_connected_component, node_connected_component and largest_connected_hypergraph for a DiHypergraph D"
+ours = "XGI's code over D.nodes.neighbors (D40), which reads an edge's tail and head together, so the components are the weakly connected ones: DiHypergraph([([1, 2], [3]), ([3], [4]), ([5], [6])]) with node 9 added has the components {1, 2, 3, 4}, {5, 6} and {9}, and is_connected is False. largest_connected_hypergraph gives the DiHypergraph induced on the largest component, each edge by its tail and head, not frozen. With no nodes they raise as XGI's code does."
+xgi = "For a DiHypergraph with a node, each raises IDNotFound('ID in not found'), from D.nodes.neighbors (D40)."
+class = "upstream-bug"
+reason = "XGI's connected functions are written for any network and search H.nodes.neighbors; over neighbors that read a directed edge's tail and head together, XGI's own code finds the weakly connected components, the components of a directed network when the direction of its edges is not followed. Found by the 2026-12-02 directed-connectivity pass."
+[[divergence]]
+id = "D93"
+api = "subhypergraph(D, nodes=None, edges=None, keep_isolates=True) for a DiHypergraph D"
+ours = "XGI's code, with each kept edge added by its tail and head (D.edges.dimembers): an edge in edges whose tail and head lie in nodes is kept with its id and attributes, and the result is a frozen DiHypergraph with D's network attributes. For D = DiHypergraph([([1, 2], [3]), ([3], [4])]), subhypergraph(D, nodes=[1, 2, 3]) has the one edge 0, ({1, 2}, {3})."
+xgi = "Each kept edge is added by its members (D.edges.members), which DiHypergraph.add_edges_from refuses: ValueError('Invalid ebunch format') whenever an edge is kept. It works only when none is."
+class = "upstream-bug"
+reason = "A part of a directed network is a directed network: its edges keep their tails and heads, which XGI's own DiHypergraph.add_edges_from takes as a (tail, head) pair. Found by the 2026-12-02 directed-connectivity pass."

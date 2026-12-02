@@ -46,6 +46,8 @@ LOADERS_DOC = EVIDENCE_DIR / "2026-12-01-online-loaders-parity.md"
 """The 2026-12-01 online-loaders pass: the text of the entries it reworded or added. It wins over RETURN_TYPES_DOC."""
 VIEW_QUERIES_DOC = EVIDENCE_DIR / "2026-12-02-view-queries-parity.md"
 """The 2026-12-02 view-queries pass: the text of the entries it reworded or added. It wins over PASS_DOC (D40)."""
+CONNECTIVITY_DOC = EVIDENCE_DIR / "2026-12-02-directed-connectivity-parity.md"
+"""The 2026-12-02 directed-connectivity pass: the text of the entries it added."""
 
 RETIRED = {
     "D2", "D3", "D4", "D11", "D14", "D17", "D20", "D21", "D22", "D23", "D24", "D25", "D26", "D28", "D29",
@@ -104,9 +106,9 @@ def test_register_is_populated() -> None:
     stat-caching pass retired 1; the exact simpliciality pass added 1; the
     layout pass retired 1 and added 1; the return-types pass retired 4 and
     added 1; the drawing pass retired 1; the online-loaders pass added 2;
-    the view-queries pass added 1."""
-    assert len(_register()) == 65, (
-        "the measured register is 65 entries; a short register reads as "
+    the view-queries pass added 1; the directed-connectivity pass added 2."""
+    assert len(_register()) == 67, (
+        "the measured register is 67 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -177,9 +179,10 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(DRAWING_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(LOADERS_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(VIEW_QUERIES_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(CONNECTIVITY_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 65 shipped entries.
+    # Bounded: one pass over the 67 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -295,3 +298,8 @@ def test_the_online_loaders_pass_names_every_entry_it_touched() -> None:
 def test_the_view_queries_pass_names_every_entry_it_touched() -> None:
     """The 2026-12-02 view-queries pass reworded D40, added D91, and retired nothing."""
     assert {e["id"] for e in _evidence_entries(VIEW_QUERIES_DOC)} == {"D40", "D91"}
+
+
+def test_the_directed_connectivity_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-02 directed-connectivity pass added D92 and D93, and reworded or retired nothing."""
+    assert {e["id"] for e in _evidence_entries(CONNECTIVITY_DOC)} == {"D92", "D93"}

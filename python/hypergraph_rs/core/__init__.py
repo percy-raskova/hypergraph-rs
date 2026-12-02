@@ -1,7 +1,7 @@
 """Core hypergraph types (mirrors xgi/core/__init__.py)."""
 from .._deferred import make_deferred
 
-_BOUND = ["Hypergraph", "DiHypergraph", "SimplicialComplex", "subhypergraph"]
+_BOUND = ["Hypergraph", "DiHypergraph", "SimplicialComplex"]
 for _n in _BOUND:
     try:
         globals()[_n] = getattr(
@@ -14,6 +14,7 @@ from . import views  # noqa: F401,E402 — gives the Rust view classes XGI's Map
 from . import globalviews  # noqa: F401,E402 — submodule access (xgi.core.globalviews.subhypergraph);
 # NOT added to __all__: xgi.core.__all__ is exactly the 4-symbol table in spec §A ("core | 4"),
 # and "globalviews" isn't one of xgi's own top-level exports either.
+from .globalviews import subhypergraph  # noqa: E402 — XGI's function; the Rust core's for undirected networks
 
 __all__ = ["Hypergraph", "DiHypergraph", "SimplicialComplex", "subhypergraph"]
 
