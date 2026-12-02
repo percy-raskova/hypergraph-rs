@@ -622,6 +622,8 @@ impl PyDiHypergraph {
     ) -> PyResult<()> {
         self.frozen_check()?;
         let role = parse_direction(direction)?;
+        // Both ids are checked before either is stored (D7).
+        PyIdMap::admit(node)?;
         let ecore = self.edge_ids.intern(edge)?;
         let ncore = self.node_ids.intern(node)?;
         self.inner
@@ -1135,14 +1137,18 @@ impl PyDiHypergraph {
             head_objs.push(m?);
         }
 
-        let mut tail = Vec::new();
-        for m in &tail_objs {
-            tail.push(self.node_ids.intern(m)?);
+        // The edge is added whole or not at all: its tail, head and id are checked before any is
+        // stored. XGI stores the edge before it refuses a `None` member, and leaves it behind with
+        // the members before that one (D7). An unhashable member is XGI's
+        // `ValueError("Invalid ebunch format")` in `add_edges_from`.
+        let n_tail = tail_objs.len();
+        tail_objs.extend(head_objs);
+        let keys = PyIdMap::admit_all(&tail_objs).map_err(invalid_bunch)?;
+        if let Some(idx) = idx {
+            PyIdMap::admit(idx)?;
         }
-        let mut head = Vec::new();
-        for m in &head_objs {
-            head.push(self.node_ids.intern(m)?);
-        }
+        let mut tail = self.node_ids.intern_admitted(keys, &tail_objs);
+        let head = tail.split_off(n_tail);
         let requested_core = match idx {
             Some(o) => Some(self.edge_ids.intern(o)?),
             None => None,

@@ -601,8 +601,8 @@ impl PyHypergraph {
     /// Returns whether it was added. In XGI's order: a simplex already in the complex is skipped
     /// silently; a taken `idx` warns, `shown` giving the members as the warning prints them (the
     /// period at its end is `add_simplices_from`'s, `add_simplex` has none); `none_check` refuses
-    /// `None` as a new node, as XGI's `_add_simplex` does (`add_simplex` and the dict form of
-    /// `add_simplices_from`; the list forms add their nodes inline and accept it).
+    /// `None` with XGI's `_add_simplex` error (`add_simplex` and the dict form of
+    /// `add_simplices_from`); the list forms refuse it with XGI's `IDDict` error.
     #[allow(clippy::too_many_arguments)]
     fn sc_add_top(
         &mut self,
@@ -633,7 +633,7 @@ impl PyHypergraph {
                 let msg = format!(
                     "uid {} already exists, cannot add simplex {}{dot}",
                     o.str()?,
-                    shown.repr()?
+                    shown.str()?
                 );
                 let warnings = py.import("warnings")?;
                 warnings.call_method1(
@@ -644,18 +644,18 @@ impl PyHypergraph {
             }
         }
 
-        // XGI's `_add_simplex` raises when None is a member and not yet a node, after the duplicate
-        // checks. XGI leaves an edge id with an empty set behind; here nothing is added.
-        if none_check
-            && objs.iter().any(|m| m.is_none())
-            && self.node_ids.get_key(&py.None().into_bound(py))?.is_none()
-        {
+        // XGI's `_add_simplex` raises when None is a member, after the duplicate checks; the list
+        // forms of `add_simplices_from` refuse it as XGI's `IDDict` does, through `intern_all`.
+        // XGI leaves an edge id with an empty set behind; here nothing is added (D7).
+        if none_check && objs.iter().any(|m| m.is_none()) {
             return Err(PyValueError::new_err("None cannot be a node"));
         }
-        let mut core_members = Vec::with_capacity(objs.len());
-        for m in objs {
-            core_members.push(self.node_ids.intern(m)?);
+        // The simplex is added whole or not at all: its members and id are checked before any is
+        // stored. XGI stores the simplex before it refuses a `None` member (D7).
+        if let Some(o) = idx {
+            PyIdMap::admit(o)?;
         }
+        let core_members = self.node_ids.intern_all(objs)?;
         let requested_core = match idx {
             Some(o) => Some(self.edge_ids.intern(o)?),
             None => None,
@@ -695,19 +695,24 @@ impl PyHypergraph {
             return Ok(());
         }
         let unique = py.import("builtins")?.getattr("set")?.call1((faces,))?;
-        let mut ordered: Vec<Vec<String>> = Vec::new();
+        let mut kept: Vec<Vec<Bound<PyAny>>> = Vec::new();
         for face in unique.try_iter()? {
             let face = face?;
             let distinct = PySet::new(py, face.try_iter()?.collect::<PyResult<Vec<_>>>()?)?.len();
             if distinct < 2 || max_size.is_some_and(|m| distinct > m) {
                 continue;
             }
-            let mut keys = Vec::with_capacity(distinct);
-            for n in face.try_iter()? {
-                keys.push(self.node_ids.intern(&n?)?);
-            }
-            ordered.push(keys);
+            kept.push(face.try_iter()?.collect::<PyResult<_>>()?);
         }
+        // The faces are added together, so every node of every face is checked before any is
+        // stored (a face of a simplex dropped by `max_order` may hold a `None`, D7).
+        for node in kept.iter().flatten() {
+            PyIdMap::admit(node)?;
+        }
+        let ordered = kept
+            .iter()
+            .map(|face| self.node_ids.intern_all(face))
+            .collect::<PyResult<Vec<_>>>()?;
         let added = closure::add_faces(&mut self.inner, ordered);
         self.sc_register(py, &added)
     }
@@ -877,6 +882,11 @@ impl PyHypergraph {
                 }
                 continue;
             }
+            // XGI's `has_simplex(members)` comes next and casts the members to a frozenset, so an
+            // unhashable member raises CPython's own TypeError for a set element here.
+            py.import("builtins")?
+                .getattr("frozenset")?
+                .call1((&members,))?;
             // XGI spends an auto id on the dropped simplex in formats 1 and 3.
             let spend_id = matches!(fmt, Fmt::One | Fmt::Three);
             if self.sc_add_truncated(py, &members, max_order, spend_id, faces)? {

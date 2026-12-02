@@ -165,8 +165,9 @@ and the sampling helpers of `generators::rng`); they come first.
   `_node_attr` and `_edge_attr` are built on each access), D41, D47 (now `from_incidence_matrix` and the
   constructors), D43 (the generators ported in Python draw from numpy), D50 (the total is a Python `float`), D55
   (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are
-  reworded, and so is D40 (the directed views' `neighbors`, `lookup`, `duplicate_groups` and `duplicates`, listed
-  under Added). D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the counter), D20, D21
+  reworded, and so are D40 (the directed views' `neighbors`, `lookup`, `duplicate_groups` and `duplicates`,
+  listed under Added) and D7 (`None` is refused as XGI refuses it, and an edge refused is not added at all,
+  listed under Fixed). D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the counter), D20, D21
   (`bipartite_spring_layout`), D22, D23, D31 and D33 (the attribute store), D24, D25, D36 and D37 (result types), D39 (the drawing functions),
   D26, D28 (stat caching), D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went within 0.4.0. The
   evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
@@ -174,8 +175,8 @@ and the sampling helpers of `generators::rng`); they come first.
   `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md`, `2026-12-01-generators-parity.md`,
   `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md`, `2026-12-01-stat-caching.md`,
   `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md`, `2026-12-01-return-types-parity.md`, `2026-12-01-drawing-parity.md`,
-  `2026-12-01-online-loaders-parity.md`, `2026-12-02-view-queries-parity.md` and
-  `2026-12-02-directed-connectivity-parity.md`.
+  `2026-12-01-online-loaders-parity.md`, `2026-12-02-view-queries-parity.md`,
+  `2026-12-02-directed-connectivity-parity.md` and `2026-12-02-id-validation-parity.md`.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
@@ -332,6 +333,15 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Fixed
 
+- **`None` is refused as an id**, as XGI refuses it: `add_node(None)`, an edge or simplex holding `None` and an
+  edge id `None` raise `XGIError("None cannot be a node or edge")` (`add_simplex` XGI's `ValueError`), on every
+  way of adding them and in the constructors; they added a node or an edge `None`. An edge, directed edge or
+  simplex refused for one of its members or its id is not added at all and spends no id; XGI raises after
+  storing part of it (D7). An unhashable member left the members before it behind as ids naming no node
+  (`1 in D` was `True` after `D.add_edge(([1], [[2]]))` raised). `add_edges_from` raises XGI's
+  `"Invalid ebunch format"` for an unhashable member (it raised `TypeError`), an unhashable id raises Python's
+  own error for a dict key, and the duplicate-id warning of `Hypergraph.add_edges_from` prints the members as
+  given (`cannot add edge [5].`; it printed `{5}`), as XGI's does.
 - **`iter(D)` of a DiHypergraph raised `XGIError`**: the class had no `__iter__`, so Python read `D[0]`,
   `D[1]`, ..., the network attributes. It yields the node ids, as in XGI.
 - **The connected functions on a network without nodes** answered (`is_connected` gave `False`,
