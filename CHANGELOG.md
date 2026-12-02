@@ -141,7 +141,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 65 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 67 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -158,7 +158,8 @@ and the sampling helpers of `generators::rng`); they come first.
   sequences, an edge size of 0), D85 (`density` with more possible edges than a float holds), D86 (with
   `min_size=0` the empty set is a missing subface once), D87 (a barycenter layout's phantom node never takes a
   node's id), D88 (spectral clustering's k-means is Lloyd's algorithm), D89 (`load_hypergraphx_data` checks
-  certificates), D90 (a hypergraphx edge id of 0 is kept) and D91 (`maximal` with an empty edge). D1-ripple (measured again on XGI's
+  certificates), D90 (a hypergraphx edge id of 0 is kept), D91 (`maximal` with an empty edge), D92 (the connected functions
+  take a DiHypergraph) and D93 (`subhypergraph` of a DiHypergraph). D1-ripple (measured again on XGI's
   Laplacian code), D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
   `_node_attr` and `_edge_attr` are built on each access), D41, D47 (now `from_incidence_matrix` and the
@@ -173,7 +174,8 @@ and the sampling helpers of `generators::rng`); they come first.
   `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md`, `2026-12-01-generators-parity.md`,
   `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md`, `2026-12-01-stat-caching.md`,
   `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md`, `2026-12-01-return-types-parity.md`, `2026-12-01-drawing-parity.md`,
-  `2026-12-01-online-loaders-parity.md` and `2026-12-02-view-queries-parity.md`.
+  `2026-12-01-online-loaders-parity.md`, `2026-12-02-view-queries-parity.md` and
+  `2026-12-02-directed-connectivity-parity.md`.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
@@ -187,6 +189,11 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Added
 
+- **The connected functions and `subhypergraph` take a DiHypergraph.** `is_connected`, `connected_components`,
+  `number_connected_components`, `largest_connected_component`, `node_connected_component` and
+  `largest_connected_hypergraph` refused a DiHypergraph; they run XGI's search over `D.nodes.neighbors`, so the
+  components are the weakly connected ones, where XGI's raise `IDNotFound` (D92). `subhypergraph(D, ...)`
+  keeps each edge by its tail and head, where XGI's raises `ValueError` (D93).
 - **`neighbors`, `lookup`, `duplicate_groups` and `duplicates` on `DiHypergraph.nodes` and `.edges`**, which
   the directed views lacked. `neighbors` and `lookup` read a node's edges and an edge's nodes tail and head
   together; two edges are duplicates when their tails and their heads agree, two nodes when their in-edges and
@@ -325,6 +332,11 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Fixed
 
+- **`iter(D)` of a DiHypergraph raised `XGIError`**: the class had no `__iter__`, so Python read `D[0]`,
+  `D[1]`, ..., the network attributes. It yields the node ids, as in XGI.
+- **The connected functions on a network without nodes** answered (`is_connected` gave `False`,
+  `largest_connected_component` an empty set); they raise XGI's `IndexError` and `ValueError`.
+- **`reversed(view)`** raises XGI's `TypeError("... object is not reversible")`.
 - **The view queries answer as XGI's do.** `duplicates()` kept the first id of each group by the order of the
   core's string keys, so of edges 10 and 9 with the same members it kept 10; it keeps the first by Python's
   `sorted`, as XGI does (9), and the first added when the ids do not compare. On a filtered view,

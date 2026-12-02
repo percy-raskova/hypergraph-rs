@@ -61,6 +61,7 @@ _METHODS = {
     "__eq__": Mapping.__eq__,
     "__ne__": __ne__,
     "__hash__": None,
+    "__reversed__": Mapping.__reversed__,  # None: reversed(view) raises "... is not reversible"
     # Set
     "_from_iterable": _from_iterable,
     "isdisjoint": Set.isdisjoint,

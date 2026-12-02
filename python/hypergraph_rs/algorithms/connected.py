@@ -1,18 +1,17 @@
 """Algorithms related to connected components of a hypergraph.
 
-XGI parity: ``xgi/algorithms/connected.py``. The searches run in the Rust core. ``connected_components``
-is XGI's generator, which searches from each node not yet seen, in the network's node order, and yields
-each component as it finds it. The package binds the other names before it imports this module, so each
-one here is the object the package exports.
+XGI parity: ``xgi/algorithms/connected.py``. For a Hypergraph or a SimplicialComplex the searches run in
+the Rust core; ``connected_components`` is XGI's generator, which searches from each node not yet seen,
+in the network's node order, and yields each component as it finds it. For a DiHypergraph each function
+is XGI's code, a breadth-first search over ``H.nodes.neighbors``, which reads an edge's tail and head
+together, so the components are the weakly connected ones; XGI's raise ``IDNotFound`` there (register
+D92, through D40). A network without nodes raises as XGI's code does: ``is_connected`` ``IndexError``,
+``largest_connected_component`` and ``largest_connected_hypergraph`` ``ValueError``.
 """
 
-from .._hypergraph_rs_core import node_connected_component
-from . import (  # noqa: F401
-    is_connected,
-    largest_connected_component,
-    number_connected_components,
-    largest_connected_hypergraph,
-)
+from .. import _hypergraph_rs_core as _core
+from ..core.globalviews import _directed_subhypergraph
+from ..exception import XGIError
 
 __all__ = [
     "is_connected",
@@ -24,9 +23,55 @@ __all__ = [
 ]
 
 
+def _is_directed(H):
+    return isinstance(H, _core.DiHypergraph)
+
+
+def is_connected(H):
+    """
+    A function to determine whether a hypergraph is connected.
+
+    XGI parity: a Hypergraph or SimplicialComplex is searched in the Rust core; a DiHypergraph runs
+    XGI's search, in which an edge joins its tail and head (register D92).
+
+    Parameters
+    ----------
+    H: Hypergraph object
+        The hypergraph of interest
+
+    Returns
+    -------
+    bool
+        Whether the hypergraph is connected.
+
+    See Also
+    --------
+    connected_components
+    number_connected_components
+    largest_connected_component
+    largest_connected_hypergraph
+
+    Example
+    -------
+    >>> import xgi
+    >>> H = xgi.random_hypergraph(10, [0.5, 0.01], seed=1)
+    >>> print(xgi.is_connected(H))
+    True
+
+    """
+    if not _is_directed(H):
+        if not len(H):
+            raise IndexError("list index out of range")  # XGI's list(H.nodes)[0]
+        return _core.is_connected(H)
+    return len(_plain_bfs(H, list(H.nodes)[0])) == len(H)
+
+
 def connected_components(H):
     """
     A function to find the connected components of a hypergraph.
+
+    XGI parity: a Hypergraph or SimplicialComplex is searched in the Rust core; a DiHypergraph runs
+    XGI's search, in which an edge joins its tail and head (register D92).
 
     Parameters
     ----------
@@ -56,6 +101,197 @@ def connected_components(H):
     seen = set()
     for v in H:
         if v not in seen:
-            c = node_connected_component(H, v)
+            c = _plain_bfs(H, v) if _is_directed(H) else _core.node_connected_component(H, v)
             seen.update(c)
             yield c
+
+
+def number_connected_components(H):
+    """
+    A function to find the number of connected components of a hypergraph.
+
+    XGI parity: a Hypergraph or SimplicialComplex is searched in the Rust core; a DiHypergraph runs
+    XGI's search, in which an edge joins its tail and head (register D92).
+
+    Parameters
+    ----------
+    H: Hypergraph object
+        The hypergraph of interest
+
+    Returns
+    -------
+    int
+        The number of connected components of the hypergraph.
+
+    See Also
+    --------
+    is_connected
+    connected_components
+    largest_connected_component
+    largest_connected_hypergraph
+
+    Example
+    -------
+    >>> import xgi
+    >>> H = xgi.random_hypergraph(50, [0.1, 0.01], seed=1)
+    >>> print(xgi.number_connected_components(H))
+    1
+
+    """
+    if not _is_directed(H):
+        return _core.number_connected_components(H)
+    num_cc = 0
+    seen = set()
+    for v in H:
+        if v not in seen:
+            c = _plain_bfs(H, v)
+            seen.update(c)
+            num_cc += 1
+    return num_cc
+
+
+def largest_connected_component(H):
+    """
+    A function to find the largest connected component of a hypergraph.
+
+    XGI parity: a Hypergraph or SimplicialComplex is searched in the Rust core; a DiHypergraph runs
+    XGI's search, in which an edge joins its tail and head (register D92).
+
+    Parameters
+    ----------
+    H: Hypergraph object
+        The hypergraph of interest
+
+    Returns
+    -------
+    set
+        The largest connected component (a set of nodes) of the hypergraph.
+
+    See Also
+    --------
+    connected_components
+    largest_connected_hypergraph
+
+    Example
+    -------
+    >>> import xgi
+    >>> H = xgi.random_hypergraph(50, [0.1, 0.01], seed=1)
+    >>> print(len(xgi.largest_connected_component(H)))
+    50
+
+    """
+    if not _is_directed(H):
+        if not len(H):
+            raise ValueError("max() iterable argument is empty")  # XGI's max() of no component
+        return _core.largest_connected_component(H)
+    return max(connected_components(H), key=len)
+
+
+def node_connected_component(H, n):
+    """
+    A function to find the connected component of which a node in the
+    hypergraph is a part.
+
+    XGI parity: a Hypergraph or SimplicialComplex is searched in the Rust core; a DiHypergraph runs
+    XGI's search, in which an edge joins its tail and head (register D92).
+
+    Parameters
+    ----------
+    H: Hypergraph object
+        The hypergraph of interest
+    n: hashable
+        Node label
+
+    See Also
+    --------
+    connected_components
+
+    Returns
+    -------
+    set
+        Returns the connected component of which the specified node in the
+        hypergraph is a part.
+
+    Example
+    -------
+    >>> import xgi
+    >>> H = xgi.random_hypergraph(50, [0.1, 0.01], seed=1)
+    >>> comp = xgi.node_connected_component(H, 0)
+    >>> print(type(comp), len(comp))
+    <class 'set'> 50
+
+    """
+    if not _is_directed(H):
+        return _core.node_connected_component(H, n)
+    if n in H:
+        return _plain_bfs(H, n)
+    else:
+        raise XGIError("Specified node is not in the hypergraph!")
+
+
+def largest_connected_hypergraph(H, in_place=False):
+    """
+    A function to find the largest connected hypergraph from a data set.
+
+    XGI parity: a Hypergraph or SimplicialComplex is searched in the Rust core; a DiHypergraph runs
+    XGI's code, in which an edge joins its tail and head, and its subhypergraph (D92, D93).
+
+    Parameters
+    ----------
+    H: Hypergraph
+        The hypergraph of interest
+    in_place: bool, optional
+        If False, creates a copy; if True, modifies the existing hypergraph.
+        By default, True.
+
+    Returns
+    -------
+    None
+        If in_place: modifies the existing hypergraph
+
+    Hypergraph
+        If not in_place: the hypergraph induced on the nodes of the
+        largest connected component.
+
+    See Also
+    --------
+    connected_components
+    largest_connected_component
+
+    Example
+    -------
+    >>> import xgi
+    >>> H = xgi.random_hypergraph(10, [0.1, 0.01], seed=1)
+    >>> H_gcc = xgi.largest_connected_hypergraph(H)
+    >>> print(H_gcc.num_nodes)
+    8
+
+    """
+    if not _is_directed(H):
+        return _core.largest_connected_hypergraph(H, in_place=in_place)
+    connected_nodes = max(connected_components(H), key=len)
+    if not in_place:
+        # XGI's subhypergraph(H, nodes=connected_nodes).copy(), a network that is not frozen (a copy
+        # of a frozen network stays frozen here, D13), as for a Hypergraph.
+        return _directed_subhypergraph(H, nodes=connected_nodes).copy()
+    else:
+        H.remove_nodes_from(set(H.nodes).difference(connected_nodes))
+
+
+def _plain_bfs(H, source):
+    """A fast BFS: the set of nodes reachable from `source`, `source` included. XGI's docstring
+    calls it a node generator; it returns a set.
+
+    Source:
+    https://networkx.org/documentation/stable/_modules/networkx/algorithms/components/connected.html
+    """
+    seen = set()
+    nextlevel = {source}
+    while nextlevel:
+        thislevel = nextlevel
+        nextlevel = set()
+        for v in thislevel:
+            if v not in seen:
+                seen.add(v)
+                nextlevel.update(H.nodes.neighbors(v))
+    return seen

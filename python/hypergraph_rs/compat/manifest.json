@@ -519,6 +519,22 @@
       "ours": "The empty edge is held by every edge: it is maximal only when every other edge is empty (strict=False) or when it is the only edge (strict=True), and the other edges are judged as without it. Hypergraph([[1, 2], [2, 3, 4], [1, 2], [5], [2, 3, 4], [1, 2, 3, 4], [5], []]).edges.maximal() is EdgeView((3, 5, 6)) and maximal(strict=True) is EdgeView((5,)).",
       "reason": "The empty set is a subset of every edge, so whether an empty edge is maximal is defined, and it does not change which other edges are; an exception for every network that has one leaves maximal unusable there. A SimplicialComplex can hold one (add_simplex([])). Found by the 2026-12-02 view-queries pass.",
       "xgi": "Raises TypeError('reduce() of empty iterable with no initial value'), with either strict: the edges holding an edge are found by intersecting its members' memberships, and the empty edge has no members to intersect."
+    },
+    {
+      "api": "is_connected, connected_components, number_connected_components, largest_connected_component, node_connected_component and largest_connected_hypergraph for a DiHypergraph D",
+      "class": "upstream-bug",
+      "id": "D92",
+      "ours": "XGI's code over D.nodes.neighbors (D40), which reads an edge's tail and head together, so the components are the weakly connected ones: DiHypergraph([([1, 2], [3]), ([3], [4]), ([5], [6])]) with node 9 added has the components {1, 2, 3, 4}, {5, 6} and {9}, and is_connected is False. largest_connected_hypergraph gives the DiHypergraph induced on the largest component, each edge by its tail and head, not frozen. With no nodes they raise as XGI's code does.",
+      "reason": "XGI's connected functions are written for any network and search H.nodes.neighbors; over neighbors that read a directed edge's tail and head together, XGI's own code finds the weakly connected components, the components of a directed network when the direction of its edges is not followed. Found by the 2026-12-02 directed-connectivity pass.",
+      "xgi": "For a DiHypergraph with a node, each raises IDNotFound('ID in not found'), from D.nodes.neighbors (D40)."
+    },
+    {
+      "api": "subhypergraph(D, nodes=None, edges=None, keep_isolates=True) for a DiHypergraph D",
+      "class": "upstream-bug",
+      "id": "D93",
+      "ours": "XGI's code, with each kept edge added by its tail and head (D.edges.dimembers): an edge in edges whose tail and head lie in nodes is kept with its id and attributes, and the result is a frozen DiHypergraph with D's network attributes. For D = DiHypergraph([([1, 2], [3]), ([3], [4])]), subhypergraph(D, nodes=[1, 2, 3]) has the one edge 0, ({1, 2}, {3}).",
+      "reason": "A part of a directed network is a directed network: its edges keep their tails and heads, which XGI's own DiHypergraph.add_edges_from takes as a (tail, head) pair. Found by the 2026-12-02 directed-connectivity pass.",
+      "xgi": "Each kept edge is added by its members (D.edges.members), which DiHypergraph.add_edges_from refuses: ValueError('Invalid ebunch format') whenever an edge is kept. It works only when none is."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",

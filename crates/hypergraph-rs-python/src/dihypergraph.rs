@@ -144,6 +144,19 @@ impl PyDiHypergraph {
         self.inner.num_nodes()
     }
 
+    /// `iter(DH)`: the node ids, in the order they were added (XGI's `DiHypergraph.__iter__`,
+    /// `iter(self._node)`). Without it Python fell back to `DH[0]`, `DH[1]`, ..., the network
+    /// attributes, and raised `XGIError`.
+    fn __iter__(&self, py: Python<'_>) -> PyResult<Py<pyo3::types::PyIterator>> {
+        let list = PyList::empty(py);
+        for nid in self.inner.node_ids() {
+            if let Some(obj) = self.node_ids.get_obj(py, &nid) {
+                list.append(obj)?;
+            }
+        }
+        Ok(list.into_any().try_iter()?.unbind())
+    }
+
     fn __str__(slf: &Bound<'_, Self>) -> PyResult<String> {
         let py = slf.py();
         let cls = slf.get_type().name()?;
