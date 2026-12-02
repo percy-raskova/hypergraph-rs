@@ -78,9 +78,10 @@ impl PyDiHypergraph {
         drop(released);
     }
 
-    /// `DH.clear(remove_net_attr=True)`: removes every node and edge with their attributes, and the
-    /// network attributes unless `remove_net_attr` is false. XGI parity (`dihypergraph.py:1066`):
-    /// the edge-id counter is not reset.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.clear.txt")]
+    // `DH.clear(remove_net_attr=True)`: removes every node and edge with their attributes, and the
+    // network attributes unless `remove_net_attr` is false. XGI parity (`dihypergraph.py:1066`):
+    // the edge-id counter is not reset.
     #[pyo3(signature = (remove_net_attr=true))]
     fn clear(&mut self, py: Python<'_>, remove_net_attr: bool) -> PyResult<()> {
         self.frozen_check()?;
@@ -444,12 +445,14 @@ impl PyDiHypergraph {
         self.inner.is_frozen()
     }
 
+    #[doc = include_str!("../xgi-docs/DiHypergraph.freeze.txt")]
     fn freeze(&mut self) {
         self.inner.freeze();
     }
 
-    /// `DH.add_edge((tail, head), idx=None, **attr)`. Shims: duplicate idx -> warn+no-op
-    /// (same deviation shim as `PyHypergraph`, Task 4).
+    #[doc = include_str!("../xgi-docs/DiHypergraph.add_edge.txt")]
+    // `DH.add_edge((tail, head), idx=None, **attr)`. Shims: duplicate idx -> warn+no-op
+    // (same deviation shim as `PyHypergraph`, Task 4).
     #[pyo3(signature = (members, idx=None, **attr))]
     fn add_edge(
         &mut self,
@@ -464,7 +467,8 @@ impl PyDiHypergraph {
         self.try_add_one_edge(py, &members, idx.as_ref(), e_attrs, EdgeCaller::Single)
     }
 
-    /// `DH.add_edges_from(ebunch_to_add, **attr)` — Formats 1,2,3,4,5 (dihypergraph.py:587-786).
+    #[doc = include_str!("../xgi-docs/DiHypergraph.add_edges_from.txt")]
+    // `DH.add_edges_from(ebunch_to_add, **attr)` — Formats 1,2,3,4,5 (dihypergraph.py:587-786).
     #[pyo3(signature = (ebunch_to_add, **attr))]
     fn add_edges_from(
         &mut self,
@@ -588,8 +592,9 @@ impl PyDiHypergraph {
         matches!(self.edge_ids.get_key(e), Ok(Some(_)))
     }
 
-    /// `DH.add_node(n, **attr)`: XGI 1.1 (`dihypergraph.py:330-352`): a new node gets a new
-    /// dict, then the node's dict is updated in place with `attr`.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.add_node.txt")]
+    // `DH.add_node(n, **attr)`: XGI 1.1 (`dihypergraph.py:330-352`): a new node gets a new
+    // dict, then the node's dict is updated in place with `attr`.
     #[pyo3(signature = (node, **attr))]
     pub(crate) fn add_node(
         &mut self,
@@ -602,9 +607,10 @@ impl PyDiHypergraph {
         self.put_node(py, node, attr.as_ref())
     }
 
-    /// `DH.add_nodes_from(nodes_for_adding, **attr)`: XGI 1.1 (`dihypergraph.py:354-442`):
-    /// `newdict = attr.copy(); newdict.update(ndict)` for a pair, `attr` itself for a bare id,
-    /// then the node's dict is updated with it.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.add_nodes_from.txt")]
+    // `DH.add_nodes_from(nodes_for_adding, **attr)`: XGI 1.1 (`dihypergraph.py:354-442`):
+    // `newdict = attr.copy(); newdict.update(ndict)` for a pair, `attr` itself for a bare id,
+    // then the node's dict is updated with it.
     #[pyo3(signature = (nodes_for_adding, **attr))]
     fn add_nodes_from(
         &mut self,
@@ -627,7 +633,8 @@ impl PyDiHypergraph {
         Ok(())
     }
 
-    /// `DH.remove_node(n, strong=False, remove_empty=True)`.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.remove_node.txt")]
+    // `DH.remove_node(n, strong=False, remove_empty=True)`.
     #[pyo3(signature = (n, strong=false, remove_empty=true))]
     fn remove_node(
         &mut self,
@@ -650,9 +657,10 @@ impl PyDiHypergraph {
         Ok(())
     }
 
-    /// `DH.remove_nodes_from(nodes, strong=False, remove_empty=True)` — warns and continues
-    /// on a missing id. `slf: Py<Self>` for the same view-aliasing reason as
-    /// `PyHypergraph::remove_nodes_from`.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.remove_nodes_from.txt")]
+    // `DH.remove_nodes_from(nodes, strong=False, remove_empty=True)` — warns and continues
+    // on a missing id. `slf: Py<Self>` for the same view-aliasing reason as
+    // `PyHypergraph::remove_nodes_from`.
     #[pyo3(signature = (nodes, strong=false, remove_empty=true))]
     fn remove_nodes_from(
         slf: Py<Self>,
@@ -693,7 +701,8 @@ impl PyDiHypergraph {
         Ok(())
     }
 
-    /// `DH.remove_edge(e)`.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.remove_edge.txt")]
+    // `DH.remove_edge(e)`.
     fn remove_edge(&mut self, idx: &Bound<'_, PyAny>) -> PyResult<()> {
         self.frozen_check()?;
         let repr = crate::errors::id_str(idx);
@@ -708,7 +717,8 @@ impl PyDiHypergraph {
         Ok(())
     }
 
-    /// `DH.remove_edges_from(ebunch)` — `slf: Py<Self>` for the view-aliasing reason.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.remove_edges_from.txt")]
+    // `DH.remove_edges_from(ebunch)` — `slf: Py<Self>` for the view-aliasing reason.
     fn remove_edges_from(slf: Py<Self>, py: Python<'_>, ebunch: &Bound<'_, PyAny>) -> PyResult<()> {
         {
             let dh = slf.borrow(py);
@@ -735,8 +745,9 @@ impl PyDiHypergraph {
         Ok(())
     }
 
-    /// `DH.add_node_to_edge(edge, node, direction)` — `direction` is `"in"` (tail) or `"out"`
-    /// (head).
+    #[doc = include_str!("../xgi-docs/DiHypergraph.add_node_to_edge.txt")]
+    // `DH.add_node_to_edge(edge, node, direction)` — `direction` is `"in"` (tail) or `"out"`
+    // (head).
     pub(crate) fn add_node_to_edge(
         &mut self,
         edge: &Bound<'_, PyAny>,
@@ -754,7 +765,8 @@ impl PyDiHypergraph {
             .map_err(|e| xgi_error(format!("{e:?}")))
     }
 
-    /// `DH.remove_node_from_edge(edge, node, direction, remove_empty=True)`.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.remove_node_from_edge.txt")]
+    // `DH.remove_node_from_edge(edge, node, direction, remove_empty=True)`.
     #[pyo3(signature = (edge, node, direction, remove_empty=true))]
     fn remove_node_from_edge(
         &mut self,
@@ -798,7 +810,8 @@ impl PyDiHypergraph {
         }
     }
 
-    /// `DH.set_node_attributes(values, name=None)`.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.set_node_attributes.txt")]
+    // `DH.set_node_attributes(values, name=None)`.
     #[pyo3(signature = (values, name=None))]
     fn set_node_attributes(
         &self,
@@ -809,7 +822,8 @@ impl PyDiHypergraph {
         self.set_attrs_impl(py, true, &values, name.as_ref())
     }
 
-    /// `DH.set_edge_attributes(values, name=None)`.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.set_edge_attributes.txt")]
+    // `DH.set_edge_attributes(values, name=None)`.
     #[pyo3(signature = (values, name=None))]
     fn set_edge_attributes(
         &self,
@@ -820,9 +834,10 @@ impl PyDiHypergraph {
         self.set_attrs_impl(py, false, &values, name.as_ref())
     }
 
-    /// `DH.copy()`: a deep copy of the same class (dihypergraph.py:1085-1108: `self.__class__()`,
-    /// filled with deep copies of every node's, edge's and the network's attributes). A subclass
-    /// is made by calling it with no argument; its network is then replaced.
+    #[doc = include_str!("../xgi-docs/DiHypergraph.copy.txt")]
+    // `DH.copy()`: a deep copy of the same class (dihypergraph.py:1085-1108: `self.__class__()`,
+    // filled with deep copies of every node's, edge's and the network's attributes). A subclass
+    // is made by calling it with no argument; its network is then replaced.
     fn copy<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
         let py = slf.py();
         let data = slf.borrow().clone_data(py)?;

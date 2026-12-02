@@ -1,0 +1,22 @@
+A helper function to read a iterable of strings containing a hyperedge list and
+convert it to a Hypergraph object.
+
+Parameters
+----------
+lines: iterable of strings
+    Lines where each line is an edge
+comments: string, default: "#"
+    The token that denotes comments to ignore
+delimiter: char, default: space (" ")
+    Specifies the delimiter between hyperedge members
+create_using : Hypergraph constructor, optional
+    The hypergraph object to add the data to, by default None
+nodetype: type
+    type that the node labels will be cast to
+
+Returns
+-------
+Hypergraph object
+    The loaded hypergraph
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D46.

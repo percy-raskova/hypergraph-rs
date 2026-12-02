@@ -1,0 +1,33 @@
+Add multiple weighted edges with optional attributes.
+
+Parameters
+----------
+ebunch_to_add : iterable of edges
+    Each edge given in the list or container will be added
+    to the graph. The edges must be given as tuples of
+    the form (node1, node2, ..., noden, weight).
+weight : string, optional
+    The attribute name for the edge weights to be added,
+    by default "weight".
+attr : keyword arguments, optional
+    Edge attributes to add/update for all edges.
+
+See Also
+--------
+add_edge : Add a single edge.
+add_edges_from : Add multiple edges.
+set_edge_attributes
+get_edge_attributes
+
+Notes
+-----
+Adding the same edge twice creates a multiedge.
+
+Examples
+--------
+>>> import xgi
+>>> H = xgi.Hypergraph()
+>>> edges = [(0, 1, 0.3), (0, 2, 0.8)]
+>>> H.add_weighted_edges_from(edges)
+>>> H.edges[0]
+{'weight': 0.3}

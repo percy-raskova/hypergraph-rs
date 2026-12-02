@@ -1,0 +1,18 @@
+Outputs a hyperedge dictionary
+
+Parameters
+----------
+H : Hypergraph object
+    The hypergraph of interest
+
+Returns
+-------
+dict
+    A dictionary where the keys are edge IDs and the values
+    are sets of nodes specifying the edges.
+
+See Also
+--------
+from_hyperedge_dict
+to_hyperedge_list
+from_hyperedge_list

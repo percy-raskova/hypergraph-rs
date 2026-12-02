@@ -1,0 +1,19 @@
+Generate a hypergraph from a list of lists.
+
+Parameters
+----------
+d : list of iterables
+    A hyperedge list
+create_using : Hypergraph constructor, optional
+    The hypergraph to add the edges to, by default None
+
+Returns
+-------
+Hypergraph object
+    The constructed hypergraph object
+
+See Also
+--------
+to_hyperedge_list
+from_hyperedge_dict
+to_hyperedge_dict

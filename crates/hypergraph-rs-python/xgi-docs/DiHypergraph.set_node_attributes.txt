@@ -1,0 +1,39 @@
+Sets node attributes from a given value or dictionary of values.
+
+Parameters
+----------
+values : scalar value, dict-like
+    What the node attribute should be set to.  If `values` is
+    not a dictionary, then it is treated as a single attribute value
+    that is then applied to every node in `DH`.  This means that if
+    you provide a mutable object, like a list, updates to that object
+    will be reflected in the node attribute for every node.
+    The attribute name will be `name`.
+
+    If `values` is a dict or a dict of dict, it should be keyed
+    by node to either an attribute value or a dict of attribute key/value
+    pairs used to update the node's attributes.
+name : string, optional
+    Name of the node attribute to set if values is a scalar, by default None.
+
+See Also
+--------
+set_edge_attributes
+add_node
+add_nodes_from
+
+Notes
+-----
+After computing some property of the nodes of a hypergraph, you may
+want to assign a node attribute to store the value of that property
+for each node.
+
+If you provide a list as the second argument, updates to the list
+will be reflected in the node attribute for each node.
+
+If you provide a dictionary of dictionaries as the second argument,
+the outer dictionary is assumed to be keyed by node to an inner
+dictionary of node attributes for that node.
+
+Note that if the dictionary contains nodes that are not in `G`, the
+values are silently ignored.

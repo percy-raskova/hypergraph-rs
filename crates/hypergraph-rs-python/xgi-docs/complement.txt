@@ -1,0 +1,16 @@
+Returns the complement of hypergraph H.
+
+The complement Hc of a hypergraph H has the same nodes (same indexes) as H and
+contains every possible hyperedge linking these nodes, except those present in H.
+Also, the maximum hyperedge size in Hc is the same as in H.
+Hyperedges of size one are taken into account.
+
+Parameters
+----------
+H : xgi.Hypergraph
+    Hypergraph to complement.
+
+Returns
+-------
+Hc : xgi.Hypergraph
+    Complement of H.

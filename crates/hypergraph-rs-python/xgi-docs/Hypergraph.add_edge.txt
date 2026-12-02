@@ -1,0 +1,44 @@
+Add one edge with optional attributes.
+
+Parameters
+----------
+members : Iterable
+    An iterable of the ids of the nodes contained in the new edge.
+idx : hashable, optional
+    Id of the new edge. If None (default), a unique numeric ID will be created.
+**attr : dict, optional
+    Attributes of the new edge.
+
+Raises
+-----
+XGIError
+    If `members` is empty.
+
+See Also
+--------
+add_edges_from : Add a collection of edges.
+set_edge_attributes
+
+Examples
+--------
+
+Add edges with or without specifying an edge id.
+
+>>> import xgi
+>>> H = xgi.Hypergraph()
+>>> H.add_edge([1, 2, 3])
+>>> H.add_edge([3, 4], idx='myedge')
+>>> H.edges
+EdgeView((0, 'myedge'))
+
+Access attributes using square brackets.  By default no attributes are created.
+
+>>> H.edges[0]
+{}
+>>> H.add_edge([1, 4], color='red', place='peru')
+>>> H.edges
+EdgeView((0, 'myedge', 1))
+>>> H.edges[1]
+{'color': 'red', 'place': 'peru'}
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D7 and D65.

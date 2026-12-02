@@ -1,0 +1,33 @@
+Read a file containing a hyperedge list and
+convert it to a Hypergraph object.
+
+Parameters
+----------
+path: string
+    The path of the file to read from
+comments: string, default: "#"
+    The token that denotes comments in the file
+delimiter: char, default: space (" ")
+    Specifies the delimiter between hyperedge members
+create_using : Hypergraph constructor, optional
+    The hypergraph object to add the data to, by default None
+nodetype: type
+    type that the node labels will be cast to
+encoding: string, default: "utf-8"
+    Encoding of the file
+
+Returns
+-------
+Hypergraph object
+    The loaded hypergraph
+
+See Also
+--------
+read_weighted_edgelist
+
+Examples
+--------
+>>> import xgi
+>>> # H = xgi.read_edgelist("test.csv", delimiter=",")
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D46.

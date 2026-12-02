@@ -1,0 +1,10 @@
+A deep copy of the dihypergraph.
+
+A deep copy of the dihypergraph, including node, edge, and hypergraph attributes.
+
+Returns
+-------
+DH : DiHypergraph
+    A copy of the hypergraph.
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D13.

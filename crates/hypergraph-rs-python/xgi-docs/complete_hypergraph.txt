@@ -1,0 +1,35 @@
+Generate a complete hypergraph, i.e. one that contains all possible hyperdges
+at a given `order` or up to a `max_order`.
+
+Parameters
+----------
+
+N : int
+    Number of nodes
+order : int or None
+    If not None (default), specifies the single order for which to generate
+    hyperedges
+max_order : int or None
+    If not None (default), specifies the maximum order for which to generate
+    hyperedges
+include_singletons : bool
+    Whether to include singleton edges (default: False). This argument is discarded
+    if max_order is None.
+
+Return
+------
+Hypergraph object
+    A complete hypergraph with `N` nodes
+
+Notes
+----
+Only one of `order` and `max_order` can be specified by and int (not None).
+Additionally, at least one of either must be specified.
+
+The number of possible edges grows exponentially as :math:`2^N` for large `N` and
+quickly becomes impractically long to compute, especially when using
+`max_order`. For example, `N=100` and `max_order=5` already yields :math:`10^8`
+edges. Increasing `N=1000` makes it :math:`10^{13}`. `N=100` and with a larger
+`max_order=6` yields :math:`10^9` edges.
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D19.

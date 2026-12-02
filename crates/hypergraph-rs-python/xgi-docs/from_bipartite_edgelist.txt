@@ -1,0 +1,17 @@
+Generate a hypergraph from a list of lists.
+
+Parameters
+----------
+edges : tuple, list, or array of tuples, lists, or arrays, each of size 2
+    A bipartite edgelist
+
+Returns
+-------
+Hypergraph object
+    The constructed hypergraph object
+
+See Also
+--------
+to_bipartite_edgelist
+~xgi.convert.hyperedges.from_hyperedge_list
+~xgi.convert.hyperedges.to_hyperedge_list

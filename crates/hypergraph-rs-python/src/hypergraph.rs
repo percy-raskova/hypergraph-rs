@@ -449,11 +449,13 @@ impl PyHypergraph {
         self.inner.is_frozen()
     }
 
+    #[doc = include_str!("../xgi-docs/Hypergraph.freeze.txt")]
     fn freeze(&mut self) {
         self.inner.freeze();
     }
 
-    /// `H.add_edge(members, idx=None, **attr)`.
+    #[doc = include_str!("../xgi-docs/Hypergraph.add_edge.txt")]
+    // `H.add_edge(members, idx=None, **attr)`.
     #[pyo3(signature = (members, idx=None, **attr))]
     fn add_edge(
         &mut self,
@@ -468,9 +470,10 @@ impl PyHypergraph {
         self.try_add_one_edge(py, &members, idx.as_ref(), e_attrs, false, true)
     }
 
-    /// `H.add_weighted_edges_from(ebunch, weight="weight", **attr)`: every `edge` is
-    /// `(*members, weight_value)`; goes through `add_edges_from` with `{weight: value}` as the edge's
-    /// attributes.
+    #[doc = include_str!("../xgi-docs/Hypergraph.add_weighted_edges_from.txt")]
+    // `H.add_weighted_edges_from(ebunch, weight="weight", **attr)`: every `edge` is
+    // `(*members, weight_value)`; goes through `add_edges_from` with `{weight: value}` as the edge's
+    // attributes.
     #[pyo3(
         signature = (ebunch, weight=None, **attr),
         text_signature = "($self, ebunch, weight='weight', **attr)"
@@ -501,7 +504,8 @@ impl PyHypergraph {
         }
     }
 
-    /// `H.add_edges_from(ebunch_to_add, **attr)` — Formats 1-5 (hypergraph.py:633-819).
+    #[doc = include_str!("../xgi-docs/Hypergraph.add_edges_from.txt")]
+    // `H.add_edges_from(ebunch_to_add, **attr)` — Formats 1-5 (hypergraph.py:633-819).
     #[pyo3(signature = (ebunch_to_add, **attr))]
     pub(crate) fn add_edges_from(
         &mut self,
@@ -636,8 +640,9 @@ impl PyHypergraph {
         matches!(self.edge_ids.get_key(e), Ok(Some(_)))
     }
 
-    /// `H.add_node(n, **attr)`. XGI 1.1 (`hypergraph.py:410-414`): a new node gets a new dict,
-    /// and the node's dict is then updated in place with `attr`.
+    #[doc = include_str!("../xgi-docs/Hypergraph.add_node.txt")]
+    // `H.add_node(n, **attr)`. XGI 1.1 (`hypergraph.py:410-414`): a new node gets a new dict,
+    // and the node's dict is then updated in place with `attr`.
     #[pyo3(signature = (node, **attr))]
     fn add_node(
         &mut self,
@@ -650,8 +655,9 @@ impl PyHypergraph {
         self.put_node(py, node, attr.as_ref())
     }
 
-    /// `H.add_nodes_from(nodes_for_adding, **attr)` — each item is either a plain hashable
-    /// id or a `(id, attr_dict)` pair (XGI parity).
+    #[doc = include_str!("../xgi-docs/Hypergraph.add_nodes_from.txt")]
+    // `H.add_nodes_from(nodes_for_adding, **attr)` — each item is either a plain hashable
+    // id or a `(id, attr_dict)` pair (XGI parity).
     #[pyo3(signature = (nodes_for_adding, **attr))]
     fn add_nodes_from(
         &mut self,
@@ -676,7 +682,8 @@ impl PyHypergraph {
         Ok(())
     }
 
-    /// `H.remove_node(n, strong=False, remove_empty=True)`.
+    #[doc = include_str!("../xgi-docs/Hypergraph.remove_node.txt")]
+    // `H.remove_node(n, strong=False, remove_empty=True)`.
     #[pyo3(signature = (n, strong=false, remove_empty=true))]
     fn remove_node(
         &mut self,
@@ -699,14 +706,15 @@ impl PyHypergraph {
         Ok(())
     }
 
-    /// `H.remove_nodes_from(nodes, strong=False, remove_empty=True)` — warns and continues
-    /// on a missing id (hypergraph.py:480-500).
-    ///
-    /// Takes `slf: Py<Self>` (not `&mut self`): `nodes` may itself be a `NodeView` aliasing this
-    /// same hypergraph (e.g. `H.remove_nodes_from(H.nodes.isolates())`) — holding a live `&mut
-    /// self` borrow across the call into `nodes.__iter__` (which immutably borrows the same
-    /// `PyRefCell`) panics with `PyBorrowError`. Materializing `nodes` into owned Python objects
-    /// FIRST, with no live borrow of `slf` held, then resolving/mutating per item avoids that.
+    #[doc = include_str!("../xgi-docs/Hypergraph.remove_nodes_from.txt")]
+    // `H.remove_nodes_from(nodes, strong=False, remove_empty=True)` — warns and continues
+    // on a missing id (hypergraph.py:480-500).
+    //
+    // Takes `slf: Py<Self>` (not `&mut self`): `nodes` may itself be a `NodeView` aliasing this
+    // same hypergraph (e.g. `H.remove_nodes_from(H.nodes.isolates())`) — holding a live `&mut
+    // self` borrow across the call into `nodes.__iter__` (which immutably borrows the same
+    // `PyRefCell`) panics with `PyBorrowError`. Materializing `nodes` into owned Python objects
+    // FIRST, with no live borrow of `slf` held, then resolving/mutating per item avoids that.
     #[pyo3(signature = (nodes, strong=false, remove_empty=true))]
     fn remove_nodes_from(
         slf: Py<Self>,
@@ -747,7 +755,8 @@ impl PyHypergraph {
         Ok(())
     }
 
-    /// `H.remove_edge(e)`.
+    #[doc = include_str!("../xgi-docs/Hypergraph.remove_edge.txt")]
+    // `H.remove_edge(e)`.
     fn remove_edge(&mut self, idx: &Bound<'_, PyAny>) -> PyResult<()> {
         self.frozen_check()?;
         let repr = crate::errors::id_str(idx);
@@ -762,12 +771,13 @@ impl PyHypergraph {
         Ok(())
     }
 
-    /// `H.remove_edges_from(ebunch)` — raises on the first missing id (partial effects
-    /// preserved), matching XGI's `remove_edge`-in-a-loop semantics (hypergraph.py:1142-1165).
-    ///
-    /// Takes `slf: Py<Self>` (not `&mut self`) for the same aliasing reason as
-    /// `remove_nodes_from` — `ebunch` is routinely `H.edges.singletons()` etc., a view over this
-    /// same hypergraph.
+    #[doc = include_str!("../xgi-docs/Hypergraph.remove_edges_from.txt")]
+    // `H.remove_edges_from(ebunch)` — raises on the first missing id (partial effects
+    // preserved), matching XGI's `remove_edge`-in-a-loop semantics (hypergraph.py:1142-1165).
+    //
+    // Takes `slf: Py<Self>` (not `&mut self`) for the same aliasing reason as
+    // `remove_nodes_from` — `ebunch` is routinely `H.edges.singletons()` etc., a view over this
+    // same hypergraph.
     fn remove_edges_from(slf: Py<Self>, py: Python<'_>, ebunch: &Bound<'_, PyAny>) -> PyResult<()> {
         {
             let hg = slf.borrow(py);
@@ -794,7 +804,8 @@ impl PyHypergraph {
         Ok(())
     }
 
-    /// `H.add_node_to_edge(edge, node)` — auto-creates both if missing.
+    #[doc = include_str!("../xgi-docs/Hypergraph.add_node_to_edge.txt")]
+    // `H.add_node_to_edge(edge, node)` — auto-creates both if missing.
     fn add_node_to_edge(
         &mut self,
         edge: &Bound<'_, PyAny>,
@@ -811,7 +822,8 @@ impl PyHypergraph {
             .map_err(|e| xgi_error(format!("{e:?}")))
     }
 
-    /// `H.remove_node_from_edge(edge, node, remove_empty=True)`.
+    #[doc = include_str!("../xgi-docs/Hypergraph.remove_node_from_edge.txt")]
+    // `H.remove_node_from_edge(edge, node, remove_empty=True)`.
     #[pyo3(signature = (edge, node, remove_empty=true))]
     fn remove_node_from_edge(
         &mut self,
@@ -852,10 +864,11 @@ impl PyHypergraph {
         }
     }
 
-    /// `H.update(*, edges=None, nodes=None)`: `add_nodes_from(nodes)` when `nodes` is truthy, then
-    /// `add_edges_from(edges)` when `edges` is. Both go through the methods of the network's own
-    /// class, so a `SimplicialComplex` refuses edges as XGI's does. XGI parity:
-    /// `Hypergraph.update` (`hypergraph.py:1288-1307`).
+    #[doc = include_str!("../xgi-docs/Hypergraph.update.txt")]
+    // `H.update(*, edges=None, nodes=None)`: `add_nodes_from(nodes)` when `nodes` is truthy, then
+    // `add_edges_from(edges)` when `edges` is. Both go through the methods of the network's own
+    // class, so a `SimplicialComplex` refuses edges as XGI's does. XGI parity:
+    // `Hypergraph.update` (`hypergraph.py:1288-1307`).
     #[pyo3(signature = (*, edges=None, nodes=None))]
     fn update(
         slf: &Bound<'_, Self>,
@@ -875,9 +888,10 @@ impl PyHypergraph {
         Ok(())
     }
 
-    /// `H.clear(remove_net_attr=True)`: removes every node and edge with their attributes, and the
-    /// network attributes unless `remove_net_attr` is false. XGI parity (`hypergraph.py:1309`): the
-    /// edge-id counter is not reset, so the next auto-assigned id continues from the old count.
+    #[doc = include_str!("../xgi-docs/Hypergraph.clear.txt")]
+    // `H.clear(remove_net_attr=True)`: removes every node and edge with their attributes, and the
+    // network attributes unless `remove_net_attr` is false. XGI parity (`hypergraph.py:1309`): the
+    // edge-id counter is not reset, so the next auto-assigned id continues from the old count.
     #[pyo3(signature = (remove_net_attr=true))]
     fn clear(&mut self, py: Python<'_>, remove_net_attr: bool) -> PyResult<()> {
         self.frozen_check()?;
@@ -890,7 +904,8 @@ impl PyHypergraph {
         Ok(())
     }
 
-    /// `H.clear_edges()`.
+    #[doc = include_str!("../xgi-docs/Hypergraph.clear_edges.txt")]
+    // `H.clear_edges()`.
     fn clear_edges(&mut self) -> PyResult<()> {
         self.frozen_check()?;
         for eid in self.inner.edge_ids() {
@@ -914,7 +929,8 @@ impl PyHypergraph {
         )
     }
 
-    /// `H.dual()`.
+    #[doc = include_str!("../xgi-docs/Hypergraph.dual.txt")]
+    // `H.dual()`.
     fn dual<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
         let py = slf.py();
         let this = slf.borrow();
@@ -960,8 +976,9 @@ impl PyHypergraph {
         of_class_unless_complex(slf, data)
     }
 
-    /// `H.copy()` — an independent deep copy, of the same class (hypergraph.py:1496-1522:
-    /// `self.__class__()`, filled).
+    #[doc = include_str!("../xgi-docs/Hypergraph.copy.txt")]
+    // `H.copy()` — an independent deep copy, of the same class (hypergraph.py:1496-1522:
+    // `self.__class__()`, filled).
     fn copy<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
         copy_into_new(slf)
     }
@@ -979,7 +996,8 @@ impl PyHypergraph {
         slf.call_method0("copy")
     }
 
-    /// `H.double_edge_swap(n1, n2, e1, e2)`.
+    #[doc = include_str!("../xgi-docs/Hypergraph.double_edge_swap.txt")]
+    // `H.double_edge_swap(n1, n2, e1, e2)`.
     fn double_edge_swap(
         &mut self,
         n_id1: &Bound<'_, PyAny>,
@@ -1010,7 +1028,8 @@ impl PyHypergraph {
             })
     }
 
-    /// `H.random_edge_shuffle(e_id1=None, e_id2=None, seed=None)`.
+    #[doc = include_str!("../xgi-docs/Hypergraph.random_edge_shuffle.txt")]
+    // `H.random_edge_shuffle(e_id1=None, e_id2=None, seed=None)`.
     #[pyo3(signature = (e_id1=None, e_id2=None, seed=None))]
     fn random_edge_shuffle(
         &mut self,
@@ -1050,7 +1069,8 @@ impl PyHypergraph {
             })
     }
 
-    /// `H.set_node_attributes(values, name=None)` (hypergraph.py:503-561).
+    #[doc = include_str!("../xgi-docs/Hypergraph.set_node_attributes.txt")]
+    // `H.set_node_attributes(values, name=None)` (hypergraph.py:503-561).
     #[pyo3(signature = (values, name=None))]
     fn set_node_attributes(
         &self,
@@ -1061,7 +1081,8 @@ impl PyHypergraph {
         self.set_attrs_impl(py, true, values, name.as_ref())
     }
 
-    /// `H.set_edge_attributes(values, name=None)`.
+    #[doc = include_str!("../xgi-docs/Hypergraph.set_edge_attributes.txt")]
+    // `H.set_edge_attributes(values, name=None)`.
     #[pyo3(signature = (values, name=None))]
     fn set_edge_attributes(
         &self,
@@ -1072,11 +1093,12 @@ impl PyHypergraph {
         self.set_attrs_impl(py, false, values, name.as_ref())
     }
 
-    /// `H.merge_duplicate_edges(rename="first", merge_rule="first", multiplicity=None)`
-    /// (hypergraph.py:1257-1419). Implemented entirely at the binding level (not delegating to
-    /// core's narrower `merge_duplicate_edges`, which only covers `rename` first/new and
-    /// `merge_rule` first/union/intersection with JSON-array union output) so `rename="tuple"`
-    /// (a Python tuple edge id) is reachable without adding a core enum variant.
+    #[doc = include_str!("../xgi-docs/Hypergraph.merge_duplicate_edges.txt")]
+    // `H.merge_duplicate_edges(rename="first", merge_rule="first", multiplicity=None)`
+    // (hypergraph.py:1257-1419). Implemented entirely at the binding level (not delegating to
+    // core's narrower `merge_duplicate_edges`, which only covers `rename` first/new and
+    // `merge_rule` first/union/intersection with JSON-array union output) so `rename="tuple"`
+    // (a Python tuple edge id) is reachable without adding a core enum variant.
     #[pyo3(signature = (rename="first".to_string(), merge_rule="first".to_string(), multiplicity=None))]
     fn merge_duplicate_edges(
         &mut self,
@@ -1089,12 +1111,13 @@ impl PyHypergraph {
         self.merge_duplicate_edges_impl(py, &rename, &merge_rule, multiplicity.as_ref())
     }
 
-    /// `H.cleanup(isolates=False, singletons=False, empties=False, multiedges=False,
-    /// connected=True, relabel=True, in_place=True)` (XGI 1.1: `empties` sits before `multiedges`).
-    /// XGI's steps over the network's own methods (`hypergraph.py:1547-1600`): on the network
-    /// itself, or on `copy()`; `merge_duplicate_edges()`, the removals, `largest_connected_hypergraph`
-    /// in place, and `convert_labels_to_integers` in place, which stamps each node and edge with
-    /// its old id under `"label"`. The cleaned network is returned either way.
+    #[doc = include_str!("../xgi-docs/Hypergraph.cleanup.txt")]
+    // `H.cleanup(isolates=False, singletons=False, empties=False, multiedges=False,
+    // connected=True, relabel=True, in_place=True)` (XGI 1.1: `empties` sits before `multiedges`).
+    // XGI's steps over the network's own methods (`hypergraph.py:1547-1600`): on the network
+    // itself, or on `copy()`; `merge_duplicate_edges()`, the removals, `largest_connected_hypergraph`
+    // in place, and `convert_labels_to_integers` in place, which stamps each node and edge with
+    // its old id under `"label"`. The cleaned network is returned either way.
     #[pyo3(signature = (isolates=false, singletons=false, empties=false, multiedges=false, connected=true, relabel=true, in_place=true))]
     #[allow(clippy::too_many_arguments)]
     fn cleanup<'py>(

@@ -1,0 +1,24 @@
+Create a file containing a hyperedge list from a Hypergraph object.
+
+Parameters
+----------
+H: Hypergraph object
+    The hypergraph of interest
+path: string
+    The path of the file to write to
+delimiter: char, default: space (" ")
+    Specifies the delimiter between hyperedge members
+encoding: string, default: "utf-8"
+    Encoding of the file
+**kwargs : keyword arguments
+    Additional keyword arguments to pass to xopen for compression options
+    (e.g., compresslevel, threads, format).
+    Ignored when writing to plain-text.
+
+Examples
+--------
+>>> import xgi
+>>> H = xgi.random_hypergraph(50, [0.01, 0.001])
+>>> # xgi.write_edgelist(H, "test.csv", delimiter=",")
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D45.

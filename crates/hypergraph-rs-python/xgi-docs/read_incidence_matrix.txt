@@ -1,0 +1,31 @@
+Read a file containing an incidence matrix and
+convert it to a Hypergraph object.
+
+Parameters
+----------
+path: string
+    The path of the file to read from
+comments: string, default: "#"
+    The token that denotes comments in the file
+delimiter: char, default: space (" ")
+    Specifies the delimiter between hyperedge members
+create_using : Hypergraph constructor, optional
+    The hypergraph object to add the data to, by default None
+encoding: string, default: "utf-8"
+    Encoding of the file
+
+Returns
+-------
+A Hypergraph object
+    The loaded hypergraph
+
+See Also
+--------
+write_incidence_matrix
+
+Examples
+--------
+>>> import xgi
+>>> # H = xgi.read_incidence_matrix("test.csv", delimiter=",")
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D47.

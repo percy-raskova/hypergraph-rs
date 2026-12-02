@@ -1,0 +1,64 @@
+Add multiple nodes with optional attributes.
+
+Parameters
+----------
+nodes_for_adding : iterable or dict
+    An iterable of nodes (list, set, etc.).
+    OR
+    An iterable of (node, attribute dict) tuples.
+    OR
+    A dict mapping node IDs to attribute dictionaries.
+
+    Node attributes are updated using the attribute dict.
+attr : keyword arguments, optional (default=no attributes)
+    Update attributes for all nodes in nodes.
+    Node attributes specified for individual nodes take precedence
+    over attributes specified via keyword arguments.
+
+See Also
+--------
+add_node
+set_node_attributes
+
+Examples
+--------
+>>> import xgi
+>>> H = xgi.DiHypergraph()
+
+Add nodes without attributes:
+
+>>> H.add_nodes_from([1, 2, 3])
+
+Add nodes with attributes shared by all nodes:
+
+>>> H.add_nodes_from([1, 2, 3], color="red", weight=1)
+
+Add nodes with individual attributes using (node, attribute dict)
+tuples:
+
+>>> H.add_nodes_from([
+...     (1, {"color": "red"}),
+...     (2, {"color": "blue"}),
+...     (3, {"color": "green"}),
+... ])
+
+Add nodes using a dict mapping node IDs to attribute dictionaries:
+
+>>> H.add_nodes_from({
+...     1: {"color": "red", "weight": 2},
+...     2: {"color": "blue", "weight": 5},
+...     3: {"color": "green"},
+... })
+
+Global attributes can also be combined with individual node
+attributes. Individual node attributes take precedence:
+
+>>> H.add_nodes_from(
+...     {
+...         1: {"color": "red"},
+...         2: {"color": "blue"},
+...     },
+...     weight=1,
+... )
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D7.

@@ -130,6 +130,10 @@ run = ".venv/bin/python -m tools.gen_manifest"
 description = "Regenerate tests/DEFERRED_SYMBOLS.md from the built extension + authored TOMLs. Requires real xgi 1.1 installed (differential oracle). py:gate only CHECKS this file (--check, no write); run this task and commit the result when the ledger drifts."
 run = ".venv/bin/python -m tools.audit_symbols"
 
+[tasks."py:docstrings"]
+description = "Regenerate crates/hypergraph-rs-python/xgi-docs (XGI 1.1's docstring of each function and method bound from Rust, with the register entries that name it) from the built extension and the installed xgi. py:gate only checks them (tests/test_xgi_docstrings.py); run this task, rebuild and commit when they drift. For a newly bound Rust item, run .venv/bin/python -m tools.xgi_docstrings --annotate to add its include."
+run = ".venv/bin/python -m tools.xgi_docstrings"
+
 [tasks."py:import-tests"]
 description = "Import XGI's own tests at a tag (mise run py:import-tests v1.1) into tests/ported, with the import rewrite, the oracle lock and the conftest prefix. Reads a git clone in .cache/xgi; runs nothing from it."
 run = ".venv/bin/python -m tools.import_tests"

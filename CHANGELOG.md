@@ -226,6 +226,12 @@ and the sampling helpers of `generators::rng`); they come first.
   assistant the library (XGI's skill, adapted, with where the library differs from XGI and how to read the
   divergence register from Python), and `SKILL_DIR` and `SKILL_FILE` locate it. Every Python snippet in it
   runs in the test suite (`tests/test_skill.py`), and the release wheel is checked to hold it.
+- **`help()` shows XGI's docstrings for the functions and methods bound from Rust.** The 97 public functions
+  and methods written in Rust (the network classes' methods, the generators, the readers and writers and the
+  rest) had one-line notes for docstrings; each now carries XGI 1.1's docstring, with its parameters and
+  examples, followed by the register entries that name it. `tools/xgi_docstrings.py` writes them to
+  `crates/hypergraph-rs-python/xgi-docs/` from the installed XGI, and `tests/test_xgi_docstrings.py` checks
+  that they are current and that the library shows them.
 - **XGI's documentation examples run as tests.** Every `>>>` example in XGI 1.1's docstrings (645 in 116
   docstrings) runs against the library with `import xgi` read as `import hypergraph_rs as xgi`
   (`tests/ported/test_xgi_doc_examples_differential.py`). 644 print what XGI documents; the other is the

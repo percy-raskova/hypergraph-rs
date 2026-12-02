@@ -1,0 +1,15 @@
+Remove one edge.
+
+Parameters
+----------
+idx : Hashable
+    edge ID to remove
+
+Raises
+------
+XGIError
+    If no edge has that ID.
+
+See Also
+--------
+remove_edges_from : Remove multiple edges.

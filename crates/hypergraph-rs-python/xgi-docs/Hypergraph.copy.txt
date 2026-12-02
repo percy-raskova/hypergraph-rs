@@ -1,0 +1,10 @@
+A deep copy of the hypergraph.
+
+A deep copy of the hypergraph, including node, edge, and hypergraph attributes.
+
+Returns
+-------
+H : Hypergraph
+    A copy of the hypergraph.
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D13.

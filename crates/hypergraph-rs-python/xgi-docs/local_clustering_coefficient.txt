@@ -1,0 +1,49 @@
+Compute the local clustering coefficient.
+
+This clustering coefficient is based on the
+overlap of the edges connected to a given node,
+normalized by the size of the node's neighborhood.
+
+Parameters
+----------
+H : Hypergraph
+    Hypergraph
+
+Returns
+-------
+dict
+    keys are node IDs and values are the
+    clustering coefficients.
+
+Notes
+-----
+The clustering coefficient is undefined when the number of
+neighbors is 0 or 1, but we set the clustering coefficient
+to 0 in these cases. For more discussion, see
+https://arxiv.org/abs/0802.2512
+
+Also accessible via the stats interface as
+``H.nodes.local_clustering_coefficient``.
+
+See Also
+--------
+clustering_coefficient
+two_node_clustering_coefficient
+
+References
+----------
+"Properties of metabolic graphs: biological organization or representation
+artifacts?"  by Wanding Zhou and Luay Nakhleh.
+https://doi.org/10.1186/1471-2105-12-132
+
+"Hypergraphs for predicting essential genes using multiprotein complex data"
+by Florian Klimm, Charlotte M. Deane, and Gesine Reinert.
+https://doi.org/10.1093/comnet/cnaa028
+
+Example
+-------
+>>> import xgi
+>>> H = xgi.random_hypergraph(3, [1, 1])
+>>> cc = xgi.local_clustering_coefficient(H)
+>>> cc
+{0: 0.3333333333333333, 1: 0.3333333333333333, 2: 0.3333333333333333}

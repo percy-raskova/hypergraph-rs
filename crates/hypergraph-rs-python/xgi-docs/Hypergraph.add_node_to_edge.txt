@@ -1,0 +1,29 @@
+Add one node to an existing edge.
+
+If the node or edge IDs do not exist, they are created.
+
+Parameters
+----------
+edge : hashable
+    edge ID
+node : hashable
+    node ID
+
+See Also
+--------
+add_node
+add_edge
+remove_node_from_edge
+
+Examples
+--------
+>>> import xgi
+>>> H = xgi.Hypergraph()
+>>> H.add_edge(['apple', 'banana'], 'fruits')
+>>> H.add_node_to_edge('fruits', 'pear')
+>>> H.add_node_to_edge('veggies', 'lettuce')
+>>> d = H.edges.members(dtype=dict)
+>>> {i: sorted(list(e)) for i, e in d.items()}
+{'fruits': ['apple', 'banana', 'pear'], 'veggies': ['lettuce']}
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D7, D12 and D65.

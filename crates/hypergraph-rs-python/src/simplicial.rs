@@ -150,7 +150,8 @@ impl PySimplicialComplex {
         ))
     }
 
-    /// `add_node_to_edge is not implemented in SimplicialComplex.`
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.add_node_to_edge.txt")]
+    // `add_node_to_edge is not implemented in SimplicialComplex.`
     fn add_node_to_edge(&self, edge: &Bound<'_, PyAny>, node: &Bound<'_, PyAny>) -> PyResult<()> {
         let _ = (edge, node);
         Err(xgi_error(
@@ -158,10 +159,11 @@ impl PySimplicialComplex {
         ))
     }
 
-    /// Refused, as `add_node_to_edge` is: a simplex without one of its nodes is one of its own
-    /// faces, which the complex already holds, so it would hold that face twice. XGI inherits the
-    /// method, which fails with `AttributeError` (a frozenset has no `remove`) and changes
-    /// nothing (D56).
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.remove_node_from_edge.txt")]
+    // Refused, as `add_node_to_edge` is: a simplex without one of its nodes is one of its own
+    // faces, which the complex already holds, so it would hold that face twice. XGI inherits the
+    // method, which fails with `AttributeError` (a frozenset has no `remove`) and changes
+    // nothing (D56).
     #[pyo3(signature = (edge, node, remove_empty=true))]
     fn remove_node_from_edge(
         &self,
@@ -175,9 +177,10 @@ impl PySimplicialComplex {
         ))
     }
 
-    /// Refused: swapping nodes between two simplices gives simplices whose faces the complex
-    /// lacks. XGI inherits the method, which fails with `AttributeError` and changes nothing
-    /// (D56).
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.double_edge_swap.txt")]
+    // Refused: swapping nodes between two simplices gives simplices whose faces the complex
+    // lacks. XGI inherits the method, which fails with `AttributeError` and changes nothing
+    // (D56).
     fn double_edge_swap(
         &self,
         n_id1: &Bound<'_, PyAny>,
@@ -191,9 +194,10 @@ impl PySimplicialComplex {
         ))
     }
 
-    /// XGI 1.1 inherits `merge_duplicate_edges`, which ends by calling `remove_edges_from`, so on a
-    /// complex it always raises that method's refusal. A complex holds no two simplices with the
-    /// same members, so there is never anything to merge.
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.merge_duplicate_edges.txt")]
+    // XGI 1.1 inherits `merge_duplicate_edges`, which ends by calling `remove_edges_from`, so on a
+    // complex it always raises that method's refusal. A complex holds no two simplices with the
+    // same members, so there is never anything to merge.
     #[pyo3(signature = (rename="first".to_string(), merge_rule="first".to_string(), multiplicity=None))]
     fn merge_duplicate_edges(
         &self,
@@ -208,15 +212,17 @@ impl PySimplicialComplex {
         ))
     }
 
-    /// `S.remove_node(n)`: removes the node and every simplex that holds it, which keeps the
-    /// complex closed. XGI's `del self._node[n]` raises `KeyError` for a node not in the complex;
-    /// `IDNotFound` is a `KeyError`.
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.remove_node.txt")]
+    // `S.remove_node(n)`: removes the node and every simplex that holds it, which keeps the
+    // complex closed. XGI's `del self._node[n]` raises `KeyError` for a node not in the complex;
+    // `IDNotFound` is a `KeyError`.
     fn remove_node(mut slf: PyRefMut<'_, Self>, n: &Bound<'_, PyAny>) -> PyResult<()> {
         slf.as_super().sc_remove_node(n)
     }
 
-    /// `S.remove_nodes_from(nodes)`: warns `Node {n} not in simplicial complex` for a node not in
-    /// it and goes on. `nodes` may be a view of this complex, so it is read whole first.
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.remove_nodes_from.txt")]
+    // `S.remove_nodes_from(nodes)`: warns `Node {n} not in simplicial complex` for a node not in
+    // it and goes on. `nodes` may be a view of this complex, so it is read whole first.
     fn remove_nodes_from(slf: &Bound<'_, Self>, nodes: &Bound<'_, PyAny>) -> PyResult<()> {
         let py = slf.py();
         let base = slf.as_super();
@@ -236,7 +242,8 @@ impl PySimplicialComplex {
         Ok(())
     }
 
-    /// `S.remove_simplex_id(idx)`: removes the simplex and every simplex that contains it.
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.remove_simplex_id.txt")]
+    // `S.remove_simplex_id(idx)`: removes the simplex and every simplex that contains it.
     fn remove_simplex_id(mut slf: PyRefMut<'_, Self>, idx: &Bound<'_, PyAny>) -> PyResult<()> {
         let base = slf.as_super();
         base.frozen_check()?;
@@ -251,9 +258,10 @@ impl PySimplicialComplex {
         Ok(())
     }
 
-    /// `S.remove_simplex_ids_from(ebunch)`. Every id is checked before anything is removed, and
-    /// one not in the complex raises `IDNotFound`, as XGI's docstring says; XGI's code removes the
-    /// ids before it and raises `XGIError` from `remove_simplex_id` (D58).
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.remove_simplex_ids_from.txt")]
+    // `S.remove_simplex_ids_from(ebunch)`. Every id is checked before anything is removed, and
+    // one not in the complex raises `IDNotFound`, as XGI's docstring says; XGI's code removes the
+    // ids before it and raises `XGIError` from `remove_simplex_id` (D58).
     fn remove_simplex_ids_from(slf: &Bound<'_, Self>, ebunch: &Bound<'_, PyAny>) -> PyResult<()> {
         let base = slf.as_super();
         base.borrow().frozen_check()?;
@@ -273,7 +281,8 @@ impl PySimplicialComplex {
         Ok(())
     }
 
-    /// `S.has_simplex(simplex)`: unknown members cannot match, so this never interns.
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.has_simplex.txt")]
+    // `S.has_simplex(simplex)`: unknown members cannot match, so this never interns.
     fn has_simplex(slf: PyRef<'_, Self>, simplex: Bound<'_, PyAny>) -> PyResult<bool> {
         let base = slf.as_super();
         let mut core_members = Vec::new();
@@ -286,7 +295,8 @@ impl PySimplicialComplex {
         Ok(closure::has_simplex(&base.inner, &core_members))
     }
 
-    /// `S.add_simplex(members, idx=None, **attr)`: adds the simplex and its missing faces.
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.add_simplex.txt")]
+    // `S.add_simplex(members, idx=None, **attr)`: adds the simplex and its missing faces.
     #[pyo3(signature = (members, idx=None, **attr))]
     fn add_simplex(
         mut slf: PyRefMut<'_, Self>,
@@ -300,9 +310,10 @@ impl PySimplicialComplex {
             .sc_add_simplex(py, &members, idx.as_ref(), attr.as_ref())
     }
 
-    /// `S.add_weighted_simplices_from(ebunch_to_add, max_order=None, weight="weight", **attr)`:
-    /// every simplex is `(*members, weight_value)`; goes through `add_simplices_from`, `max_order`
-    /// included.
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.add_weighted_simplices_from.txt")]
+    // `S.add_weighted_simplices_from(ebunch_to_add, max_order=None, weight="weight", **attr)`:
+    // every simplex is `(*members, weight_value)`; goes through `add_simplices_from`, `max_order`
+    // included.
     #[pyo3(
         signature = (ebunch_to_add, max_order=None, weight=None, **attr),
         text_signature = "($self, ebunch_to_add, max_order=None, weight='weight', **attr)"
@@ -337,10 +348,11 @@ impl PySimplicialComplex {
         }
     }
 
-    /// `S.add_simplices_from(ebunch, max_order=None, **attr)` — Formats 1-5, mirroring
-    /// `Hypergraph.add_edges_from`'s format detection (a simplex's `members` are a flat node set,
-    /// same shape as an undirected edge's). A simplex larger than `max_order` is replaced by its
-    /// faces up to `max_order` (D44, compat/divergences.toml).
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.add_simplices_from.txt")]
+    // `S.add_simplices_from(ebunch, max_order=None, **attr)` — Formats 1-5, mirroring
+    // `Hypergraph.add_edges_from`'s format detection (a simplex's `members` are a flat node set,
+    // same shape as an undirected edge's). A simplex larger than `max_order` is replaced by its
+    // faces up to `max_order` (D44, compat/divergences.toml).
     #[pyo3(signature = (ebunch_to_add, max_order=None, **attr))]
     fn add_simplices_from(
         mut slf: PyRefMut<'_, Self>,
@@ -356,9 +368,10 @@ impl PySimplicialComplex {
             .sc_add_simplices(py, &ebunch_to_add, attr.as_ref(), max_order)
     }
 
-    /// `S.close()` — adds every missing subface of every existing simplex. XGI goes through the
-    /// simplices in id order and adds each one's `_subfaces` in order, its members in the order
-    /// of its frozenset, and so does this.
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.close.txt")]
+    // `S.close()` — adds every missing subface of every existing simplex. XGI goes through the
+    // simplices in id order and adds each one's `_subfaces` in order, its members in the order
+    // of its frozenset, and so does this.
     fn close(mut slf: PyRefMut<'_, Self>, py: Python<'_>) -> PyResult<()> {
         let base = slf.as_super();
         base.frozen_check()?;
@@ -376,7 +389,8 @@ impl PySimplicialComplex {
         base.sc_register(py, &added)
     }
 
-    /// `S.copy()`: a deep copy of the same class (XGI: `self.__class__()`, filled).
+    #[doc = include_str!("../xgi-docs/SimplicialComplex.copy.txt")]
+    // `S.copy()`: a deep copy of the same class (XGI: `self.__class__()`, filled).
     fn copy<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, PyAny>> {
         crate::hypergraph::copy_into_new(slf.as_super())
     }

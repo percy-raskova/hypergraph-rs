@@ -1,0 +1,9 @@
+Remove all nodes and edges from the graph.
+
+Also removes node and edge attributes, and optionally hypergraph attributes.
+
+Parameters
+----------
+remove_net_attr : bool, optional
+    Whether to remove hypergraph attributes as well.
+    By default, True.

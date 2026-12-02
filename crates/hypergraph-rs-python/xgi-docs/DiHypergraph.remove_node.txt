@@ -1,0 +1,27 @@
+Remove a single node.
+
+The removal may be weak (default) or strong.  In weak removal, the node is
+removed from each of its containing edges.  If it is contained in any singleton
+edges, then these are also removed.  In strong removal, all edges containing the
+node are removed, regardless of size.
+
+Parameters
+----------
+n : node
+    A node in the dihypergraph
+strong : bool (default False)
+    Whether to execute weak or strong removal.
+remove_empty : bool, optional
+    Whether to remove empty edges (0 members in both head and tail).
+    By default, True.
+
+Raises
+------
+XGIError
+   If n is not in the dihypergraph.
+
+See Also
+--------
+remove_nodes_from
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D9.

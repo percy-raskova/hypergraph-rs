@@ -1,0 +1,16 @@
+Method for freezing a hypergraph which prevents it from being modified
+
+See Also
+--------
+~xgi.exception.frozen : Method that raises an error when a user tries to modify the hypergraph
+is_frozen : Check whether a hypergraph is frozen
+
+Examples
+--------
+>>> import xgi
+>>> edges = [[1, 2], [2, 3, 4]]
+>>> H = xgi.Hypergraph(edges)
+>>> H.freeze()
+>>> H.add_node(5)
+Traceback (most recent call last):
+xgi.exception.XGIError: Frozen higher-order network can't be modified

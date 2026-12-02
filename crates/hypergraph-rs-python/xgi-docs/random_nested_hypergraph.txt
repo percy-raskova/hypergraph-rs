@@ -1,0 +1,58 @@
+A function to generate a random nested hypergraph.
+
+Parameters
+----------
+n : int
+    Number of nodes.
+m : int
+    Number of facets.
+d : int
+    Size of each facet.
+epsilon : float or list of float
+    Retention probability. If a float, the same retention probability
+    is used for all sub-facet sizes. If a list, ``epsilon[i]`` is the
+    retention probability for hyperedges of size ``i+2``, for
+    ``i = 0, ..., d-3``. Hyperedges of size ``t`` are rewired with
+    probability ``1 - epsilon[t-2]``.
+seed : int, numpy.random.Generator, or None, optional
+    The seed for the random number generator. By default, None.
+
+Returns
+-------
+Hypergraph object
+    The generated hypergraph
+
+Notes
+-----
+The algorithm proceeds as follows:
+
+1. Generate m facets of size d by uniform random node assignment,
+   rejecting exact duplicate facets.
+2. For each facet, enumerate all proper subsets of sizes 2 through
+   d − 1 (singletons excluded). Together with the facets
+   themselves, these form the initial edge set. Duplicates across
+   facets are removed.
+3. For each hyperedge of size t < d: with probability
+   1 − ``epsilon[t-2]``, rewire the edge by picking one pivot node
+   uniformly at random from the edge and replacing the other t − 1
+   nodes with nodes sampled uniformly from {0, …, n − 1}.
+
+The nestedness is controlled primarily by ``epsilon``: larger values
+preserve more induced subedges and therefore produce more nested
+hypergraphs, with ``epsilon=1`` yielding a fully nested construction
+and ``epsilon=0`` rewiring every non-facet edge. If ``epsilon`` is a
+list, it tunes nestedness separately for each subedge size.
+
+References
+----------
+Jihye Kim, Deok-Sun Lee, and K-I. Goh,
+"Contagion dynamics on hypergraphs with nested hyperedges",
+Phys. Rev. E **108**, 034313 (2023).
+https://doi.org/10.1103/PhysRevE.108.034313
+
+Example
+-------
+>>> import xgi
+>>> H = xgi.random_nested_hypergraph(20, 5, 4, 0.8)
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D43.

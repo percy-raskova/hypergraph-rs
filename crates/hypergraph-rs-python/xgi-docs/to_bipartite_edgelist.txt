@@ -1,0 +1,19 @@
+Generate a hyperedge list from a hypergraph.
+
+Parameters
+----------
+H : Hypergraph, SimplicialComplex, or DiHypergraph object
+    The network of interest
+
+Returns
+-------
+list of sets
+    The hyperedge list
+
+See Also
+--------
+from_bipartite_edgelist
+~xgi.convert.hyperedges.to_hyperedge_list
+~xgi.convert.hyperedges.from_hyperedge_list
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D5.

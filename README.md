@@ -148,8 +148,9 @@ The copied tests in `tests/ported` carry XGI's license in `tests/ported/LICENSE-
 known differences from XGI are measured in `compat/divergences.toml`. The matplotlib drawing
 functions are XGI's code and need matplotlib and networkx (the `mpl` extra), and the online data
 loaders are XGI's code and need requests (the `online` extra). `hypergraph_rs.skill` ships an
-agent skill (`SKILL.md`) for AI coding assistants, as `xgi.skill` does, and every example in XGI's
-docstrings runs against the library as a test. `CHANGELOG.md` lists the rest.
+agent skill (`SKILL.md`) for AI coding assistants, as `xgi.skill` does, `help()` shows XGI's
+docstrings, and every example in them runs against the library as a test. `CHANGELOG.md` lists the
+rest.
 
 ## Bevy
 

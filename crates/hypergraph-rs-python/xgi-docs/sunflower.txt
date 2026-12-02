@@ -1,0 +1,23 @@
+Create a sunflower hypergraph.
+
+This creates an m-uniform hypergraph
+according to the sunflower model.
+
+Parameters
+----------
+l : int
+    Number of petals
+c : int
+    Size of the core
+m : int
+    Size of each edge
+
+Raises
+------
+ValueError
+    If the edge size is smaller than the core.
+
+Returns
+-------
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D18.

@@ -1,0 +1,29 @@
+Returns a hypergraph with `n` nodes and zero edges.
+
+Parameters
+----------
+n : int, optional
+    Number of nodes (default is 1)
+create_using : Hypergraph Instance, Constructor or None
+    If None, use the `default` constructor.
+    If a constructor, call it to create an empty hypergraph.
+default : Hypergraph constructor (default None)
+    The constructor to use if create_using is None.
+    If None, then xgi.Hypergraph is used.
+
+Returns
+-------
+Hypergraph object
+    A trivial hypergraph with `n` nodes
+
+See also
+--------
+empty_hypergraph
+empty_simplicial_complex
+
+Examples
+--------
+>>> import xgi
+>>> H = xgi.trivial_hypergraph()
+>>> H.num_nodes, H.num_edges
+(1, 0)

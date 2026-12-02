@@ -1,0 +1,32 @@
+Compute the clique motif eigenvector centrality of a hypergraph.
+
+Parameters
+----------
+H : Hypergraph
+    The hypergraph of interest.
+tol : float, optional
+    The tolerance when computing the eigenvector. By default, 1e-6.
+
+Returns
+-------
+dict
+    Centrality, where keys are node IDs and values are centralities. The
+    centralities are 1-normalized.
+
+Notes
+-----
+Also accessible via the stats interface as
+``H.nodes.clique_eigenvector_centrality``.
+
+See Also
+--------
+h_eigenvector_centrality
+z_eigenvector_centrality
+
+References
+----------
+Three Hypergraph Eigenvector Centralities,
+Austin R. Benson,
+https://doi.org/10.1137/18M1203031
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D71 and D73.

@@ -1,0 +1,16 @@
+Remove multiple nodes.
+
+Parameters
+----------
+nodes : iterable
+    An iterable of nodes.
+strong : bool, optional
+    Whether to execute weak or strong removal. By default, False.
+remove_empty : bool, optional
+    Whether to remove empty edges. By default, True.
+
+See Also
+--------
+remove_node
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D9.

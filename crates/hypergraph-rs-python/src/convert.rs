@@ -30,11 +30,12 @@ use crate::pyid::PyIdMap;
 // Hyperedge list / dict.
 // ---------------------------------------------------------------------------------------------
 
-/// `xgi.from_hyperedge_list(d, create_using=None, max_order=None)`. Auto-assigned int edge ids
-/// (XGI parity); node ids are interned exactly as given (arbitrary hashables). With
-/// `create_using`, the edges go through the network's own `add_edges_from(d)`, or
-/// `add_simplices_from(d, max_order=max_order)` for a `SimplicialComplex`; as in XGI,
-/// `max_order` applies only to a simplicial complex.
+#[doc = include_str!("../xgi-docs/from_hyperedge_list.txt")]
+// `xgi.from_hyperedge_list(d, create_using=None, max_order=None)`. Auto-assigned int edge ids
+// (XGI parity); node ids are interned exactly as given (arbitrary hashables). With
+// `create_using`, the edges go through the network's own `add_edges_from(d)`, or
+// `add_simplices_from(d, max_order=max_order)` for a `SimplicialComplex`; as in XGI,
+// `max_order` applies only to a simplicial complex.
 #[pyfunction]
 #[pyo3(signature = (d, create_using=None, max_order=None))]
 fn from_hyperedge_list(
@@ -67,7 +68,8 @@ fn hyperedge_list_native(py: Python<'_>, d: &Bound<'_, PyAny>) -> PyResult<PyHyp
     Ok(h)
 }
 
-/// `xgi.to_hyperedge_list(H)` — a `list` of `set`s (XGI 1.x parity: `H.edges.members(dtype=list)`).
+#[doc = include_str!("../xgi-docs/to_hyperedge_list.txt")]
+// `xgi.to_hyperedge_list(H)` — a `list` of `set`s (XGI 1.x parity: `H.edges.members(dtype=list)`).
 #[pyfunction]
 #[allow(non_snake_case)]
 fn to_hyperedge_list(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyList>> {
@@ -84,9 +86,10 @@ fn to_hyperedge_list(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<
     Ok(out.unbind())
 }
 
-/// `xgi.from_hyperedge_dict(d, create_using=None)`. Edge ids taken from the dict keys (arbitrary
-/// hashables). With `create_using`, XGI's `add_edges_from((members, uid) for uid, members in
-/// d.items())` on that network.
+#[doc = include_str!("../xgi-docs/from_hyperedge_dict.txt")]
+// `xgi.from_hyperedge_dict(d, create_using=None)`. Edge ids taken from the dict keys (arbitrary
+// hashables). With `create_using`, XGI's `add_edges_from((members, uid) for uid, members in
+// d.items())` on that network.
 #[pyfunction]
 #[pyo3(signature = (d, create_using=None))]
 fn from_hyperedge_dict(
@@ -131,7 +134,8 @@ fn hyperedge_dict_native(d: &Bound<'_, PyDict>) -> PyResult<PyHypergraph> {
     })
 }
 
-/// `xgi.to_hyperedge_dict(H)` — a `dict` of edge id -> `set` of members.
+#[doc = include_str!("../xgi-docs/to_hyperedge_dict.txt")]
+// `xgi.to_hyperedge_dict(H)` — a `dict` of edge id -> `set` of members.
 #[pyfunction]
 #[allow(non_snake_case)]
 fn to_hyperedge_dict(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyDict>> {
@@ -155,9 +159,10 @@ fn to_hyperedge_dict(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<
 // Bipartite edgelist.
 // ---------------------------------------------------------------------------------------------
 
-/// `xgi.from_bipartite_edgelist(edges)` — an iterable of `(node, edge)` pairs (undirected) or
-/// `(node, edge, "in"|"out")` triples (directed) — dispatched on the FIRST element's length,
-/// XGI parity (`convert/bipartite_edges.py:9-42`).
+#[doc = include_str!("../xgi-docs/from_bipartite_edgelist.txt")]
+// `xgi.from_bipartite_edgelist(edges)` — an iterable of `(node, edge)` pairs (undirected) or
+// `(node, edge, "in"|"out")` triples (directed) — dispatched on the FIRST element's length,
+// XGI parity (`convert/bipartite_edges.py:9-42`).
 #[pyfunction]
 fn from_bipartite_edgelist(py: Python<'_>, edges: Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     let mut rows: Vec<Bound<'_, PyAny>> = Vec::new();
@@ -211,9 +216,10 @@ fn from_bipartite_edgelist(py: Python<'_>, edges: Bound<'_, PyAny>) -> PyResult<
     ))
 }
 
-/// `xgi.to_bipartite_edgelist(H)` — a `list` of `(node, edge)` pairs (undirected `Hypergraph`)
-/// or `(node, edge, "in"|"out")` triples (`DiHypergraph`) — XGI parity
-/// (`convert/bipartite_edges.py:45-71`).
+#[doc = include_str!("../xgi-docs/to_bipartite_edgelist.txt")]
+// `xgi.to_bipartite_edgelist(H)` — a `list` of `(node, edge)` pairs (undirected `Hypergraph`)
+// or `(node, edge, "in"|"out")` triples (`DiHypergraph`) — XGI parity
+// (`convert/bipartite_edges.py:45-71`).
 #[pyfunction]
 #[allow(non_snake_case)]
 fn to_bipartite_edgelist(py: Python<'_>, H: &Bound<'_, PyAny>) -> PyResult<Py<PyList>> {
@@ -262,12 +268,13 @@ fn to_bipartite_edgelist(py: Python<'_>, H: &Bound<'_, PyAny>) -> PyResult<Py<Py
 // Bipartite graph (networkx, optional runtime import — spec §6.3 pattern).
 // ---------------------------------------------------------------------------------------------
 
-/// `xgi.to_bipartite_graph(H, index=False)` -> `nx.Graph`/`nx.DiGraph` with a `bipartite` node
-/// attribute (0 = node, 1 = hyperedge). XGI parity (`convert/bipartite_graph.py:110-185`): the
-/// graph's own node labels are POSITIONAL INTEGERS (`0..n` for hypergraph nodes, `n..n+m` for
-/// hyperedges) — NOT the original ids; `index=True` additionally returns the
-/// `{int_label: original_id}` maps. `H` may be a `Hypergraph` (undirected `nx.Graph`) or a
-/// `DiHypergraph` (`nx.DiGraph`, edges `tail -> edge_label -> head`).
+#[doc = include_str!("../xgi-docs/to_bipartite_graph.txt")]
+// `xgi.to_bipartite_graph(H, index=False)` -> `nx.Graph`/`nx.DiGraph` with a `bipartite` node
+// attribute (0 = node, 1 = hyperedge). XGI parity (`convert/bipartite_graph.py:110-185`): the
+// graph's own node labels are POSITIONAL INTEGERS (`0..n` for hypergraph nodes, `n..n+m` for
+// hyperedges) — NOT the original ids; `index=True` additionally returns the
+// `{int_label: original_id}` maps. `H` may be a `Hypergraph` (undirected `nx.Graph`) or a
+// `DiHypergraph` (`nx.DiGraph`, edges `tail -> edge_label -> head`).
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, index=false))]
@@ -387,11 +394,12 @@ fn to_bipartite_graph(py: Python<'_>, H: &Bound<'_, PyAny>, index: bool) -> PyRe
     )
 }
 
-/// `xgi.from_bipartite_graph(G, dual=False)`. `G` an `nx.Graph` -> `Hypergraph` (`dual=True`
-/// swaps which layer is nodes vs. hyperedges, via `Hypergraph.dual()`); `G` an `nx.DiGraph` ->
-/// `DiHypergraph` (XGI parity: `convert/bipartite_graph.py:57-95` — edges into a `bipartite=1`
-/// node are "in" (tail), edges out of one are "out" (head); `dual` is untested/unsupported for
-/// the directed case in the oracle corpus — `DiHypergraph` has no `.dual()` in XGI itself).
+#[doc = include_str!("../xgi-docs/from_bipartite_graph.txt")]
+// `xgi.from_bipartite_graph(G, dual=False)`. `G` an `nx.Graph` -> `Hypergraph` (`dual=True`
+// swaps which layer is nodes vs. hyperedges, via `Hypergraph.dual()`); `G` an `nx.DiGraph` ->
+// `DiHypergraph` (XGI parity: `convert/bipartite_graph.py:57-95` — edges into a `bipartite=1`
+// node are "in" (tail), edges out of one are "out" (head); `dual` is untested/unsupported for
+// the directed case in the oracle corpus — `DiHypergraph` has no `.dual()` in XGI itself).
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (G, dual=false))]
@@ -533,7 +541,8 @@ fn from_bipartite_graph_undirected(
 // 1-skeleton graph (networkx).
 // ---------------------------------------------------------------------------------------------
 
-/// `xgi.to_graph(H)` -> the unweighted 1-skeleton as an `nx.Graph`.
+#[doc = include_str!("../xgi-docs/to_graph.txt")]
+// `xgi.to_graph(H)` -> the unweighted 1-skeleton as an `nx.Graph`.
 #[pyfunction]
 #[allow(non_snake_case)]
 fn to_graph(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyAny>> {

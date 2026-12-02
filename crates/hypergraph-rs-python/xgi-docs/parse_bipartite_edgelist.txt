@@ -1,0 +1,35 @@
+A helper function to read a iterable of strings containing a bipartite edge list and
+convert it to a Hypergraph object.
+
+Reads the first two entries of each line and assumes that the first entry is a node
+ID and that the second entry is an edge ID. Raises error if there are fewer than two
+entries.
+
+Parameters
+----------
+lines: iterable of strings
+    Lines where each line is a bipartite edge
+comments: string, default: "#"
+    The token that denotes comments to ignore
+delimiter: char, default: space (" ")
+    Specifies the delimiter between hyperedge members
+create_using : Hypergraph constructor, optional
+    The hypergraph object to add the data to, by default None
+nodetype: type
+    type that the node labels will be cast to
+edgetype: type
+    type that the edge labels will be cast to
+dual: bool, default: False
+    Specifies whether the node and edge columns are swapped.
+
+Raises
+------
+XGIError
+    If a line contains fewer than two entries
+TypeError
+    If node types fail to be converted
+
+Returns
+-------
+Hypergraph
+    The loaded hypergraph.

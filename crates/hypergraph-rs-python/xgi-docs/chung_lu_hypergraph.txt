@@ -1,0 +1,44 @@
+A function to generate a Chung-Lu hypergraph
+
+Parameters
+----------
+k1 : dictionary
+    Dictionary where the keys are node ids
+    and the values are node degrees.
+k2 : dictionary
+    Dictionary where the keys are edge ids
+    and the values are edge sizes.
+seed : int, numpy.random.Generator, or None, optional
+    The seed for the random number generator. By default, None.
+
+Returns
+-------
+Hypergraph object
+    The generated hypergraph
+
+Warns
+-----
+warnings.warn
+    If the sums of the edge sizes and node degrees are not equal, the
+    algorithm still runs, but raises a warning.
+
+Notes
+-----
+The sums of k1 and k2 should be the same. If they are not the same,
+this function returns a warning but still runs.
+
+References
+----------
+Implemented by Mirah Shi in HyperNetX and described for
+bipartite networks by Aksoy et al. in https://doi.org/10.1093/comnet/cnx001
+
+Example
+-------
+>>> import xgi
+>>> import random
+>>> n = 100
+>>> k1 = {i : random.randint(1, 100) for i in range(n)}
+>>> k2 = {i : sorted(k1.values())[i] for i in range(n)}
+>>> H = xgi.chung_lu_hypergraph(k1, k2)
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D43, D80, D81 and D83.

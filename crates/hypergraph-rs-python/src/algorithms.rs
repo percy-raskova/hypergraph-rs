@@ -75,7 +75,8 @@ fn resolve_node(h: &PyHypergraph, n: &Bound<'_, PyAny>) -> PyResult<String> {
     h.node_ids.get_key(n)?.ok_or_else(|| id_not_found(&repr))
 }
 
-/// `xgi.clique_eigenvector_centrality(H, tol=1e-6, max_iter=1000)` (`max_iter` extra; see module doc).
+#[doc = include_str!("../xgi-docs/clique_eigenvector_centrality.txt")]
+// `xgi.clique_eigenvector_centrality(H, tol=1e-6, max_iter=1000)` (`max_iter` extra; see module doc).
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, tol=1e-6, max_iter=1000))]
@@ -110,7 +111,8 @@ fn katz_centrality(
     node_f64_dict(py, m, &H.node_ids)
 }
 
-/// `xgi.clustering_coefficient(H)`.
+#[doc = include_str!("../xgi-docs/clustering_coefficient.txt")]
+// `xgi.clustering_coefficient(H)`.
 #[pyfunction]
 #[allow(non_snake_case)]
 fn clustering_coefficient(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResult<Py<PyDict>> {
@@ -121,7 +123,8 @@ fn clustering_coefficient(py: Python<'_>, H: PyRef<'_, PyHypergraph>) -> PyResul
     node_dict_int_zero_when(py, m, &H.node_ids, |_| no_edges)
 }
 
-/// `xgi.local_clustering_coefficient(H)`.
+#[doc = include_str!("../xgi-docs/local_clustering_coefficient.txt")]
+// `xgi.local_clustering_coefficient(H)`.
 #[pyfunction]
 #[allow(non_snake_case)]
 fn local_clustering_coefficient(
@@ -135,7 +138,8 @@ fn local_clustering_coefficient(
     })
 }
 
-/// `xgi.two_node_clustering_coefficient(H, kind="union")`.
+#[doc = include_str!("../xgi-docs/two_node_clustering_coefficient.txt")]
+// `xgi.two_node_clustering_coefficient(H, kind="union")`.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, kind="union"))]
@@ -522,7 +526,8 @@ pub(crate) fn simpliciality_measure<'py, N, E, M>(
     }
 }
 
-/// `xgi.edit_simpliciality(H, min_size=2, exclude_min_size=True)`.
+#[doc = include_str!("../xgi-docs/edit_simpliciality.txt")]
+// `xgi.edit_simpliciality(H, min_size=2, exclude_min_size=True)`.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, min_size=2, exclude_min_size=true))]
@@ -542,8 +547,9 @@ fn edit_simpliciality<'py>(
     )
 }
 
-/// `xgi.simplicial_edit_distance(H, min_size=2, exclude_min_size=True, normalize=True)`: with
-/// `normalize=False`, the number of missing subfaces as an exact `int`.
+#[doc = include_str!("../xgi-docs/simplicial_edit_distance.txt")]
+// `xgi.simplicial_edit_distance(H, min_size=2, exclude_min_size=True, normalize=True)`: with
+// `normalize=False`, the number of missing subfaces as an exact `int`.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, min_size=2, exclude_min_size=true, normalize=true))]
@@ -564,7 +570,8 @@ fn simplicial_edit_distance<'py>(
     )
 }
 
-/// `xgi.face_edit_simpliciality(H, min_size=2, exclude_min_size=True)`.
+#[doc = include_str!("../xgi-docs/face_edit_simpliciality.txt")]
+// `xgi.face_edit_simpliciality(H, min_size=2, exclude_min_size=True)`.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, min_size=2, exclude_min_size=true))]
@@ -584,7 +591,8 @@ fn face_edit_simpliciality<'py>(
     )
 }
 
-/// `xgi.mean_face_edit_distance(H, min_size=2, exclude_min_size=True, normalize=True)`.
+#[doc = include_str!("../xgi-docs/mean_face_edit_distance.txt")]
+// `xgi.mean_face_edit_distance(H, min_size=2, exclude_min_size=True, normalize=True)`.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, min_size=2, exclude_min_size=true, normalize=true))]
@@ -605,7 +613,8 @@ fn mean_face_edit_distance<'py>(
     )
 }
 
-/// `xgi.simplicial_fraction(H, min_size=2, exclude_min_size=True)`.
+#[doc = include_str!("../xgi-docs/simplicial_fraction.txt")]
+// `xgi.simplicial_fraction(H, min_size=2, exclude_min_size=True)`.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, min_size=2, exclude_min_size=true))]

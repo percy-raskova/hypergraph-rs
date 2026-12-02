@@ -1,0 +1,28 @@
+Add one edge with optional attributes.
+
+Parameters
+----------
+members : Iterable
+    An list or tuple (size 2) of iterables. The first entry contains the
+    elements of the tail and the second entry contains the elements
+    of the head.
+idx : hashable, default None
+    Id of the new edge. If None, a unique numeric ID will be created.
+**attr : dict, optional
+    Attributes of the new edge.
+
+See Also
+--------
+add_edges_from : Add a collection of edges.
+
+Examples
+--------
+
+Add edges with or without specifying an edge id.
+
+>>> import xgi
+>>> DH = xgi.DiHypergraph()
+>>> DH.add_edge(([1, 2, 3], [2, 3, 4]))
+>>> DH.add_edge(([3, 4], set()), idx='myedge')
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D7 and D65.
