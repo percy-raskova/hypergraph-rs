@@ -17,7 +17,7 @@ the register says:
   XGI's network is read from the `create_using` instance it filled.
 - D67: a `SimplicialComplex` filled from a DataFrame keeps the edge column's ids.
 - D68: `to_dihypergraph` reads a list or a dict into a `DiHypergraph`.
-- D69: `max_edge_order` and `cut_to_order` refuse a `DiHypergraph`.
+- D69: `max_edge_order` and `cut_to_order` count a directed edge's tail and head together.
 
 The views' sets of string ids iterate in XGI's order under every `PYTHONHASHSEED` (XGI hands out a
 copy of the stored set, and so does the library), so the face ids of a complex made from a
@@ -627,15 +627,14 @@ def test_cut_to_order_and_k_skeleton_follow_xgi(kind, seed, order):
         assert ours == theirs
 
 
-def test_cut_to_order_refuses_a_directed_hypergraph():
+def test_cut_to_order_cuts_a_directed_hypergraph():
     """D69: XGI reads each directed edge's {in, out} record as a two-member edge, so
-    `max_edge_order` is 1 whatever the edges, and `cut_to_order(D, 1)` keeps an edge of order 2."""
+    `max_edge_order` is 1 whatever the edges, and `cut_to_order(D, 1)` keeps an edge of order 2.
+    The library counts the edge's nodes, as `D.edges.order` does."""
     edges = [([1], [2, 3]), ([1], [2])]
     D = hr.DiHypergraph(edges)
-    with pytest.raises(TypeError):
-        hr.max_edge_order(D)
-    with pytest.raises(TypeError):
-        hr.cut_to_order(D, 1)
+    assert hr.max_edge_order(D) == 2
+    assert hr.cut_to_order(D, 1).edges.dimembers(dtype=dict) == {1: ({1}, {2})}
     X = xgi_real.DiHypergraph(edges)
     assert X.edges.order.asdict() == {0: 2, 1: 1}
     assert xgi_real.max_edge_order(X) == 1

@@ -268,8 +268,7 @@ def geometric(p, rng=None):
         # when p = 0
         return np.inf
 from ._hist import hist  # noqa: E402
-request_from_url = make_deferred("request_from_url")
-request_from_url_cached = make_deferred("request_from_url_cached")
+from ._http import request_from_url, request_from_url_cached  # noqa: E402
 from .tensor import pairwise_incidence, ttsv1, ttsv2  # noqa: E402
 
 class IDDict(dict):

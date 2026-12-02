@@ -337,12 +337,12 @@
       "xgi": "from_hyperedge_list or from_hyperedge_dict with create_using=None, which builds an undirected Hypergraph: to_dihypergraph([([1, 2], [3])]) raises TypeError('object is not iterable'), to_dihypergraph({'e': ([1], [2])}) raises XGIError('Invalid ebunch format'), and to_dihypergraph([[1, 2], [3]]) returns a Hypergraph with the edges {1, 2} and {3}."
     },
     {
-      "api": "max_edge_order(D) and cut_to_order(D, order) for a DiHypergraph D",
+      "api": "max_edge_order(D), is_possible_order(D, d) and cut_to_order(D, order) for a DiHypergraph D, and so the max_order of load_xgi_data and load_ahorn_data for a directed data set",
       "class": "upstream-bug",
       "id": "D69",
-      "ours": "TypeError(\"'DiHypergraph' object is not an instance of 'Hypergraph'\"): both take a Hypergraph or a SimplicialComplex.",
-      "reason": "The order of a directed edge is the size of its tail and head together, less one, as XGI's own D.edges.order gives it; a wrong maximum lets cut_to_order keep edges above the order asked for. A refusal is better than a wrong answer until directed versions are written. Found by the 2026-12-01 convert pass.",
-      "xgi": "max_edge_order reads each edge's {'in': ..., 'out': ...} record as a two-member edge, so it is 1 for any DiHypergraph with an edge: for DiHypergraph([([1], [2, 3]), ([1], [2])]), whose edge orders are 2 and 1, it is 1, and cut_to_order(D, 1) keeps both edges."
+      "ours": "A directed edge's order is the number of its nodes, tail and head together, less one, as D.edges.order gives it: DiHypergraph([([1, 2], [3]), ([1], [2]), ([4], [1, 2, 3])]) has max_edge_order 3, is_possible_order(D, 2) is True, and cut_to_order(D, 1) keeps only ([1], [2]). With no edges it is 0, or None with no nodes, as in XGI.",
+      "reason": "The order of a directed edge is the size of its tail and head together, less one, as XGI's own D.edges.order gives it; a wrong maximum lets cut_to_order keep edges above the order asked for. The other properties of a DiHypergraph (num_edges_order, unique_edge_sizes, density and the rest) count a directed edge's nodes in both libraries and run XGI's code. Found by the 2026-12-01 convert pass (it refused a DiHypergraph then); reworded by the 2026-12-01 online-loaders pass, which wrote the directed versions.",
+      "xgi": "max_edge_order reads each edge's {'in': ..., 'out': ...} record as a two-member edge, so it is 1 for any DiHypergraph with an edge: the same D has max_edge_order 1, is_possible_order(D, 2) is False, cut_to_order(D, 1) keeps every edge and cut_to_order(D, 2) raises XGIError, so max_order never trims a directed data set."
     },
     {
       "api": "utils.tensor.ttsv2(pair_dict, edge_dict, r, a, n) on its diagonal, and z_eigenvector_centrality (and H.nodes.z_eigenvector_centrality), which iterates it, for a hypergraph with edges smaller than its largest",
@@ -495,33 +495,27 @@
       "ours": "Lloyd's k-means from XGI's Forgy centroids: each centroid is its cluster's mean in every dimension, the loop stops when an assignment repeats the one before it, the empty clusters take the vectors farthest from their centroids, and k=1 labels every node 0. _kmeans([[0, 10], [0, 11], [10, 0], [11, 0]], 2) gives {0: 0, 1: 0, 2: 1, 3: 1} for every seed. spectral_clustering with k equal to the number of nodes uses the full eigendecomposition. The random draws, the first assignment, the numpy.int64 labels and the errors are XGI's.",
       "reason": "XGI's docstrings describe k-means and clusters that begin at 0, and raise only for more clusters than nodes; the code averages each cluster into a scalar and never updates its stopping test. The corrected algorithm keeps every random draw, so a Generator seed advances as in XGI. Found by the 2026-12-01 return-types pass.",
       "xgi": "Each centroid is np.mean of its cluster without an axis, one number on the diagonal; the stopping test compares with random initial labels that are never updated, so the loop runs max_iter rounds; k=1 labels every node 1; an empty cluster's centroid is NaN, with a RuntimeWarning. The same _kmeans gives {0: 0, 1: 1, 2: 0, 3: 1} for seed 0 and one cluster for seeds 1 and 2. spectral_clustering with k equal to the number of nodes raises TypeError from eigsh."
+    },
+    {
+      "api": "load_hypergraphx_data(dataset) and readwrite.hypergraphx_data._download(url, timeout=30, verify_ssl=True)",
+      "class": "upstream-bug",
+      "id": "D89",
+      "ours": "The data set is downloaded over a connection that checks the server's certificate and host name (ssl.create_default_context, with certifi's bundle when certifi is installed); a server whose certificate does not verify raises URLError 'Could not reach <url>: ...'. _download(url, verify_ssl=False) turns the check off, as XGI's default does.",
+      "reason": "An unverified connection lets anyone on the path substitute the data set, and a scientific result loaded that way cannot be trusted. The owner ruled on 2026-11-21 that certificates are checked by default, keeping XGI's switch to turn the check off. The catalog and the other loaders go through requests, which checks certificates in both libraries. Found by the 2026-12-01 online-loaders pass.",
+      "xgi": "_download defaults to verify_ssl=False and load_hypergraphx_data does not pass it, so every data set is downloaded over a connection that accepts any certificate (ssl._create_unverified_context)."
+    },
+    {
+      "api": "load_hypergraphx_data(dataset, edgetype) and readwrite.hypergraphx_data._load_hypergraph(jsondata, nodetype, edgetype) for an edge record whose id is falsy",
+      "class": "upstream-bug",
+      "id": "D90",
+      "ours": "An edge record keeps the id in its metadata whenever it has one: records with ids 1 and 0, in that order, give edges 1 and 0, and with edgetype=int the ids '1' and '0' give the same. A record without an id gets a fresh id, as in XGI.",
+      "reason": "The loader's job is to reproduce the data set's edge ids; an edge renamed by the truth test of its id is a different edge from the one the data set names. Found by the 2026-12-01 online-loaders pass.",
+      "xgi": "The id is tested for truth, so an id of 0 (or '0' cast by edgetype=int) is dropped and the edge gets a fresh id: the same records give edges 1 and 2."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",
   "exclusions": {
     "files": [
-      {
-        "class": "deferred-symbol",
-        "path": "readwrite/test_xgi_data.py",
-        "reason": "network reader load_xgi_data/download_xgi_data gated off (spec \u00a74.3)."
-      },
-      {
-        "class": "deferred-symbol",
-        "path": "readwrite/test_bigg_data.py",
-        "reason": "network: load_bigg_data is @pytest.mark.webtest/@slow and hits the BiGG server; its skipif (sys.version_info != (3,12) and not Linux) does NOT skip on the target Linux/py3.13 box (D7)."
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "later:online-loaders",
-        "path": "readwrite/test_ahorn_data.py",
-        "reason": "deferred: load_ahorn_data (online loader, certificates checked by default) is a plan of its own. Its module hypergraph_rs.readwrite.ahorn_data exists at XGI's import path, but exports the deferred stub."
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "later:online-loaders",
-        "path": "readwrite/test_hypergraphx_data.py",
-        "reason": "deferred: load_hypergraphx_data (online loader, certificates checked by default) is a plan of its own. Its module hypergraph_rs.readwrite.hypergraphx_data exists at XGI's import path, but exports the deferred stub."
-      },
       {
         "class": "out-of-scope",
         "path": "test_import_time.py",
@@ -529,10 +523,6 @@
       }
     ],
     "invisible_test_counts": {
-      "readwrite/test_ahorn_data.py": 18,
-      "readwrite/test_bigg_data.py": 3,
-      "readwrite/test_hypergraphx_data.py": 18,
-      "readwrite/test_xgi_data.py": 2,
       "test_import_time.py": 1
     },
     "tests": [
@@ -543,9 +533,9 @@
         "test": "test_uniform_configuration_model"
       },
       {
-        "class": "deferred-symbol",
+        "class": "env",
         "path": "linalg/test_matrix.py",
-        "reason": "network: calls load_xgi_data(dataset='email-enron'), gated off (spec \u00a74.3).",
+        "reason": "network: calls load_xgi_data('email-enron'), which downloads from raw.githubusercontent.com and zenodo.org. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses.",
         "test": "test_fix_649"
       },
       {
@@ -573,50 +563,70 @@
         "test": "test_iddict"
       },
       {
-        "class": "deferred-symbol",
-        "owner": "later:online-loaders",
-        "path": "utils/test_utilities.py",
-        "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
-        "test": "test_successful_requests"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "later:online-loaders",
-        "path": "utils/test_utilities.py",
-        "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
-        "test": "test_connection_error"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "later:online-loaders",
-        "path": "utils/test_utilities.py",
-        "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
-        "test": "test_http_error"
-      },
-      {
-        "class": "deferred-symbol",
-        "owner": "later:online-loaders",
-        "path": "utils/test_utilities.py",
-        "reason": "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own.",
-        "test": "test_invalid_mode"
-      },
-      {
         "class": "binding-gap",
         "path": "core/test_hypergraph.py",
         "reason": "the test mutates H._edge live (a binding returns snapshot copies, as in test_iddict); no task of the raise changes that. Task 14 adds cleanup(empties=) and tests it in test_xgi_1_1_additions.py.",
         "test": "test_cleanup_empties"
       },
       {
-        "class": "deferred-symbol",
+        "class": "env",
         "path": "algorithms/test_centrality.py",
-        "reason": "deferred: load_xgi_data (network reader, gated off) is called, as in test_fix_649. The skipif never skips on Linux, so the test runs and fails.",
+        "reason": "network: calls load_xgi_data('email-enron'), which downloads from raw.githubusercontent.com and zenodo.org; its skipif never skips on Linux. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses.",
         "test": "test_node_edge_centrality_xgi_data"
       },
       {
-        "class": "deferred-symbol",
+        "class": "env",
         "path": "algorithms/test_centrality.py",
-        "reason": "deferred: load_xgi_data (network reader, gated off) is called, as in test_fix_649. The skipif never skips on Linux, so the test runs and fails.",
+        "reason": "network: calls load_xgi_data('email-enron'), which downloads from raw.githubusercontent.com and zenodo.org; its skipif never skips on Linux. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses.",
         "test": "test_h_eigenvector_centrality_xgi_data"
+      },
+      {
+        "class": "env",
+        "path": "readwrite/test_xgi_data.py",
+        "reason": "network: @pytest.mark.webtest, downloads email-enron, the hyperbard collection and recipe-rec from raw.githubusercontent.com and zenodo.org. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses.",
+        "test": "test_load_xgi_data"
+      },
+      {
+        "class": "env",
+        "path": "readwrite/test_xgi_data.py",
+        "reason": "network: @pytest.mark.webtest, downloads email-enron and the hyperbard collection from raw.githubusercontent.com and zenodo.org. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses.",
+        "test": "test_download_xgi_data"
+      },
+      {
+        "class": "env",
+        "path": "readwrite/test_bigg_data.py",
+        "reason": "network: @pytest.mark.webtest, downloads models from bigg.ucsd.edu. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses.",
+        "test": "test_load_bigg_data"
+      },
+      {
+        "class": "env",
+        "path": "readwrite/test_bigg_data.py",
+        "reason": "network: @pytest.mark.webtest, downloads a model from bigg.ucsd.edu. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses.",
+        "test": "test_411"
+      },
+      {
+        "class": "env",
+        "path": "readwrite/test_bigg_data.py",
+        "reason": "network: @pytest.mark.webtest, downloads a model from bigg.ucsd.edu. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses.",
+        "test": "test_458"
+      },
+      {
+        "class": "env",
+        "path": "readwrite/test_ahorn_data.py",
+        "reason": "network: @pytest.mark.webtest, downloads the catalog and data sets from ahorn.rwth-aachen.de. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses.",
+        "test": "test_load_ahorn_data"
+      },
+      {
+        "class": "upstream-bug",
+        "path": "readwrite/test_ahorn_data.py",
+        "reason": "network, by an upstream test bug: the test patches hypergraph_rs.utils.request_from_url (xgi.utils.request_from_url upstream), but ahorn_data imports the name when it is imported, so the patch does not reach it and _get_dataset_data downloads AHORN's real catalog from ahorn.rwth-aachen.de. Measured on XGI 1.1, which makes the same request under the same patch. Skipped by the owner's decision of 2026-12-01 (network tests are skipped and the loaders verified by stubs); tests/ported/test_loaders_differential.py runs _get_dataset_data on both libraries with stubbed responses.",
+        "test": "test_get_dataset_data"
+      },
+      {
+        "class": "upstream-bug",
+        "path": "readwrite/test_ahorn_data.py",
+        "reason": "network, by an upstream test bug: the test patches hypergraph_rs.utils.request_from_url (xgi.utils.request_from_url upstream), but ahorn_data imports the name when it is imported, so the patch does not reach it and _get_dataset_data downloads AHORN's real catalog from ahorn.rwth-aachen.de. Measured on XGI 1.1, which makes the same request under the same patch. Skipped by the owner's decision of 2026-12-01 (network tests are skipped and the loaders verified by stubs); tests/ported/test_loaders_differential.py runs it on both libraries with stubbed responses, an unknown data set included.",
+        "test": "test_get_dataset_data_invalid_dataset"
       }
     ]
   },
@@ -839,6 +849,62 @@
       "site": "hypergraph_rs.drawing",
       "symbol": "draw_directed_dyads",
       "trigger": "any call in an environment without matplotlib installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, load_xgi_data is XGI's code and behaves as XGI's does, except that max_order trims a directed data set by its edges' orders (D69).",
+      "site": "hypergraph_rs.readwrite.xgi_data",
+      "symbol": "load_xgi_data",
+      "trigger": "any call in an environment without requests installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, download_xgi_data is XGI's code and behaves as XGI's does.",
+      "site": "hypergraph_rs.readwrite.xgi_data",
+      "symbol": "download_xgi_data",
+      "trigger": "any call in an environment without requests installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, load_ahorn_data is XGI's code and behaves as XGI's does, except that max_order trims a directed data set by its edges' orders (D69).",
+      "site": "hypergraph_rs.readwrite.ahorn_data",
+      "symbol": "load_ahorn_data",
+      "trigger": "any call in an environment without requests installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, load_bigg_data is XGI's code and behaves as XGI's does.",
+      "site": "hypergraph_rs.readwrite.bigg_data",
+      "symbol": "load_bigg_data",
+      "trigger": "any call in an environment without requests installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, load_hypergraphx_data is XGI's code and behaves as XGI's does, except that the download checks certificates (D89) and an edge id of 0 is kept (D90).",
+      "site": "hypergraph_rs.readwrite.hypergraphx_data",
+      "symbol": "load_hypergraphx_data",
+      "trigger": "any call in an environment without requests installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, request_from_url is XGI's code and behaves as XGI's does.",
+      "site": "hypergraph_rs.utils",
+      "symbol": "request_from_url",
+      "trigger": "any call in an environment without requests installed"
+    },
+    {
+      "class": "env",
+      "exception": "ImportError",
+      "reason": "hypergraph-rs makes requests an optional `online` extra, so this symbol imports and raises only when it makes a request, naming the extra. XGI 1.1 hard-depends on requests (Requires-Dist: requests>=2.0), so the same environment cannot host XGI at all. With requests installed, request_from_url_cached is XGI's code and behaves as XGI's does.",
+      "site": "hypergraph_rs.utils",
+      "symbol": "request_from_url_cached",
+      "trigger": "any call in an environment without requests installed"
     }
   ],
   "partial_symbols_status": "A measured, INCOMPLETE record. Absence from this list is NOT evidence a symbol is free of raising paths \u2014 it may simply be unmeasured. Every entry here was observed raising, in the environment its trigger names.",
@@ -875,7 +941,7 @@
     "dinodestat_func": "bound",
     "dispatch_many_stats": "bound",
     "dispatch_stat": "bound",
-    "download_xgi_data": "deferred",
+    "download_xgi_data": "bound-partial",
     "draw": "bound-partial",
     "draw_bipartite": "bound-partial",
     "draw_directed_dyads": "bound-partial",
@@ -928,10 +994,10 @@
     "largest_connected_component": "bound",
     "largest_connected_hypergraph": "bound",
     "line_vector_centrality": "bound",
-    "load_ahorn_data": "deferred",
-    "load_bigg_data": "deferred",
-    "load_hypergraphx_data": "deferred",
-    "load_xgi_data": "deferred",
+    "load_ahorn_data": "bound-partial",
+    "load_bigg_data": "bound-partial",
+    "load_hypergraphx_data": "bound-partial",
+    "load_xgi_data": "bound-partial",
     "local_clustering_coefficient": "bound",
     "max_edge_order": "bound",
     "mean_face_edit_distance": "bound",
@@ -962,8 +1028,8 @@
     "read_hif": "bound",
     "read_hif_collection": "bound",
     "read_incidence_matrix": "bound",
-    "request_from_url": "deferred",
-    "request_from_url_cached": "deferred",
+    "request_from_url": "bound-partial",
+    "request_from_url_cached": "bound-partial",
     "ring_lattice": "bound",
     "shortest_path_length": "bound",
     "shuffle_hyperedges": "bound",

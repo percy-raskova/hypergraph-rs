@@ -37,6 +37,9 @@ mpl = ["matplotlib>=3.7", "networkx>=3.2"]
 pandas = ["pandas>=2.1"]
 # to_graph, the bipartite graph pair, to_line_graph and to_encapsulation_dag.
 networkx = ["networkx>=3.2"]
+# The online data loaders (load_xgi_data, download_xgi_data, load_ahorn_data, load_bigg_data,
+# load_hypergraphx_data) and request_from_url, which request with requests as XGI does.
+online = ["requests>=2.31"]
 
 [tool.maturin]
 manifest-path = "crates/hypergraph-rs-python/Cargo.toml"

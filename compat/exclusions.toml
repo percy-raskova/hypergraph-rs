@@ -9,28 +9,6 @@
 # docs/superpowers/plans/2026-07-30-xgi-honest-gate-t0.md.)
 
 [[file_exclusion]]
-path = "readwrite/test_xgi_data.py"
-class = "deferred-symbol"
-reason = "network reader load_xgi_data/download_xgi_data gated off (spec §4.3)."
-
-[[file_exclusion]]
-path = "readwrite/test_bigg_data.py"
-class = "deferred-symbol"
-reason = "network: load_bigg_data is @pytest.mark.webtest/@slow and hits the BiGG server; its skipif (sys.version_info != (3,12) and not Linux) does NOT skip on the target Linux/py3.13 box (D7)."
-
-[[file_exclusion]]
-path = "readwrite/test_ahorn_data.py"
-class = "deferred-symbol"
-owner = "later:online-loaders"
-reason = "deferred: load_ahorn_data (online loader, certificates checked by default) is a plan of its own. Its module hypergraph_rs.readwrite.ahorn_data exists at XGI's import path, but exports the deferred stub."
-
-[[file_exclusion]]
-path = "readwrite/test_hypergraphx_data.py"
-class = "deferred-symbol"
-owner = "later:online-loaders"
-reason = "deferred: load_hypergraphx_data (online loader, certificates checked by default) is a plan of its own. Its module hypergraph_rs.readwrite.hypergraphx_data exists at XGI's import path, but exports the deferred stub."
-
-[[file_exclusion]]
 path = "test_import_time.py"
 class = "out-of-scope"
 reason = "asserts xgi package import-time budget; not a semantic conformance test."
@@ -44,8 +22,8 @@ reason = "divergence D30: core deviation, degree-sequence PARITY gap (documented
 [[test_exclusion]]
 path = "linalg/test_matrix.py"
 test = "test_fix_649"
-class = "deferred-symbol"
-reason = "network: calls load_xgi_data(dataset='email-enron'), gated off (spec §4.3)."
+class = "env"
+reason = "network: calls load_xgi_data('email-enron'), which downloads from raw.githubusercontent.com and zenodo.org. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses."
 
 [[test_exclusion]]
 path = "algorithms/test_centrality.py"
@@ -72,34 +50,6 @@ class = "binding-gap"
 reason = "deferred: `H._edge`/`H._node` return snapshot copies, not a live mutable reference into the binding's Rust-side store — `H._edge[None] = {1,2,3}` (expected to raise XGIError) and `del H._node[\"test\"]` (expected IDNotFound) mutate a throwaway dict instead. Same category as algorithms/test_properties.py::test_equal's `_net_attr` gap (Task 17 execution note) — a live-reference fix needs a custom mutable-mapping proxy type, out of scope for this pass."
 
 [[test_exclusion]]
-path = "utils/test_utilities.py"
-test = "test_successful_requests"
-class = "deferred-symbol"
-owner = "later:online-loaders"
-reason = "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own."
-
-[[test_exclusion]]
-path = "utils/test_utilities.py"
-test = "test_connection_error"
-class = "deferred-symbol"
-owner = "later:online-loaders"
-reason = "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own."
-
-[[test_exclusion]]
-path = "utils/test_utilities.py"
-test = "test_http_error"
-class = "deferred-symbol"
-owner = "later:online-loaders"
-reason = "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own."
-
-[[test_exclusion]]
-path = "utils/test_utilities.py"
-test = "test_invalid_mode"
-class = "deferred-symbol"
-owner = "later:online-loaders"
-reason = "deferred: request_from_url and request_from_url_cached (the online loaders, certificates checked by default) are a plan of their own."
-
-[[test_exclusion]]
 path = "core/test_hypergraph.py"
 test = "test_cleanup_empties"
 class = "binding-gap"
@@ -108,11 +58,59 @@ reason = "the test mutates H._edge live (a binding returns snapshot copies, as i
 [[test_exclusion]]
 path = "algorithms/test_centrality.py"
 test = "test_node_edge_centrality_xgi_data"
-class = "deferred-symbol"
-reason = "deferred: load_xgi_data (network reader, gated off) is called, as in test_fix_649. The skipif never skips on Linux, so the test runs and fails."
+class = "env"
+reason = "network: calls load_xgi_data('email-enron'), which downloads from raw.githubusercontent.com and zenodo.org; its skipif never skips on Linux. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses."
 
 [[test_exclusion]]
 path = "algorithms/test_centrality.py"
 test = "test_h_eigenvector_centrality_xgi_data"
-class = "deferred-symbol"
-reason = "deferred: load_xgi_data (network reader, gated off) is called, as in test_fix_649. The skipif never skips on Linux, so the test runs and fails."
+class = "env"
+reason = "network: calls load_xgi_data('email-enron'), which downloads from raw.githubusercontent.com and zenodo.org; its skipif never skips on Linux. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses."
+
+[[test_exclusion]]
+path = "readwrite/test_xgi_data.py"
+test = "test_load_xgi_data"
+class = "env"
+reason = "network: @pytest.mark.webtest, downloads email-enron, the hyperbard collection and recipe-rec from raw.githubusercontent.com and zenodo.org. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses."
+
+[[test_exclusion]]
+path = "readwrite/test_xgi_data.py"
+test = "test_download_xgi_data"
+class = "env"
+reason = "network: @pytest.mark.webtest, downloads email-enron and the hyperbard collection from raw.githubusercontent.com and zenodo.org. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses."
+
+[[test_exclusion]]
+path = "readwrite/test_bigg_data.py"
+test = "test_load_bigg_data"
+class = "env"
+reason = "network: @pytest.mark.webtest, downloads models from bigg.ucsd.edu. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses."
+
+[[test_exclusion]]
+path = "readwrite/test_bigg_data.py"
+test = "test_411"
+class = "env"
+reason = "network: @pytest.mark.webtest, downloads a model from bigg.ucsd.edu. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses."
+
+[[test_exclusion]]
+path = "readwrite/test_bigg_data.py"
+test = "test_458"
+class = "env"
+reason = "network: @pytest.mark.webtest, downloads a model from bigg.ucsd.edu. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses."
+
+[[test_exclusion]]
+path = "readwrite/test_ahorn_data.py"
+test = "test_load_ahorn_data"
+class = "env"
+reason = "network: @pytest.mark.webtest, downloads the catalog and data sets from ahorn.rwth-aachen.de. Skipped by the owner's decision of 2026-12-01: the gate does not depend on servers outside the repository (the cloud sessions cannot reach them), and the loader is XGI's code, and tests/ported/test_loaders_differential.py runs it on both libraries with the same stubbed responses."
+
+[[test_exclusion]]
+path = "readwrite/test_ahorn_data.py"
+test = "test_get_dataset_data"
+class = "upstream-bug"
+reason = "network, by an upstream test bug: the test patches hypergraph_rs.utils.request_from_url (xgi.utils.request_from_url upstream), but ahorn_data imports the name when it is imported, so the patch does not reach it and _get_dataset_data downloads AHORN's real catalog from ahorn.rwth-aachen.de. Measured on XGI 1.1, which makes the same request under the same patch. Skipped by the owner's decision of 2026-12-01 (network tests are skipped and the loaders verified by stubs); tests/ported/test_loaders_differential.py runs _get_dataset_data on both libraries with stubbed responses."
+
+[[test_exclusion]]
+path = "readwrite/test_ahorn_data.py"
+test = "test_get_dataset_data_invalid_dataset"
+class = "upstream-bug"
+reason = "network, by an upstream test bug: the test patches hypergraph_rs.utils.request_from_url (xgi.utils.request_from_url upstream), but ahorn_data imports the name when it is imported, so the patch does not reach it and _get_dataset_data downloads AHORN's real catalog from ahorn.rwth-aachen.de. Measured on XGI 1.1, which makes the same request under the same patch. Skipped by the owner's decision of 2026-12-01 (network tests are skipped and the loaders verified by stubs); tests/ported/test_loaders_differential.py runs it on both libraries with stubbed responses, an unknown data set included."

@@ -3,11 +3,7 @@
 from tools.count_tests import file_exclusion_test_counts
 
 EXPECTED_INVISIBLE: dict[str, int] = {
-    "readwrite/test_bigg_data.py": 3,
-    "readwrite/test_xgi_data.py": 2,
     "test_import_time.py": 1,
-    "readwrite/test_ahorn_data.py": 18,
-    "readwrite/test_hypergraphx_data.py": 18,
 }
 
 
@@ -24,9 +20,9 @@ def test_whole_file_exclusions_hide_a_known_number_of_tests() -> None:
 def test_invisible_total_is_pinned() -> None:
     """The denominator contribution: the invisible tests of every whole-file exclusion, counted with
     the library's own AST counter over XGI 1.1. The 2026-12-01 convert pass ported the six convert files
-    that were excluded whole (22 tests), so they run, and the 2026-12-01 drawing pass the two drawing files
-    (21 tests)."""
-    assert sum(EXPECTED_INVISIBLE.values()) == 42
+    that were excluded whole (22 tests), so they run, the 2026-12-01 drawing pass the two drawing files
+    (21 tests), and the 2026-12-01 online-loaders pass the four loader files (41 tests)."""
+    assert sum(EXPECTED_INVISIBLE.values()) == 1
 
 
 def test_no_file_exclusion_is_silently_empty():

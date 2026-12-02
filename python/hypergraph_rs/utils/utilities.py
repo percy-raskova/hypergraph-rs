@@ -21,6 +21,13 @@ from . import (  # noqa: F401
     subfaces,
     update_uid_counter,
 )
+from ._http import (  # noqa: F401 - XGI's private HTTP helpers, at XGI's import path
+    _HTTP_RETRY_ATTEMPTS,
+    _HTTP_RETRY_BACKOFF_SECONDS,
+    _backoff_for_attempt,
+    _get_with_retry,
+    _parse_response,
+)
 
 __all__ = [
     "IDDict",

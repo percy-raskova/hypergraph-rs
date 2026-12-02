@@ -20,6 +20,11 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Changed
 
+- **The network properties take a DiHypergraph, as in XGI.** `num_edges_order`, `max_edge_order`, `is_uniform`,
+  `is_possible_order`, `edge_neighborhood`, `degree_counts`, `degree_histogram`, `unique_edge_sizes`, `density`,
+  `incidence_density` and `cut_to_order` raised `TypeError` for a `DiHypergraph`; they now run XGI's code over its
+  stats and give XGI's answers, except that `max_edge_order` and `is_possible_order` count a directed edge's tail
+  and head together, where XGI counts its two sides and gives 1 for every DiHypergraph (D69 reworded).
 - **The drawing functions are XGI's code.** `draw`, `draw_nodes` and `draw_hyperedges` were the library's
   scene graph drawn with matplotlib (`draw_nodes` and `draw_hyperedges` were aliases of `draw`); they and the
   seven that were deferred now run XGI's `drawing/draw.py`, so each takes XGI's arguments, draws what XGI draws
@@ -136,7 +141,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 62 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 64 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -147,12 +152,13 @@ and the sampling helpers of `generators::rng`); they come first.
   a small p, an unknown HIF network type raises `XGIError`, `add_edges_from` keeps the counter past every id, an
   edge id `float()` refuses is accepted), D66 to D69 (the `to_*` functions return what they fill, a complex
   read from a DataFrame keeps the edge ids, `to_dihypergraph` of a list makes a `DiHypergraph`, `max_edge_order`
-  and `cut_to_order` refuse a `DiHypergraph`), D70 to D77 (the tensor centralities, listed under Added), D78 to
+  and `cut_to_order` count a directed edge's tail and head together), D70 to D77 (the tensor centralities, listed under Added), D78 to
   D84 (a block of probability 1 in the uniform SBM, `node_swap` in place, the Chung-Lu and DCSBM skip, tiny
   probabilities and large candidate counts, `shuffle_hyperedges` redraws a repeated edge, Chung-Lu's degenerate
   sequences, an edge size of 0), D85 (`density` with more possible edges than a float holds), D86 (with
   `min_size=0` the empty set is a missing subface once), D87 (a barycenter layout's phantom node never takes a
-  node's id) and D88 (spectral clustering's k-means is Lloyd's algorithm). D1-ripple (measured again on XGI's
+  node's id), D88 (spectral clustering's k-means is Lloyd's algorithm), D89 (`load_hypergraphx_data` checks
+  certificates) and D90 (a hypergraphx edge id of 0 is kept). D1-ripple (measured again on XGI's
   Laplacian code), D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
   `_node_attr` and `_edge_attr` are built on each access), D41, D47 (now `from_incidence_matrix` and the
@@ -165,7 +171,8 @@ and the sampling helpers of `generators::rng`); they come first.
   `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md`,
   `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md`, `2026-12-01-generators-parity.md`,
   `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md`, `2026-12-01-stat-caching.md`,
-  `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md`, `2026-12-01-return-types-parity.md` and `2026-12-01-drawing-parity.md`.
+  `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md`, `2026-12-01-return-types-parity.md`, `2026-12-01-drawing-parity.md` and
+  `2026-12-01-online-loaders-parity.md`.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
@@ -179,6 +186,11 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Added
 
+- **The online data loaders**: `load_xgi_data`, `download_xgi_data`, `load_ahorn_data`, `load_bigg_data`,
+  `load_hypergraphx_data`, `request_from_url` and `request_from_url_cached`, which were deferred stubs, are XGI's
+  code (`readwrite/*_data.py`, `utils/utilities.py`). They request with `requests`, an optional `online` extra;
+  without it each raises `ImportError` naming the extra. `load_hypergraphx_data` checks the server's certificate,
+  which XGI does not (D89), and keeps an edge id of 0, which XGI replaces (D90).
 - **`draw_simplices`, `draw_node_labels`, `draw_hyperedge_labels`, `draw_multilayer`, `draw_bipartite`,
   `draw_undirected_dyads` and `draw_directed_dyads`**, which were deferred stubs.
 - **`degree_assortativity(exact=False)`**, XGI's default, which raised `NotImplementedError`, and
