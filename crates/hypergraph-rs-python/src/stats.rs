@@ -402,6 +402,84 @@ fn _stat_average_neighbor_degree<'py>(
     Ok(out)
 }
 
+/// The network a local measure reads: the shape of the network, without attributes.
+type ShapeNetwork =
+    hypergraph_rs::Hypergraph<serde_json::Value, serde_json::Value, serde_json::Value>;
+
+/// The positions of a network's nodes and edges, and its empty edges, read once for
+/// [`local_subhypergraph`].
+struct NetworkOrder {
+    node_pos: std::collections::HashMap<String, usize>,
+    edge_pos: std::collections::HashMap<String, usize>,
+    empty_edges: Vec<String>,
+}
+
+impl NetworkOrder {
+    fn of(h: &ShapeNetwork) -> Self {
+        let edge_ids = h.edge_ids();
+        let empty_edges = edge_ids
+            .iter()
+            .filter(|e| h.members(e).is_some_and(|m| m.is_empty()))
+            .cloned()
+            .collect();
+        Self {
+            node_pos: h
+                .node_ids()
+                .into_iter()
+                .enumerate()
+                .map(|(i, n)| (n, i))
+                .collect(),
+            edge_pos: edge_ids
+                .into_iter()
+                .enumerate()
+                .map(|(i, e)| (e, i))
+                .collect(),
+            empty_edges,
+        }
+    }
+}
+
+/// The network `subhypergraph(h, Some(nodes), None, true)` gives, built from the edges of
+/// `nodes` rather than from a pass over the whole network: the nodes (each a node of `h`), and
+/// the edges whose members are all among them, the empty edges included as in XGI, each in
+/// `h`'s order and with `h`'s member order. Each node's local measure reads one, so the
+/// stat costs the nodes' neighborhoods, not the nodes times the network.
+fn local_subhypergraph(
+    h: &ShapeNetwork,
+    nodes: &HashSet<String>,
+    order: &NetworkOrder,
+) -> ShapeNetwork {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut kept: Vec<(usize, String, Vec<String>)> = order
+        .empty_edges
+        .iter()
+        .map(|e| (order.edge_pos[e], e.clone(), Vec::new()))
+        .collect();
+    for n in nodes {
+        for e in h.memberships(n).unwrap_or_default() {
+            if seen.contains(&e) {
+                continue;
+            }
+            seen.insert(e.clone());
+            let members = h.members(&e).unwrap_or_default();
+            if members.iter().all(|m| nodes.contains(m)) {
+                kept.push((order.edge_pos[&e], e, members));
+            }
+        }
+    }
+    kept.sort_unstable_by_key(|(pos, _, _)| *pos);
+    let mut sorted: Vec<&String> = nodes.iter().collect();
+    sorted.sort_unstable_by_key(|n| order.node_pos[*n]);
+    let mut sub = ShapeNetwork::new();
+    for n in sorted {
+        sub.add_node(n, serde_json::Value::Null);
+    }
+    for (_, e, members) in kept {
+        let _ = sub.add_edge(members, Some(e), serde_json::Value::Null);
+    }
+    sub
+}
+
 /// `local_simplicial_fraction`, `local_edit_simpliciality` and `local_face_edit_simpliciality`:
 /// the measure `which` of the subhypergraph induced by each node and its neighbors, of XGI's
 /// type (an `int` 1 for a face edit simpliciality with no face to measure); NaN for a node
@@ -424,6 +502,7 @@ fn _stat_local_simpliciality<'py>(
     }
     let h = Net::undirected(net)?;
     let shape = crate::attrs::shape_network(&h.inner);
+    let order = NetworkOrder::of(&shape);
     let out = PyDict::new(py);
     for (obj, core) in resolve(&h.node_ids, |c| h.inner.has_node(c), bunch)? {
         let mut nbrs = neighbors(&h, &core);
@@ -431,10 +510,7 @@ fn _stat_local_simpliciality<'py>(
             pyo3::types::PyFloat::new(py, f64::NAN).into_any()
         } else {
             nbrs.insert(core);
-            // `subhypergraph` keeps the network's own node and edge order, whatever the order
-            // of `nodes`.
-            let nodes: Vec<String> = nbrs.into_iter().collect();
-            let sub = hypergraph_rs::subhypergraph(&shape, Some(&nodes), None, true);
+            let sub = local_subhypergraph(&shape, &nbrs, &order);
             crate::algorithms::simpliciality_measure(
                 py,
                 &sub,

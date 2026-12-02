@@ -193,6 +193,14 @@ and the sampling helpers of `generators::rng`); they come first.
   `index_to_edge_prod` take a `u128` index, and `comb_u128` gives an exact binomial or `None`, so a sampler can
   index more than 2^64 candidates (D81). `comb` still saturates at `u64::MAX`.
 - **`uniform_erdos_renyi_model` with an edge size of 0** raises (D84).
+- **The local simpliciality stats cost each node's neighborhood, not the whole network.**
+  `local_simplicial_fraction`, `local_edit_simpliciality` and `local_face_edit_simpliciality` built each node's
+  local subhypergraph with a pass over every node and edge; they now build it from the neighborhood's own edges,
+  in the same order, so the values are unchanged bit for bit. On 3,000 random edges over 3,000 nodes each takes
+  about 0.1 s, where it took 5.3 s (XGI takes 0.3 s on 500).
+- **The scene-graph layouts look up member positions through an index.** `spring_layout`,
+  `hyperedge_aware_layout`, `bipartite_layout` and `radial_layout` (and `H.render()`) scanned the node list for
+  each member of each hyperedge; the positions they return are unchanged.
 - **Dependency floors are honest.** The lowest versions `Cargo.toml` allowed did not resolve, build or pass
   the tests. The floors are now `indexmap` 2.13, `serde` 1.0.228, `serde_json` 1.0.85, `thiserror` 2.0.12 and
   `sprs` 0.11.4. With the newest versions, which Cargo picks by default, nothing changes. CI now builds and

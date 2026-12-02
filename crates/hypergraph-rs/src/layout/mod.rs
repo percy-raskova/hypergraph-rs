@@ -84,6 +84,17 @@ pub struct LayoutResult {
     pub bounding_box: (f64, f64, f64, f64),
 }
 
+/// Each node's position in `positions`, looked up through an index built once, so placing the
+/// hyperedges costs their members, not their members times the nodes. A node not in
+/// `positions` sits at the origin.
+pub(crate) fn position_lookup(
+    positions: &[(String, (f64, f64))],
+) -> impl Fn(&str) -> (f64, f64) + '_ {
+    let index: std::collections::HashMap<&str, (f64, f64)> =
+        positions.iter().map(|(n, p)| (n.as_str(), *p)).collect();
+    move |id| index.get(id).copied().unwrap_or((0.0, 0.0))
+}
+
 /// Fold node positions + geometry extents into a bounding box
 /// (min_x, min_y, max_x, max_y). Empty input yields the zero box.
 pub(crate) fn bounding_box_of(

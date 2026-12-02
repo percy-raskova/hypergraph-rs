@@ -2,7 +2,7 @@
 
 use crate::core::hypergraph::Hypergraph;
 
-use super::{bounding_box_of, BipartiteAlign, HyperedgeGeometry, LayoutResult};
+use super::{bounding_box_of, position_lookup, BipartiteAlign, HyperedgeGeometry, LayoutResult};
 use std::f64::consts::PI;
 
 /// Evenly spread index `i` of `count` items into [0, 1]; a single item sits at
@@ -36,13 +36,7 @@ pub fn bipartite_layout<N, E, M>(h: &Hypergraph<N, E, M>, align: BipartiteAlign)
         .map(|(i, id)| (id.clone(), orient(0.0, spread(node_ids.len(), i))))
         .collect();
 
-    let pos_of = |id: &str| -> (f64, f64) {
-        node_positions
-            .iter()
-            .find(|(n, _)| n == id)
-            .map(|(_, p)| *p)
-            .unwrap_or((0.0, 0.0))
-    };
+    let pos_of = position_lookup(&node_positions);
 
     let edge_geometries: Vec<(String, HyperedgeGeometry)> = edge_ids
         .iter()
@@ -77,6 +71,7 @@ pub fn bipartite_layout<N, E, M>(h: &Hypergraph<N, E, M>, align: BipartiteAlign)
         })
         .collect();
 
+    drop(pos_of);
     let bounding_box = bounding_box_of(&node_positions, &edge_geometries);
     LayoutResult {
         node_positions,
@@ -112,13 +107,7 @@ pub fn radial_layout<N, E, M>(h: &Hypergraph<N, E, M>, rings: usize) -> LayoutRe
         })
         .collect();
 
-    let pos_of = |id: &str| -> (f64, f64) {
-        node_positions
-            .iter()
-            .find(|(nn, _)| nn == id)
-            .map(|(_, p)| *p)
-            .unwrap_or((0.0, 0.0))
-    };
+    let pos_of = position_lookup(&node_positions);
 
     let edge_geometries: Vec<(String, HyperedgeGeometry)> = h
         .edge_ids()
@@ -155,6 +144,7 @@ pub fn radial_layout<N, E, M>(h: &Hypergraph<N, E, M>, rings: usize) -> LayoutRe
         })
         .collect();
 
+    drop(pos_of);
     let bounding_box = bounding_box_of(&node_positions, &edge_geometries);
     LayoutResult {
         node_positions,
