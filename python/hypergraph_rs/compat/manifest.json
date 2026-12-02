@@ -17,12 +17,12 @@
       "xgi": "Each edge's members in the iteration order of its member set: [(1, 0), (2, 0), (3, 0)]. For str ids that order changes with PYTHONHASHSEED. to_bipartite_pandas_dataframe goes node by node, each node's edges in the order of its membership set: the same hypergraph starts with [1, 'z'], [1, 'x'] under PYTHONHASHSEED=2 and with [1, 'x'], [1, 'z'] under PYTHONHASHSEED=0."
     },
     {
-      "api": "Hypergraph/DiHypergraph add_node, add_nodes_from, add_edge, add_edges_from; SimplicialComplex add_node, add_simplices_from \u2014 a None id",
-      "class": "divergence",
+      "api": "Adding an id XGI refuses (None, or an unhashable object): add_node, add_nodes_from, add_edge, add_edges_from, add_node_to_edge and update of Hypergraph, DiHypergraph and SimplicialComplex, add_simplex, add_simplices_from, and the constructors",
+      "class": "upstream-bug",
       "id": "D7",
-      "ours": "None is stringified to the core key \"None\" and silently accepted as a node.",
-      "reason": "Missing shape validation at the binding boundary (the Phase-7 obligation D7 assigns to the binding). Re-measured 2026-11-30 against XGI 1.1 on 10 entry points: 9 diverge as above; SimplicialComplex.add_simplex agrees (ValueError on both). idx=None correctly means auto-assign on both.",
-      "xgi": "IDDict.__setitem__ raises XGIError('None cannot be a node or edge'). SimplicialComplex.add_simplex raises ValueError on both sides."
+      "ours": "XGI's error: XGIError('None cannot be a node or edge'), add_simplex's ValueError('None cannot be a node'), add_edges_from's 'Invalid ebunch format' for an unhashable member, or Python's TypeError for an unhashable id. The edge, directed edge or simplex refused is not added at all: none of its members is added, its id is not taken and no automatic id is spent. The items of a bunch before it stay added, as in XGI. H.add_edge([1, None, 2]) on an empty Hypergraph raises and leaves it empty, and the next add_edge([3]) gets the id 0.",
+      "reason": "An error that leaves part of an edge behind breaks the network: an edge can hold a member that is no node, and XGI's own calls then fail on it (after H.add_edges_from([[1], [2, None]]), remove_edge(1) raises IDNotFound('ID None not found'), incidence_matrix(H) KeyError(None) and H.copy() IDNotFound('ID 1 not found')). Refusing the whole edge keeps every member a node. Until the 2026-12-02 id-validation pass the library accepted None as an id, where XGI refuses it.",
+      "xgi": "The same errors, raised after the edge is stored part-way: H.add_edge([1, None, 2]) leaves an empty edge 0, so add_edge([3]) gets the id 1; H.add_edges_from([[1], [2, None]]) leaves the edge 1 = {2, None}, whose None is no node; DiHypergraph.add_edge(([1], [[2]])) leaves the node 1 and an edge 0 with the tail {1}; SimplicialComplex.add_simplices_from([[1, None]]) leaves the simplex {1, None}."
     },
     {
       "api": "DiHypergraph.remove_node(n, strong=True) / remove_nodes_from(..., strong=True)",
@@ -723,9 +723,7 @@
       "utils.trie",
       "utils.utilities"
     ],
-    "missing": [
-      "skill"
-    ],
+    "missing": [],
     "resolved": [
       "algorithms",
       "algorithms.assortativity",
@@ -782,6 +780,7 @@
       "readwrite.hypergraphx_data",
       "readwrite.incidence",
       "readwrite.xgi_data",
+      "skill",
       "stats",
       "stats.diedgestats",
       "stats.dinodestats",

@@ -8,38 +8,32 @@
 use indexmap::IndexMap;
 use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyString, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySet, PyString, PyTuple};
 use pyo3::PyTraverseError;
+
+use crate::errors::xgi_error;
+
+/// XGI's `IDDict.__setitem__` message for a `None` id.
+const NONE_ID: &str = "None cannot be a node or edge";
 use serde_json::Value;
 use std::hash::{Hash, Hasher};
 
-/// A hashable, `Eq` canonical identity for a Python hashable object.
-/// Compared by Python hash AND repr — distinguishes `1` from `"1"` from `(1,)`.
+/// A hashable, `Eq` canonical identity for a Python hashable object: its Python hash and the
+/// object, compared with Python's `==`, as a `dict` key is. Distinguishes `1` from `"1"` from `(1,)`.
 pub struct PyKey {
     pub obj: Py<PyAny>,
     hash: isize,
-    repr: String,
 }
 
 impl PyKey {
     pub fn new(obj: &Bound<'_, PyAny>) -> PyResult<Self> {
-        // hash() raises TypeError for unhashable objects — XGI's `[1,2,3] not in H`
-        // TypeError path (tests/core/test_hypergraph.py:70).
-        let hash = obj.hash()?;
-        let repr = obj.repr()?.to_string();
+        // An unhashable object raises the TypeError Python raises for it as a `dict` key, as
+        // XGI's ids are (tests/core/test_hypergraph.py:70).
+        let hash = obj.hash().map_err(|e| unhashable_error(obj, false, e))?;
         Ok(Self {
             obj: obj.clone().unbind(),
             hash,
-            repr,
         })
-    }
-
-    fn hash_raw(&self) -> isize {
-        self.hash
-    }
-
-    fn repr_raw(&self) -> String {
-        self.repr.clone()
     }
 }
 impl PartialEq for PyKey {
@@ -65,6 +59,20 @@ impl Hash for PyKey {
     fn hash<H: Hasher>(&self, s: &mut H) {
         self.hash.hash(s);
     }
+}
+
+/// The error Python raises for the unhashable `obj` as a `dict` key, or with `as_set_element` as
+/// a `set` element: from Python 3.14 on its message names the container ("cannot use 'list' as a
+/// dict key (unhashable type: 'list')"), where `hash()` says only "unhashable type: 'list'".
+/// `fallback` when the container takes `obj` after all. Only the error path pays for it.
+pub fn unhashable_error(obj: &Bound<'_, PyAny>, as_set_element: bool, fallback: PyErr) -> PyErr {
+    let py = obj.py();
+    let refused = if as_set_element {
+        PySet::empty(py).and_then(|s| s.add(obj))
+    } else {
+        PyDict::new(py).contains(obj).map(drop)
+    };
+    refused.err().unwrap_or(fallback)
 }
 
 /// The decimal of the integer `obj` equals in Python (`int(obj)` when `obj == int(obj)`), for an
@@ -146,11 +154,52 @@ impl PyIdMap {
         format!("__id{n}")
     }
 
-    /// Intern a Python ID → (existing or new) core key. Collision-safe, bounded.
+    /// The key of `obj` as an id to store. XGI's `IDDict.__setitem__` refuses `None`
+    /// (`XGIError("None cannot be a node or edge")`), and an unhashable object is a `TypeError`.
+    pub fn admit(obj: &Bound<'_, PyAny>) -> PyResult<PyKey> {
+        if obj.is_none() {
+            return Err(xgi_error(NONE_ID));
+        }
+        PyKey::new(obj)
+    }
+
+    /// The keys of `objs` as ids to store, or the first refusal ([`Self::admit`]). Every object
+    /// is hashed before any is checked for `None`, as XGI casts an edge's members to a set before
+    /// it stores any of them.
+    pub fn admit_all(objs: &[Bound<'_, PyAny>]) -> PyResult<Vec<PyKey>> {
+        let keys = objs.iter().map(PyKey::new).collect::<PyResult<Vec<_>>>()?;
+        if objs.iter().any(|o| o.is_none()) {
+            return Err(xgi_error(NONE_ID));
+        }
+        Ok(keys)
+    }
+
+    /// Intern a Python ID → (existing or new) core key. Collision-safe, bounded. `None` and an
+    /// unhashable object are refused ([`Self::admit`]) and leave the map as it was.
     pub fn intern(&mut self, obj: &Bound<'_, PyAny>) -> PyResult<String> {
-        let key = PyKey::new(obj)?;
+        let key = Self::admit(obj)?;
+        Ok(self.intern_key(key, obj))
+    }
+
+    /// Intern every one of `objs`, or, when one of them is refused ([`Self::admit`]), none of
+    /// them: the ids of an edge are checked before any is stored, so an edge refused for one of
+    /// its members leaves no id behind that names no node (`1 in H` would be `True`).
+    pub fn intern_all(&mut self, objs: &[Bound<'_, PyAny>]) -> PyResult<Vec<String>> {
+        let keys = Self::admit_all(objs)?;
+        Ok(self.intern_admitted(keys, objs))
+    }
+
+    /// Intern `objs` by the keys [`Self::admit_all`] gave for them.
+    pub fn intern_admitted(&mut self, keys: Vec<PyKey>, objs: &[Bound<'_, PyAny>]) -> Vec<String> {
+        keys.into_iter()
+            .zip(objs)
+            .map(|(key, obj)| self.intern_key(key, obj))
+            .collect()
+    }
+
+    fn intern_key(&mut self, key: PyKey, obj: &Bound<'_, PyAny>) -> String {
         if let Some(k) = self.to_key.get(&key) {
-            return Ok(k.clone());
+            return k.clone();
         }
         let mut core = self.canonical(obj);
         let mut bump = 0u64;
@@ -163,7 +212,7 @@ impl PyIdMap {
         }
         self.to_key.insert(key, core.clone());
         self.from_key.insert(core.clone(), obj.clone().unbind());
-        Ok(core)
+        core
     }
 
     /// Bind a Python object to a SPECIFIC, already-known core key — unlike [`Self::intern`],
@@ -208,8 +257,7 @@ impl PyIdMap {
                     (
                         PyKey {
                             obj: k.obj.clone_ref(py),
-                            hash: k.hash_raw(),
-                            repr: k.repr_raw(),
+                            hash: k.hash,
                         },
                         v.clone(),
                     )

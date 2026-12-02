@@ -48,6 +48,8 @@ VIEW_QUERIES_DOC = EVIDENCE_DIR / "2026-12-02-view-queries-parity.md"
 """The 2026-12-02 view-queries pass: the text of the entries it reworded or added. It wins over PASS_DOC (D40)."""
 CONNECTIVITY_DOC = EVIDENCE_DIR / "2026-12-02-directed-connectivity-parity.md"
 """The 2026-12-02 directed-connectivity pass: the text of the entries it added."""
+ID_VALIDATION_DOC = EVIDENCE_DIR / "2026-12-02-id-validation-parity.md"
+"""The 2026-12-02 id-validation pass: the text of the entry it reworded. It wins over PASS_DOC (D7)."""
 
 RETIRED = {
     "D2", "D3", "D4", "D11", "D14", "D17", "D20", "D21", "D22", "D23", "D24", "D25", "D26", "D28", "D29",
@@ -180,6 +182,7 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(LOADERS_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(VIEW_QUERIES_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(CONNECTIVITY_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(ID_VALIDATION_DOC)})
     mismatches = []
     shipped_ids = set()
     # Bounded: one pass over the 67 shipped entries.
@@ -303,3 +306,8 @@ def test_the_view_queries_pass_names_every_entry_it_touched() -> None:
 def test_the_directed_connectivity_pass_names_every_entry_it_touched() -> None:
     """The 2026-12-02 directed-connectivity pass added D92 and D93, and reworded or retired nothing."""
     assert {e["id"] for e in _evidence_entries(CONNECTIVITY_DOC)} == {"D92", "D93"}
+
+
+def test_the_id_validation_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-02 id-validation pass reworded D7, and added or retired nothing."""
+    assert {e["id"] for e in _evidence_entries(ID_VALIDATION_DOC)} == {"D7"}

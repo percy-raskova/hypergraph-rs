@@ -617,12 +617,10 @@ def test_none_cannot_be_a_new_node_of_add_simplex_or_the_dict_form():
     with pytest.raises(ValueError, match="None cannot be a node"):
         S.add_simplices_from({"a": [None, 1]})
     assert list(S.nodes) == [] and list(S.edges) == [] and S._edge_uid == 0
-    # the list forms add their nodes inline and accept None
-    S.add_simplices_from([[None, 1]])
-    assert None in S.nodes
-    # None is a node now: add_simplex raises nothing
-    S.add_simplex([None, 2])
-    assert 2 in S.nodes
+    # the list forms refuse None as XGI's IDDict does; the simplex is not added at all (D7)
+    with pytest.raises(xgi.exception.XGIError, match="None cannot be a node or edge"):
+        S.add_simplices_from([[None, 1]])
+    assert list(S.nodes) == [] and list(S.edges) == [] and S._edge_uid == 0
 
 
 def _with_empty_edge(cls):

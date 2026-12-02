@@ -25,10 +25,7 @@ from hypergraph_rs.core.views import IDView  # noqa: E402
 
 # XGI modules not yet at their path here, each with the reason. A module added later must leave
 # this table, or the test that the table is exact fails.
-PENDING = {
-    "xgi.skill": "XGI's agent skill (SKILL.md); written once the drawing and layout functions it "
-    "documents are bound, so that every snippet in it runs",
-}
+PENDING = {}
 
 XGI_MODULES = sorted(m.name for m in pkgutil.walk_packages(xgi_real.__path__, "xgi."))
 PORTED = [n for n in XGI_MODULES if n not in PENDING]

@@ -678,6 +678,9 @@ impl PyHypergraph {
         node: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
         self.frozen_check()?;
+        // Both ids are checked before either is stored: XGI stores a new edge before it refuses
+        // a `None` node, and leaves the edge behind empty (D7).
+        PyIdMap::admit(node)?;
         let ecore = self.edge_ids.intern(edge)?;
         let ncore = self.node_ids.intern(node)?;
         self.inner
@@ -1527,18 +1530,19 @@ impl PyHypergraph {
 
         if let Some(idx) = idx_obj {
             if self.edge_ids.get_key(idx)?.is_some() {
-                let set = PySet::new(py, &member_pyobjs)?;
+                // XGI's `add_edge` prints `set(members)`; its `add_edges_from` prints the members
+                // as given, and ends with a period.
                 let msg = if warn_with_period {
                     format!(
                         "uid {} already exists, cannot add edge {}.",
                         idx.str()?,
-                        set.repr()?
+                        members_obj.str()?
                     )
                 } else {
                     format!(
                         "uid {} already exists, cannot add edge {}",
                         idx.str()?,
-                        set.repr()?
+                        PySet::new(py, &member_pyobjs)?.str()?
                     )
                 };
                 warn_user(py, &msg)?;
@@ -1546,10 +1550,22 @@ impl PyHypergraph {
             }
         }
 
-        let mut core_members = Vec::new();
-        for m in &member_pyobjs {
-            core_members.push(self.node_ids.intern(m)?);
+        // The edge is added whole or not at all: its members and id are checked before any is
+        // stored. XGI stores the edge before it refuses a `None` member, and leaves it behind
+        // with the members before that one (D7). An unhashable member is XGI's
+        // `XGIError("Invalid ebunch format")` in `add_edges_from` (the bulk forms, which warn with
+        // a period); `add_edge` raised `set(members)`'s own error above.
+        let keys = PyIdMap::admit_all(&member_pyobjs).map_err(|e| {
+            if warn_with_period && e.is_instance_of::<pyo3::exceptions::PyTypeError>(py) {
+                xgi_error("Invalid ebunch format")
+            } else {
+                e
+            }
+        })?;
+        if let Some(idx) = idx_obj {
+            PyIdMap::admit(idx)?;
         }
+        let core_members = self.node_ids.intern_admitted(keys, &member_pyobjs);
         let requested_core = match idx_obj {
             Some(o) => Some(self.edge_ids.intern(o)?),
             None => None,
