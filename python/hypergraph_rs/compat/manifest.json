@@ -543,6 +543,14 @@
       "ours": "'Invalid ebunch format': XGIError for a Hypergraph, ValueError for a DiHypergraph and a SimplicialComplex, as each class refuses other bunches. Hypergraph().add_edges_from([[(1,), 2, 3, 4]]) and DiHypergraph().add_edges_from([(([1], [2]),)]) raise it. DiHypergraph({0: {'in': {1}, 'out': {2}}}) raises TypeError('Directed edge must be a list or tuple!').",
       "reason": "An UnboundLocalError, an IndexError or a KeyError(0) names XGI's internals, not what is wrong with the input. Found by the 2026-12-02 internal-dicts pass, which made every other first item read as XGI reads it.",
       "xgi": "No format flag is set and the loop reads a variable it never assigned: UnboundLocalError(\"cannot access local variable 'idx' where it is not associated with a value\"), with 'members' for a SimplicialComplex. A DiHypergraph's first item of one element raises IndexError('list index out of range'), and a dict of its own {'in': ..., 'out': ...} records KeyError(0)."
+    },
+    {
+      "api": "hypergraph_rs.core.views.NodeView, EdgeView, DiNodeView and DiEdgeView: the constructor, and pickling or copying a view or a stat",
+      "class": "upstream-bug",
+      "id": "D98",
+      "ours": "NodeView(H, bunch=None) and its siblings make XGI's view, the bunch read once and in its order. An id H does not hold raises IDNotFound('IDs {...} not in the hypergraph'), as H.nodes(bunch) does, a repeated id is held once, and an H of another class raises TypeError. A view or a stat pickles, copies and deep-copies; a network's own view comes back as the copy's own view (copy.copy(H.nodes) is H.nodes), any other as a view of the copied network over the same ids. Python names the classes by their module in its own errors: 'hypergraph_rs.core.views.NodeView' object is not reversible.",
+      "reason": "A view is a set of ids of its network, so an id the network does not hold and a repeated id make no view; IDView's docstring says it raises for ids that are not the network's. XGI writes __getstate__ and __setstate__ so that a view pickles, and only the missing key stops it. Found by the 2026-12-02 view-pickling pass.",
+      "xgi": "The constructor keeps the bunch as given, so NodeView(H, ['missing']) holds an id that fails when read and NodeView(H, [1, 1]) has length 2. pickle.loads(pickle.dumps(H.nodes)), copy.copy(H.nodes) and copy.deepcopy(H.nodes) raise KeyError('_id_kind'), as do pickling and deep-copying a stat: IDView.__setstate__ reads _id_kind, which __getstate__ never writes."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",

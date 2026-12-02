@@ -141,7 +141,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 68 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 69 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -161,7 +161,8 @@ and the sampling helpers of `generators::rng`); they come first.
   certificates), D90 (a hypergraphx edge id of 0 is kept), D91 (`maximal` with an empty edge), D92 (the connected functions
   take a DiHypergraph), D93 (`subhypergraph` of a DiHypergraph), D94 (`is_possible_order` of a network with no
   nodes), D95 (`uniform_configuration_model` leaves `k` as given and refuses a degree that is no count), D96
-  (attribute dicts are plain dicts, not XGI's id dicts) and D97 (a bunch whose first item fits no format). D1-ripple (measured again on XGI's
+  (attribute dicts are plain dicts, not XGI's id dicts), D97 (a bunch whose first item fits no format) and D98
+  (the view classes' constructor, and views and stats pickle). D1-ripple (measured again on XGI's
   Laplacian code), D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
   `_node_attr` and `_edge_attr` are live mappings over the network, listed under Fixed), D41, D47 (now `from_incidence_matrix` and the
@@ -226,6 +227,12 @@ and the sampling helpers of `generators::rng`); they come first.
   assistant the library (XGI's skill, adapted, with where the library differs from XGI and how to read the
   divergence register from Python), and `SKILL_DIR` and `SKILL_FILE` locate it. Every Python snippet in it
   runs in the test suite (`tests/test_skill.py`), and the release wheel is checked to hold it.
+- **The view classes take XGI's constructor, and views and stats pickle and copy.** `NodeView(H, bunch=None)`,
+  `EdgeView`, `DiNodeView` and `DiEdgeView` (in `hypergraph_rs.core.views`, as in XGI) could not be called; they
+  now make XGI's view, in the bunch's order. A view or a stat pickles, copies and deep-copies, and a view copied
+  with its network is the copy's own view; XGI's raise `KeyError('_id_kind')`. An id the network does not hold
+  raises `IDNotFound` and a repeated id is held once, where XGI keeps both (D98). A filter of a view made this
+  way lists its ids in the network's order, as XGI's `from_view` does.
 - **`help()` shows XGI's docstrings for the functions and methods bound from Rust.** The 97 public functions
   and methods written in Rust (the network classes' methods, the generators, the readers and writers and the
   rest) had one-line notes for docstrings; each now carries XGI 1.1's docstring, with its parameters and
