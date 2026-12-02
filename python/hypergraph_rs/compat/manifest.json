@@ -113,12 +113,12 @@
       "xgi": "Its own XGIError."
     },
     {
-      "api": "DiHypergraph.nodes.duplicate_groups / DiHypergraph.edges.duplicate_groups",
+      "api": "DiHypergraph.nodes and DiHypergraph.edges: neighbors(idx, s=1), lookup(neighbors), duplicate_groups() and duplicates()",
       "class": "upstream-bug",
       "id": "D40",
-      "ours": "Absent: AttributeError. The undirected and simplicial views have duplicate_groups and agree with XGI.",
-      "reason": "XGI 1.1 added duplicate_groups on IDView; on the directed views it reads the {in, out} dict instead of the members, so its answer is wrong. The library leaves the method out rather than mirror a wrong answer (compat/method_gaps.toml records both gaps).",
-      "xgi": "Inherited from IDView: it groups by the keys of each {in, out} dict, so every node or edge of a non-empty directed network lands in one group."
+      "ours": "Directed answers. neighbors and lookup read a node's edges and an edge's nodes tail and head together, as memberships and members give them; duplicate_groups groups edges by tail and head, and nodes by in-edges and out-edges, and duplicates is XGI's code over those groups. For D = DiHypergraph([([1, 2], [3]), ([3], [1, 2]), ([2, 1], [3])]): D.nodes.neighbors(1) is {2, 3}, D.edges.neighbors(0) is {1, 2}, D.edges.lookup([1, 2, 3]) is DiEdgeView((0, 1, 2)), D.edges.duplicate_groups() is [DiEdgeView((0, 2))], D.edges.duplicates() is DiEdgeView((2,)) and D.nodes.duplicates() is DiNodeView((2,)). Each reads the whole network whatever the view filters, as XGI's undirected views do.",
+      "reason": "The queries are XGI's IDView's, which DiNodeView and DiEdgeView inherit, and they read the stored {'in', 'out'} record where the undirected views read a set of ids, so on a directed network every answer is wrong. neighbors and lookup take the undirected incidence that D.nodes.memberships, D.edges.members and XGI's own edge_neighborhood take; two ids are duplicates only when swapping them leaves every edge's tail and head as they were, so ([1, 2], [3]) and ([3], [1, 2]) are not. Found by the 2026-11-21 XGI 1.1 pass (duplicate_groups, then left out); reworded by the 2026-12-02 view-queries pass, which wrote the directed versions.",
+      "xgi": "Inherited from IDView, which reads each id's {'in': ..., 'out': ...} record as its members: neighbors raises IDNotFound('ID in not found') for every id, lookup finds nothing, duplicate_groups puts every node or edge of a non-empty network in one group, and duplicates gives every id but the smallest (for the same D: DiEdgeView(()), [DiEdgeView((0, 1, 2))], DiEdgeView((1, 2)) and DiNodeView((2, 3)))."
     },
     {
       "api": "Hypergraph._edge_uid / DiHypergraph._edge_uid / SimplicialComplex._edge_uid",
@@ -511,6 +511,14 @@
       "ours": "An edge record keeps the id in its metadata whenever it has one: records with ids 1 and 0, in that order, give edges 1 and 0, and with edgetype=int the ids '1' and '0' give the same. A record without an id gets a fresh id, as in XGI.",
       "reason": "The loader's job is to reproduce the data set's edge ids; an edge renamed by the truth test of its id is a different edge from the one the data set names. Found by the 2026-12-01 online-loaders pass.",
       "xgi": "The id is tested for truth, so an id of 0 (or '0' cast by edgetype=int) is dropped and the edge gets a fresh id: the same records give edges 1 and 2."
+    },
+    {
+      "api": "H.edges.maximal(strict=False) for a Hypergraph or SimplicialComplex H with an empty edge",
+      "class": "upstream-bug",
+      "id": "D91",
+      "ours": "The empty edge is held by every edge: it is maximal only when every other edge is empty (strict=False) or when it is the only edge (strict=True), and the other edges are judged as without it. Hypergraph([[1, 2], [2, 3, 4], [1, 2], [5], [2, 3, 4], [1, 2, 3, 4], [5], []]).edges.maximal() is EdgeView((3, 5, 6)) and maximal(strict=True) is EdgeView((5,)).",
+      "reason": "The empty set is a subset of every edge, so whether an empty edge is maximal is defined, and it does not change which other edges are; an exception for every network that has one leaves maximal unusable there. A SimplicialComplex can hold one (add_simplex([])). Found by the 2026-12-02 view-queries pass.",
+      "xgi": "Raises TypeError('reduce() of empty iterable with no initial value'), with either strict: the edges holding an edge are found by intersecting its members' memberships, and the empty edge has no members to intersect."
     }
   ],
   "divergences_status": "Populated from compat/divergences.toml, measured against real xgi 1.1 rather than transcribed from the D1-D17 register, which covers under half of the live Python-visible surface. Each entry is a difference that is DELIBERATE and OBSERVABLE; deferred symbols and missing namespaces are gaps, recorded separately. A symbol absent from this list is NOT thereby verified equivalent.",

@@ -11,52 +11,6 @@
 #   class   = "binding-gap"        # one of tools/taxonomy.py CLASSES
 #   reason  = "..."
 #   owner   = "later:doc-examples" # optional; the later plan that closes it
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "duplicate_groups"
-class = "divergence"
-reason = "XGI 1.1's inherited duplicate_groups on the directed views groups by the keys of each {in, out} dict, so every id lands in one group (an upstream defect); the library leaves the method out (compat/divergences.toml D40)."
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "duplicates"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "lookup"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.edges"
-name = "neighbors"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
-name = "duplicate_groups"
-class = "divergence"
-reason = "XGI 1.1's inherited duplicate_groups on the directed views groups by the keys of each {in, out} dict, so every id lands in one group (an upstream defect); the library leaves the method out (compat/divergences.toml D40)."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
-name = "duplicates"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
-name = "lookup"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
-[[gap]]
-subject = "DiHypergraph.nodes"
-name = "neighbors"
-class = "binding-gap"
-reason = "XGI's IDView is a dict-like view with this method; the library's view has the narrower surface the ported tests use."
-
+#
+# No gap is open: the 2026-12-02 view-queries pass gave the directed views neighbors, lookup,
+# duplicate_groups and duplicates (compat/divergences.toml D40), closing the last eight entries.

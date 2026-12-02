@@ -10,7 +10,7 @@
 //! `nodestat_func`) and `filterby` go through `hypergraph_rs.stats`, the Python port of XGI's
 //! stats package, whose stat functions call the kernels in `crate::stats`.
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString};
@@ -20,6 +20,7 @@ use hypergraph_rs::FilterMode;
 
 use crate::errors::id_not_found;
 use crate::hypergraph::PyHypergraph;
+use crate::pyid::PyIdMap;
 
 /// XGI's views hand out `self._id_dict[id].copy()`, not the stored set. A copy is built at once
 /// from the stored set, so for string ids its iteration order can differ from the stored set's
@@ -33,6 +34,116 @@ fn xgi_view_copy(set: Bound<'_, PyAny>) -> PyResult<Bound<'_, PyAny>> {
     } else {
         Ok(set)
     }
+}
+
+/// XGI's `IDView.neighbors(idx, s)` (views.py:390-432), step for step, so that the set it returns
+/// iterates as XGI's does: walk `idx`'s bipartite ids (`adj`), and for each the ids it holds
+/// (`back`), each as a set built one id at a time in the order they were added, as XGI's stored
+/// sets are; keep an id that shares at least `s` bipartite ids with `idx` (every one when `s` is
+/// 1); and take `idx` out with `set.difference`. `own` and `bi` map the ids of the two sides.
+pub(crate) fn xgi_neighbors<'py>(
+    idx: &Bound<'py, PyAny>,
+    core: &str,
+    own: &PyIdMap,
+    bi: &PyIdMap,
+    adj: impl Fn(&str) -> Vec<String>,
+    back: impl Fn(&str) -> Vec<String>,
+    s: i64,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = idx.py();
+    let mine = adj(core);
+    let shared: std::collections::HashMap<String, i64> = if s == 1 {
+        std::collections::HashMap::new()
+    } else {
+        let mut counts = std::collections::HashMap::new();
+        for b in &mine {
+            for i in back(b) {
+                *counts.entry(i).or_insert(0) += 1;
+            }
+        }
+        counts
+    };
+    let stored = |ids: Vec<String>, map: &PyIdMap| -> PyResult<Bound<'py, PySet>> {
+        let set = PySet::empty(py)?;
+        for c in ids {
+            if let Some(o) = map.get_obj(py, &c) {
+                set.add(o)?;
+            }
+        }
+        Ok(set)
+    };
+    let found = PySet::empty(py)?;
+    for b_obj in stored(mine, bi)?.iter() {
+        let Some(b) = bi.get_key(&b_obj)? else {
+            continue;
+        };
+        for i_obj in stored(back(&b), own)?.iter() {
+            let keep = s == 1
+                || match own.get_key(&i_obj)? {
+                    Some(i) => shared.get(&i).copied().unwrap_or(0) >= s,
+                    None => false,
+                };
+            if keep {
+                found.add(i_obj)?;
+            }
+        }
+    }
+    let me = PySet::new(py, [idx])?;
+    found.call_method1("difference", (me,))
+}
+
+/// XGI's `IDView.duplicates` over a network's duplicate groups (`groups`, in order of first
+/// occurrence): each group's ids are put through Python's `sorted`, and left in the order they were
+/// added when they do not compare (`TypeError`); all but the first are duplicates. They come back in
+/// network order (`order`), as XGI's `from_view` lists them. Like XGI, the groups are the whole
+/// network's, whatever the view filters.
+pub(crate) fn xgi_duplicates(
+    py: Python<'_>,
+    groups: Vec<Vec<String>>,
+    ids: &PyIdMap,
+    order: Vec<String>,
+) -> PyResult<Vec<String>> {
+    let sorted = py.import("builtins")?.getattr("sorted")?;
+    let mut dups: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for group in groups {
+        let objs: Vec<Bound<'_, PyAny>> = group.iter().filter_map(|c| ids.get_obj(py, c)).collect();
+        let list = PyList::new(py, objs)?;
+        let ordered = match sorted.call1((&list,)) {
+            Ok(l) => l,
+            Err(e) if e.is_instance_of::<PyTypeError>(py) => list.into_any(),
+            Err(e) => return Err(e),
+        };
+        for obj in ordered.try_iter()?.skip(1) {
+            if let Some(k) = ids.get_key(&obj?)? {
+                dups.insert(k);
+            }
+        }
+    }
+    Ok(order.into_iter().filter(|c| dups.contains(c)).collect())
+}
+
+/// `set(neighbors)`, as XGI's `IDView.lookup` builds it (its `TypeError` for an unhashable or
+/// non-iterable argument included). Built before the network is borrowed, since iterating
+/// `neighbors` runs Python code.
+pub(crate) fn lookup_set<'py>(neighbors: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    neighbors.py().get_type::<PySet>().call1((neighbors,))
+}
+
+/// The core ids of `sought` (a set from [`lookup_set`]), sorted; `None` when one of them is not in
+/// `ids`, so that no id of the network can match.
+pub(crate) fn lookup_keys(
+    sought: &Bound<'_, PyAny>,
+    ids: &PyIdMap,
+) -> PyResult<Option<Vec<String>>> {
+    let mut keys = Vec::new();
+    for m in sought.try_iter()? {
+        match ids.get_key(&m?)? {
+            Some(k) => keys.push(k),
+            None => return Ok(None),
+        }
+    }
+    keys.sort();
+    Ok(Some(keys))
 }
 
 /// XGI's `IDView.__repr__`: the class name and the ids as a tuple, `NodeView((1, 2, 3))`.
@@ -563,60 +674,53 @@ impl PyNodeView {
         }
     }
 
-    /// `H.nodes.neighbors(idx, s=1)` — nodes sharing at least `s` edges with `idx` (and at least
-    /// one, whatever `s` is) (views.py:390-432).
+    /// `H.nodes.neighbors(idx, s=1)`: the nodes that share at least `s` edges with `idx` (at least
+    /// one, whatever `s` is), as a set built as XGI builds it (views.py:390-432).
     #[pyo3(signature = (idx, s=1))]
-    fn neighbors(&self, py: Python<'_>, idx: &Bound<'_, PyAny>, s: i64) -> PyResult<Py<PySet>> {
+    fn neighbors<'py>(
+        &self,
+        py: Python<'py>,
+        idx: &Bound<'py, PyAny>,
+        s: i64,
+    ) -> PyResult<Bound<'py, PyAny>> {
         let hg = self.hg.borrow(py);
         let repr = crate::errors::id_str(idx);
         let core = hg
             .node_ids
             .get_key(idx)?
             .ok_or_else(|| id_not_found(&repr))?;
-        let mut shared: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
-        for eid in hg.inner.memberships(&core).unwrap_or_default() {
-            for m in hg.inner.members(&eid).unwrap_or_default() {
-                if m != core {
-                    *shared.entry(m).or_insert(0) += 1;
-                }
-            }
-        }
-        let result = shared.into_iter().filter(|&(_, k)| k >= s).map(|(m, _)| m);
-        let set = PySet::empty(py)?;
-        for c in result {
-            if let Some(o) = hg.node_ids.get_obj(py, &c) {
-                set.add(o)?;
-            }
-        }
-        Ok(set.unbind())
+        let net = &hg.inner;
+        xgi_neighbors(
+            idx,
+            &core,
+            &hg.node_ids,
+            &hg.edge_ids,
+            |n| net.memberships(n).unwrap_or_default(),
+            |e| net.members(e).unwrap_or_default(),
+            s,
+        )
     }
 
-    /// `H.nodes.lookup(neighbors)` — nodes whose exact membership set equals `neighbors`
-    /// (views.py:467-509).
+    /// `H.nodes.lookup(neighbors)`: the nodes of the network whose edges are exactly
+    /// `set(neighbors)`, in network order, whatever this view filters, as XGI's `IDView.lookup`
+    /// reads the whole network (views.py:541-584).
     fn lookup(&self, py: Python<'_>, neighbors: &Bound<'_, PyAny>) -> PyResult<PyNodeView> {
+        let sought = lookup_set(neighbors)?;
         let hg = self.hg.borrow(py);
-        let mut sought: Vec<String> = Vec::new();
-        for m in neighbors.try_iter()? {
-            let m = m?;
-            match hg.edge_ids.get_key(&m)? {
-                Some(c) => sought.push(c),
-                None => {
-                    drop(hg);
-                    return Ok(self.sub(py, Vec::new()));
-                }
-            }
-        }
-        sought.sort();
-        sought.dedup();
-        let mut ids = Vec::new();
-        for nid in self.effective_ids(&hg) {
-            let mut mem = hg.inner.memberships(&nid).unwrap_or_default();
-            mem.sort();
-            mem.dedup();
-            if mem == sought {
-                ids.push(nid);
-            }
-        }
+        let ids = match lookup_keys(&sought, &hg.edge_ids)? {
+            None => Vec::new(),
+            Some(sought) => hg
+                .inner
+                .node_ids()
+                .into_iter()
+                .filter(|n| {
+                    let mut mem = hg.inner.memberships(n).unwrap_or_default();
+                    mem.sort();
+                    mem.dedup();
+                    mem == sought
+                })
+                .collect(),
+        };
         drop(hg);
         Ok(self.sub(py, ids))
     }
@@ -716,20 +820,25 @@ impl PyNodeView {
         Self::stat(slf, "pos")
     }
 
-    /// Sub-view of degree-0 nodes. XGI parity: `H.nodes.isolates()`.
+    /// `H.nodes.isolates(ignore_singletons=False)`: this view's nodes in no edge; with
+    /// `ignore_singletons=True`, the network's nodes in no edge of two or more nodes, whatever this
+    /// view filters. XGI's `NodeView.isolates` (views.py:722-757).
     #[pyo3(signature = (ignore_singletons=false))]
     fn isolates(&self, py: Python<'_>, ignore_singletons: bool) -> PyNodeView {
         let hg = self.hg.borrow(py);
         let full = hg.inner.nodes();
-        let sub_ids: Vec<String> = if ignore_singletons {
+        let ids: Vec<String> = if ignore_singletons {
+            // XGI reads the whole network here (views.py:748-755), whatever this view filters.
             full.isolates_ignoring_singletons().ids().to_vec()
         } else {
-            full.isolates().ids().to_vec()
+            // XGI's `self.filterby("degree", 0)`: this view's isolates.
+            let isolates: std::collections::HashSet<String> =
+                full.isolates().ids().iter().cloned().collect();
+            self.effective_ids(&hg)
+                .into_iter()
+                .filter(|i| isolates.contains(i))
+                .collect()
         };
-        let ids: Vec<String> = sub_ids
-            .into_iter()
-            .filter(|i| self.effective_ids(&hg).contains(i))
-            .collect();
         drop(hg);
         self.sub(py, ids)
     }
@@ -741,32 +850,15 @@ impl PyNodeView {
         groups.into_iter().map(|g| self.sub(py, g)).collect()
     }
 
-    /// Sub-view of nodes that duplicate an earlier one (same edge-membership set). XGI parity:
-    /// `H.nodes.duplicates()` (views.py:409-465, mirrored for nodes).
-    fn duplicates(&self, py: Python<'_>) -> PyNodeView {
+    /// `H.nodes.duplicates()`: in each group of [`Self::duplicate_groups`], the nodes after the
+    /// first by Python's `sorted` (the order they were added when they do not compare), in network
+    /// order, whatever this view filters. XGI's `IDView.duplicates` (views.py:484-539).
+    fn duplicates(&self, py: Python<'_>) -> PyResult<PyNodeView> {
         let hg = self.hg.borrow(py);
-        use std::collections::BTreeMap;
-        let mut groups: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
-        for nid in self.effective_ids(&hg) {
-            let mut m = hg.inner.memberships(&nid).unwrap_or_default();
-            m.sort();
-            groups.entry(m).or_default().push(nid);
-        }
-        let mut dups: Vec<String> = Vec::new();
-        for group in groups.values() {
-            if group.len() > 1 {
-                let mut sorted = group.clone();
-                sorted.sort();
-                dups.extend(sorted.into_iter().skip(1));
-            }
-        }
-        let ids: Vec<String> = self
-            .effective_ids(&hg)
-            .into_iter()
-            .filter(|n| dups.contains(n))
-            .collect();
+        let groups = hg.inner.nodes().duplicate_groups();
+        let ids = xgi_duplicates(py, groups, &hg.node_ids, hg.inner.node_ids())?;
         drop(hg);
-        self.sub(py, ids)
+        Ok(self.sub(py, ids))
     }
 
     /// `H.nodes.filterby(stat, val, mode="eq")`: the nodes whose value of `stat` (a `NodeStat` or
@@ -847,8 +939,9 @@ impl PyEdgeView {
     /// Intersect a core-view filter result (computed over ALL edges) with this view's current
     /// scope, preserving this view's insertion order.
     fn narrow(&self, hg: &PyHypergraph, filtered: Vec<String>) -> Vec<String> {
+        let keep: std::collections::HashSet<String> = filtered.into_iter().collect();
         let scope = self.effective_ids(hg);
-        scope.into_iter().filter(|i| filtered.contains(i)).collect()
+        scope.into_iter().filter(|i| keep.contains(i)).collect()
     }
 
     /// `true` for `dict` (and for no `dtype`, XGI 1.x's default), `false` for `list`; anything
@@ -1001,60 +1094,53 @@ impl PyEdgeView {
         Ok(set.unbind())
     }
 
-    /// `H.edges.neighbors(idx, s=1)` — edges sharing at least `s` members with `idx` (and at least
-    /// one, whatever `s` is) (views.py:390-432).
+    /// `H.edges.neighbors(idx, s=1)`: the edges that share at least `s` members with `idx` (at
+    /// least one, whatever `s` is), as a set built as XGI builds it (views.py:390-432).
     #[pyo3(signature = (idx, s=1))]
-    fn neighbors(&self, py: Python<'_>, idx: &Bound<'_, PyAny>, s: i64) -> PyResult<Py<PySet>> {
+    fn neighbors<'py>(
+        &self,
+        py: Python<'py>,
+        idx: &Bound<'py, PyAny>,
+        s: i64,
+    ) -> PyResult<Bound<'py, PyAny>> {
         let hg = self.hg.borrow(py);
         let repr = crate::errors::id_str(idx);
         let core = hg
             .edge_ids
             .get_key(idx)?
             .ok_or_else(|| id_not_found(&repr))?;
-        let mut shared: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
-        for n in hg.inner.members(&core).unwrap_or_default() {
-            for other in hg.inner.memberships(&n).unwrap_or_default() {
-                if other != core {
-                    *shared.entry(other).or_insert(0) += 1;
-                }
-            }
-        }
-        let set = PySet::empty(py)?;
-        for (other, k) in shared {
-            if k >= s {
-                if let Some(o) = hg.edge_ids.get_obj(py, &other) {
-                    set.add(o)?;
-                }
-            }
-        }
-        Ok(set.unbind())
+        let net = &hg.inner;
+        xgi_neighbors(
+            idx,
+            &core,
+            &hg.edge_ids,
+            &hg.node_ids,
+            |e| net.members(e).unwrap_or_default(),
+            |n| net.memberships(n).unwrap_or_default(),
+            s,
+        )
     }
 
-    /// `H.edges.lookup(members)` — edges whose exact member-set equals `members`.
+    /// `H.edges.lookup(neighbors)`: the edges of the network whose members are exactly
+    /// `set(neighbors)`, in network order, whatever this view filters, as XGI's `IDView.lookup`
+    /// reads the whole network (views.py:541-584).
     fn lookup(&self, py: Python<'_>, neighbors: &Bound<'_, PyAny>) -> PyResult<PyEdgeView> {
+        let sought = lookup_set(neighbors)?;
         let hg = self.hg.borrow(py);
-        let mut sought: Vec<String> = Vec::new();
-        for m in neighbors.try_iter()? {
-            let m = m?;
-            match hg.node_ids.get_key(&m)? {
-                Some(c) => sought.push(c),
-                None => {
-                    drop(hg);
-                    return Ok(self.sub(py, Vec::new()));
-                }
-            }
-        }
-        sought.sort();
-        sought.dedup();
-        let mut ids = Vec::new();
-        for eid in self.effective_ids(&hg) {
-            let mut mem = hg.inner.members(&eid).unwrap_or_default();
-            mem.sort();
-            mem.dedup();
-            if mem == sought {
-                ids.push(eid);
-            }
-        }
+        let ids = match lookup_keys(&sought, &hg.node_ids)? {
+            None => Vec::new(),
+            Some(sought) => hg
+                .inner
+                .edge_ids()
+                .into_iter()
+                .filter(|e| {
+                    let mut mem = hg.inner.members(e).unwrap_or_default();
+                    mem.sort();
+                    mem.dedup();
+                    mem == sought
+                })
+                .collect(),
+        };
         drop(hg);
         Ok(self.sub(py, ids))
     }
@@ -1218,22 +1304,25 @@ impl PyEdgeView {
         groups.into_iter().map(|g| self.sub(py, g)).collect()
     }
 
-    /// Sub-view of edges that duplicate an earlier one (same member-set). XGI parity:
-    /// `H.edges.duplicates()`.
-    fn duplicates(&self, py: Python<'_>) -> PyEdgeView {
+    /// `H.edges.duplicates()`: in each group of [`Self::duplicate_groups`], the edges after the
+    /// first by Python's `sorted` (the order they were added when they do not compare), in network
+    /// order, whatever this view filters. XGI's `IDView.duplicates` (views.py:484-539).
+    fn duplicates(&self, py: Python<'_>) -> PyResult<PyEdgeView> {
         let hg = self.hg.borrow(py);
-        let filtered = hg.inner.edges().duplicates().ids().to_vec();
-        let ids = self.narrow(&hg, filtered);
+        let groups = hg.inner.edges().duplicate_groups();
+        let ids = xgi_duplicates(py, groups, &hg.edge_ids, hg.inner.edge_ids())?;
         drop(hg);
-        self.sub(py, ids)
+        Ok(self.sub(py, ids))
     }
 
-    /// Sub-view of maximal edges (not a subset of any other edge). XGI parity: `H.edges.maximal()`.
+    /// `H.edges.maximal(strict=False)`: the maximal edges of the network, in network order,
+    /// whatever this view filters, as XGI's `EdgeView.maximal` reads the whole network
+    /// (views.py:871-941). An empty edge is maximal only when no other edge holds it and more
+    /// (`strict=True`: when it is the only edge); XGI raises `TypeError` on any empty edge (D91).
     #[pyo3(signature = (strict=false))]
     fn maximal(&self, py: Python<'_>, strict: bool) -> PyEdgeView {
         let hg = self.hg.borrow(py);
-        let filtered = hg.inner.edges().maximal(strict).ids().to_vec();
-        let ids = self.narrow(&hg, filtered);
+        let ids = hg.inner.edges().maximal(strict).ids().to_vec();
         drop(hg);
         self.sub(py, ids)
     }

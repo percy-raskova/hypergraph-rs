@@ -1468,6 +1468,68 @@ impl PyDiNodeView {
         }
     }
 
+    /// `DH.nodes.neighbors(n, s=1)`: the nodes that share at least `s` edges with `n` (at least
+    /// one, whatever `s` is), an edge being shared when both nodes are in it, in its tail or its
+    /// head, as `memberships` counts them; a set built as XGI builds the undirected one. XGI's
+    /// raises `IDNotFound` for every node of a directed network (D40).
+    #[pyo3(signature = (idx, s=1))]
+    fn neighbors<'py>(
+        &self,
+        py: Python<'py>,
+        idx: &Bound<'py, PyAny>,
+        s: i64,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let dh = self.dh.borrow(py);
+        let repr = crate::errors::id_str(idx);
+        let core = dh
+            .node_ids
+            .get_key(idx)?
+            .ok_or_else(|| id_not_found(&repr))?;
+        let net = &dh.inner;
+        crate::views::xgi_neighbors(
+            idx,
+            &core,
+            &dh.node_ids,
+            &dh.edge_ids,
+            |n| net.memberships(n).unwrap_or_default(),
+            |e| net.members(e).unwrap_or_default(),
+            s,
+        )
+    }
+
+    /// `DH.nodes.lookup(neighbors)`: the nodes of the network whose edges, tail and head together
+    /// (as `memberships` gives them), are exactly `set(neighbors)`, in network order, whatever this
+    /// view filters. XGI's finds no node of a directed network (D40).
+    fn lookup(&self, py: Python<'_>, neighbors: &Bound<'_, PyAny>) -> PyResult<PyDiNodeView> {
+        let sought = crate::views::lookup_set(neighbors)?;
+        let dh = self.dh.borrow(py);
+        let ids = match crate::views::lookup_keys(&sought, &dh.edge_ids)? {
+            None => Vec::new(),
+            Some(keys) => dh.inner.node_lookup(&keys),
+        };
+        drop(dh);
+        Ok(self.sub(py, ids))
+    }
+
+    /// `DH.nodes.duplicate_groups()`: groups of nodes with the same in-edges and the same
+    /// out-edges, one view per group, in order of first occurrence over the whole network. XGI's
+    /// puts every node in one group (D40).
+    fn duplicate_groups(&self, py: Python<'_>) -> Vec<PyDiNodeView> {
+        let groups = self.dh.borrow(py).inner.node_duplicate_groups();
+        groups.into_iter().map(|g| self.sub(py, g)).collect()
+    }
+
+    /// `DH.nodes.duplicates()`: in each group of `duplicate_groups`, the nodes after the first by
+    /// Python's `sorted` (the order they were added when they do not compare), in network order,
+    /// whatever this view filters: XGI's `IDView.duplicates` over directed groups (D40).
+    fn duplicates(&self, py: Python<'_>) -> PyResult<PyDiNodeView> {
+        let dh = self.dh.borrow(py);
+        let groups = dh.inner.node_duplicate_groups();
+        let ids = crate::views::xgi_duplicates(py, groups, &dh.node_ids, dh.inner.node_ids())?;
+        drop(dh);
+        Ok(self.sub(py, ids))
+    }
+
     /// Sub-view of degree-0 nodes. XGI parity: `DH.nodes.isolates()`.
     fn isolates(&self, py: Python<'_>) -> PyDiNodeView {
         let dh = self.dh.borrow(py);
@@ -1653,6 +1715,70 @@ impl PyDiEdgeView {
 
     fn __str__(slf: &Bound<'_, Self>) -> PyResult<String> {
         crate::views::id_view_str(slf.as_any())
+    }
+
+    /// `DH.edges.neighbors(e, s=1)`: the edges that share at least `s` nodes with `e` (at least
+    /// one, whatever `s` is), a node being shared when it is in both edges, in the tail or the
+    /// head, as `members` counts them; a set built as XGI builds the undirected one. XGI's raises
+    /// `IDNotFound` for every edge of a directed network (D40).
+    #[pyo3(signature = (idx, s=1))]
+    fn neighbors<'py>(
+        &self,
+        py: Python<'py>,
+        idx: &Bound<'py, PyAny>,
+        s: i64,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let dh = self.dh.borrow(py);
+        let repr = crate::errors::id_str(idx);
+        let core = dh
+            .edge_ids
+            .get_key(idx)?
+            .ok_or_else(|| id_not_found(&repr))?;
+        let net = &dh.inner;
+        crate::views::xgi_neighbors(
+            idx,
+            &core,
+            &dh.edge_ids,
+            &dh.node_ids,
+            |e| net.members(e).unwrap_or_default(),
+            |n| net.memberships(n).unwrap_or_default(),
+            s,
+        )
+    }
+
+    /// `DH.edges.lookup(neighbors)`: the edges of the network whose members, tail and head
+    /// together (as `members` gives them), are exactly `set(neighbors)`, in network order, whatever
+    /// this view filters; `[1, 2, 3]` finds both `([1, 2], [3])` and `([3], [1, 2])`. XGI's finds
+    /// no edge of a directed network (D40).
+    fn lookup(&self, py: Python<'_>, neighbors: &Bound<'_, PyAny>) -> PyResult<PyDiEdgeView> {
+        let sought = crate::views::lookup_set(neighbors)?;
+        let dh = self.dh.borrow(py);
+        let ids = match crate::views::lookup_keys(&sought, &dh.node_ids)? {
+            None => Vec::new(),
+            Some(keys) => dh.inner.edge_lookup(&keys),
+        };
+        drop(dh);
+        Ok(self.sub(py, ids))
+    }
+
+    /// `DH.edges.duplicate_groups()`: groups of edges with the same tail and the same head
+    /// (parallel edges; `([1], [2])` and `([2], [1])` are not in one group), one view per group,
+    /// in order of first occurrence over the whole network. XGI's puts every edge in one group
+    /// (D40).
+    fn duplicate_groups(&self, py: Python<'_>) -> Vec<PyDiEdgeView> {
+        let groups = self.dh.borrow(py).inner.edge_duplicate_groups();
+        groups.into_iter().map(|g| self.sub(py, g)).collect()
+    }
+
+    /// `DH.edges.duplicates()`: in each group of `duplicate_groups`, the edges after the first by
+    /// Python's `sorted` (the order they were added when they do not compare), in network order,
+    /// whatever this view filters: XGI's `IDView.duplicates` over directed groups (D40).
+    fn duplicates(&self, py: Python<'_>) -> PyResult<PyDiEdgeView> {
+        let dh = self.dh.borrow(py);
+        let groups = dh.inner.edge_duplicate_groups();
+        let ids = crate::views::xgi_duplicates(py, groups, &dh.edge_ids, dh.inner.edge_ids())?;
+        drop(dh);
+        Ok(self.sub(py, ids))
     }
 
     /// `DH.edges.empty()` — the sub-view of edges whose tail and head are both empty
