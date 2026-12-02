@@ -10,7 +10,9 @@ use rand_pcg::Pcg64Mcg;
 use crate::core::hypergraph::Hypergraph;
 
 use super::hull::convex_hull;
-use super::{bounding_box_of, HyperedgeGeometry, LayoutResult, DEFAULT_LAYOUT_SEED};
+use super::{
+    bounding_box_of, position_lookup, HyperedgeGeometry, LayoutResult, DEFAULT_LAYOUT_SEED,
+};
 
 /// Build the 1-skeleton (pairwise projection) as an edge list over node
 /// indices. Every pair of members of each hyperedge becomes one undirected
@@ -109,16 +111,6 @@ fn fruchterman_reingold(
     pos
 }
 
-/// Look up a node's position from an ordered position list (linear scan;
-/// acceptable at Babylon's ~10^3-node scale).
-fn pos_of(positions: &[(String, (f64, f64))], id: &str) -> (f64, f64) {
-    positions
-        .iter()
-        .find(|(n, _)| n == id)
-        .map(|(_, p)| *p)
-        .unwrap_or((0.0, 0.0))
-}
-
 /// Spring layout: FR positions for agents; each hyperedge is a `Spline` through
 /// its members' positions, in `members()` traversal order (deterministic
 /// petgraph adjacency order — NOT insertion order; only `node_ids()`/
@@ -134,18 +126,19 @@ pub fn spring_layout<N, E, M>(
     let raw = fruchterman_reingold(node_ids.len(), &edges, iterations, seed);
     let node_positions: Vec<(String, (f64, f64))> =
         node_ids.iter().cloned().zip(raw.iter().copied()).collect();
+    let pos_of = position_lookup(&node_positions);
 
     let edge_geometries: Vec<(String, HyperedgeGeometry)> = h
         .edge_ids()
         .iter()
         .map(|eid| {
             let members = h.members(eid).unwrap_or_default();
-            let control_points: Vec<(f64, f64)> =
-                members.iter().map(|m| pos_of(&node_positions, m)).collect();
+            let control_points: Vec<(f64, f64)> = members.iter().map(|m| pos_of(m)).collect();
             (eid.clone(), HyperedgeGeometry::Spline { control_points })
         })
         .collect();
 
+    drop(pos_of);
     let bounding_box = bounding_box_of(&node_positions, &edge_geometries);
     LayoutResult {
         node_positions,
@@ -191,14 +184,14 @@ pub fn hyperedge_aware_layout<N, E, M>(
     let raw = fruchterman_reingold(node_ids.len(), &edges, iterations, DEFAULT_LAYOUT_SEED);
     let node_positions: Vec<(String, (f64, f64))> =
         node_ids.iter().cloned().zip(raw.iter().copied()).collect();
+    let pos_of = position_lookup(&node_positions);
 
     let edge_geometries: Vec<(String, HyperedgeGeometry)> = h
         .edge_ids()
         .iter()
         .map(|eid| {
             let members = h.members(eid).unwrap_or_default();
-            let member_pts: Vec<(f64, f64)> =
-                members.iter().map(|m| pos_of(&node_positions, m)).collect();
+            let member_pts: Vec<(f64, f64)> = members.iter().map(|m| pos_of(m)).collect();
             let hull = convex_hull(&member_pts);
             let padded = pad_hull(&hull, halo_padding);
             (
@@ -208,6 +201,7 @@ pub fn hyperedge_aware_layout<N, E, M>(
         })
         .collect();
 
+    drop(pos_of);
     let bounding_box = bounding_box_of(&node_positions, &edge_geometries);
     LayoutResult {
         node_positions,

@@ -13,7 +13,7 @@
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PySet, PyString};
+use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
 use pyo3::PyTraverseError;
 
 use hypergraph_rs::FilterMode;
@@ -21,6 +21,70 @@ use hypergraph_rs::FilterMode;
 use crate::errors::id_not_found;
 use crate::hypergraph::PyHypergraph;
 use crate::pyid::PyIdMap;
+
+/// The core ids of `bunch` for a view made with its class, `NodeView(H, bunch)` and its
+/// siblings: in `bunch`'s order, as XGI's `IDView.__init__` keeps `ids`, and each once, since a
+/// view is a set. An id the network does not hold raises `IDNotFound`, as `H.nodes(bunch)` does,
+/// where XGI keeps it and fails when the view reads it.
+pub(crate) fn bunch_core_ids(
+    py: Python<'_>,
+    map: &PyIdMap,
+    all: impl Fn() -> Vec<String>,
+    bunch: &Bound<'_, PyAny>,
+) -> PyResult<Vec<String>> {
+    let items: Vec<Bound<'_, PyAny>> = bunch.try_iter()?.collect::<PyResult<_>>()?;
+    let mut seen = std::collections::HashSet::new();
+    let mut ids = Vec::with_capacity(items.len());
+    for item in &items {
+        match map.get_key(item)? {
+            Some(core) => {
+                if seen.insert(core.clone()) {
+                    ids.push(core);
+                }
+            }
+            None => {
+                let all = all().iter().filter_map(|c| map.get_obj(py, c)).collect();
+                return Err(crate::errors::ids_not_in_hypergraph(py, &items, all));
+            }
+        }
+    }
+    Ok(ids)
+}
+
+/// `ids` in the network's order (`order`), as XGI's `from_view` lists a filtered view's ids
+/// (`[i for i in view._id_dict if i in bunch]`), whatever order the view they were filtered from
+/// holds: only a view made with its class, `NodeView(H, bunch)`, holds another.
+pub(crate) fn network_order(ids: Vec<String>, order: Vec<String>) -> Vec<String> {
+    if ids.len() < 2 {
+        return ids;
+    }
+    let keep: std::collections::HashSet<String> = ids.into_iter().collect();
+    order.into_iter().filter(|i| keep.contains(i)).collect()
+}
+
+/// A view's `__reduce__`, which pickles and copies it. A network's own view (`H.nodes`) is
+/// `getattr(network, "nodes")`, so a view copied with its network is that copy's own view; a
+/// filtered view is its class called with the network and its ids, in its order. XGI's views
+/// mean to pickle (`IDView.__getstate__`), but its `__setstate__` reads `_id_kind`, which
+/// `__getstate__` never writes, so pickling or copying one raises `KeyError('_id_kind')`.
+pub(crate) fn view_reduce<'py>(
+    view: &Bound<'py, PyAny>,
+    net: Bound<'py, PyAny>,
+    attr: &str,
+    ids: Option<Vec<Bound<'py, PyAny>>>,
+) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyTuple>)> {
+    let py = view.py();
+    Ok(match ids {
+        None => (
+            py.import("builtins")?.getattr("getattr")?,
+            PyTuple::new(py, [net, PyString::new(py, attr).into_any()])?,
+        ),
+        Some(ids) => (
+            view.get_type().into_any(),
+            PyTuple::new(py, [net, PyList::new(py, ids)?.into_any()])?,
+        ),
+    })
+}
 
 /// XGI's views hand out `self._id_dict[id].copy()`, not the stored set. A copy is built at once
 /// from the stored set, so for string ids its iteration order can differ from the stored set's
@@ -459,7 +523,7 @@ pub(crate) fn node_dtype_is_dict(
     }
 }
 
-#[pyclass(name = "NodeView", module = "hypergraph_rs", dict, weakref)]
+#[pyclass(name = "NodeView", module = "hypergraph_rs.core.views", dict, weakref)]
 pub struct PyNodeView {
     pub hg: Py<PyHypergraph>,
     /// `None` = the full node set (the `H.nodes` root view); `Some` = a filtered sub-view.
@@ -471,7 +535,13 @@ impl PyNodeView {
         self.ids.clone().unwrap_or_else(|| hg.inner.node_ids())
     }
 
+    /// The view of this view's network over `ids`, in the network's order (see
+    /// [`network_order`]); a network's own view is already in it.
     fn sub(&self, py: Python<'_>, ids: Vec<String>) -> PyNodeView {
+        let ids = match self.ids {
+            Some(_) => network_order(ids, self.hg.borrow(py).inner.node_ids()),
+            None => ids,
+        };
         PyNodeView {
             hg: self.hg.clone_ref(py),
             ids: Some(ids),
@@ -498,6 +568,39 @@ impl PyNodeView {
 
 #[pymethods]
 impl PyNodeView {
+    /// XGI's `NodeView(H, bunch=None)`: the nodes of `H`, or those in `bunch`, in its order (see
+    /// [`bunch_core_ids`]). `H` is a `Hypergraph` or a `SimplicialComplex`.
+    #[new]
+    #[pyo3(signature = (H, bunch=None))]
+    #[allow(non_snake_case)]
+    fn py_new(
+        py: Python<'_>,
+        H: Py<PyHypergraph>,
+        bunch: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let ids = match bunch.filter(|b| !b.is_none()) {
+            None => None,
+            Some(b) => {
+                let hg = H.borrow(py);
+                Some(bunch_core_ids(py, &hg.node_ids, || hg.inner.node_ids(), b)?)
+            }
+        };
+        Ok(PyNodeView { hg: H, ids })
+    }
+
+    /// See [`view_reduce`].
+    fn __reduce__<'py>(
+        slf: &Bound<'py, Self>,
+    ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyTuple>)> {
+        let net = slf.borrow().hg.bind(slf.py()).clone().into_any();
+        let ids = slf
+            .borrow()
+            .ids
+            .is_some()
+            .then(|| Self::id_pairs(slf).into_iter().map(|(_, o)| o).collect());
+        view_reduce(slf.as_any(), net, "nodes", ids)
+    }
+
     /// Reports the network this view reads to Python's garbage collector, so a cycle through the
     /// view (`H["v"] = H.nodes`) is collected. The network's `__clear__` breaks such a cycle.
     fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
@@ -900,7 +1003,7 @@ impl PyNodeView {
 // EdgeView
 // ---------------------------------------------------------------------------------------------
 
-#[pyclass(name = "EdgeView", module = "hypergraph_rs", dict, weakref)]
+#[pyclass(name = "EdgeView", module = "hypergraph_rs.core.views", dict, weakref)]
 pub struct PyEdgeView {
     pub hg: Py<PyHypergraph>,
     /// `None` = the full edge set (the `H.edges` root view); `Some` = a filtered sub-view.
@@ -912,7 +1015,13 @@ impl PyEdgeView {
         self.ids.clone().unwrap_or_else(|| hg.inner.edge_ids())
     }
 
+    /// The view of this view's network over `ids`, in the network's order (see
+    /// [`network_order`]); a network's own view is already in it.
     fn sub(&self, py: Python<'_>, ids: Vec<String>) -> PyEdgeView {
+        let ids = match self.ids {
+            Some(_) => network_order(ids, self.hg.borrow(py).inner.edge_ids()),
+            None => ids,
+        };
         PyEdgeView {
             hg: self.hg.clone_ref(py),
             ids: Some(ids),
@@ -937,7 +1046,7 @@ impl PyEdgeView {
     }
 
     /// Intersect a core-view filter result (computed over ALL edges) with this view's current
-    /// scope, preserving this view's insertion order.
+    /// scope.
     fn narrow(&self, hg: &PyHypergraph, filtered: Vec<String>) -> Vec<String> {
         let keep: std::collections::HashSet<String> = filtered.into_iter().collect();
         let scope = self.effective_ids(hg);
@@ -970,6 +1079,39 @@ impl PyEdgeView {
 
 #[pymethods]
 impl PyEdgeView {
+    /// XGI's `EdgeView(H, bunch=None)`: the edges of `H`, or those in `bunch`, in its order (see
+    /// [`bunch_core_ids`]). `H` is a `Hypergraph` or a `SimplicialComplex`.
+    #[new]
+    #[pyo3(signature = (H, bunch=None))]
+    #[allow(non_snake_case)]
+    fn py_new(
+        py: Python<'_>,
+        H: Py<PyHypergraph>,
+        bunch: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let ids = match bunch.filter(|b| !b.is_none()) {
+            None => None,
+            Some(b) => {
+                let hg = H.borrow(py);
+                Some(bunch_core_ids(py, &hg.edge_ids, || hg.inner.edge_ids(), b)?)
+            }
+        };
+        Ok(PyEdgeView { hg: H, ids })
+    }
+
+    /// See [`view_reduce`].
+    fn __reduce__<'py>(
+        slf: &Bound<'py, Self>,
+    ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyTuple>)> {
+        let net = slf.borrow().hg.bind(slf.py()).clone().into_any();
+        let ids = slf
+            .borrow()
+            .ids
+            .is_some()
+            .then(|| Self::id_pairs(slf).into_iter().map(|(_, o)| o).collect());
+        view_reduce(slf.as_any(), net, "edges", ids)
+    }
+
     /// Reports the network this view reads to Python's garbage collector, so a cycle through the
     /// view (`H["v"] = H.nodes`) is collected. The network's `__clear__` breaks such a cycle.
     fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {

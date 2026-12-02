@@ -2,7 +2,7 @@
 #
 # A measured register of deliberate, observable differences between
 # hypergraph-rs and real XGI 1.1, verified by direct execution against
-# both libraries. 68 entries. First measured against XGI 0.10.2
+# both libraries. 69 entries. First measured against XGI 0.10.2
 # (docs/superpowers/specs/evidence/2026-07-30-divergence-register-measurement.md);
 # re-measured against XGI 1.1 at the 0.3.0 close
 # (docs/superpowers/specs/evidence/2026-11-21-xgi-1-1-register-pass.md), which
@@ -51,7 +51,8 @@
 # REV-1 and REV-2, reworded D19, D41, D52, D55, D75 and D84 and added D94 and
 # D95, and the internal-dicts pass
 # (docs/superpowers/specs/evidence/2026-12-02-internal-dicts.md) reworded D27
-# and added D96 and D97.
+# and added D96 and D97, and the view-pickling pass
+# (docs/superpowers/specs/evidence/2026-12-02-view-pickling.md) added D98.
 # D1-D17 come from the register first promoted from tests/conformance/main.rs
 # (spec §4 C1); REV- and higher D-numbers were found by measuring the PyO3
 # surface directly, which the Rust conformance harness cannot observe. D42 is
@@ -567,3 +568,11 @@ ours = "'Invalid ebunch format': XGIError for a Hypergraph, ValueError for a DiH
 xgi = "No format flag is set and the loop reads a variable it never assigned: UnboundLocalError(\"cannot access local variable 'idx' where it is not associated with a value\"), with 'members' for a SimplicialComplex. A DiHypergraph's first item of one element raises IndexError('list index out of range'), and a dict of its own {'in': ..., 'out': ...} records KeyError(0)."
 class = "upstream-bug"
 reason = "An UnboundLocalError, an IndexError or a KeyError(0) names XGI's internals, not what is wrong with the input. Found by the 2026-12-02 internal-dicts pass, which made every other first item read as XGI reads it."
+
+[[divergence]]
+id = "D98"
+api = "hypergraph_rs.core.views.NodeView, EdgeView, DiNodeView and DiEdgeView: the constructor, and pickling or copying a view or a stat"
+ours = "NodeView(H, bunch=None) and its siblings make XGI's view, the bunch read once and in its order. An id H does not hold raises IDNotFound('IDs {...} not in the hypergraph'), as H.nodes(bunch) does, a repeated id is held once, and an H of another class raises TypeError. A view or a stat pickles, copies and deep-copies; a network's own view comes back as the copy's own view (copy.copy(H.nodes) is H.nodes), any other as a view of the copied network over the same ids. Python names the classes by their module in its own errors: 'hypergraph_rs.core.views.NodeView' object is not reversible."
+xgi = "The constructor keeps the bunch as given, so NodeView(H, ['missing']) holds an id that fails when read and NodeView(H, [1, 1]) has length 2. pickle.loads(pickle.dumps(H.nodes)), copy.copy(H.nodes) and copy.deepcopy(H.nodes) raise KeyError('_id_kind'), as do pickling and deep-copying a stat: IDView.__setstate__ reads _id_kind, which __getstate__ never writes."
+class = "upstream-bug"
+reason = "A view is a set of ids of its network, so an id the network does not hold and a repeated id make no view; IDView's docstring says it raises for ids that are not the network's. XGI writes __getstate__ and __setstate__ so that a view pickles, and only the missing key stops it. Found by the 2026-12-02 view-pickling pass."

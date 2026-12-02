@@ -142,7 +142,7 @@ def test_connected_functions_of_a_network_without_nodes(cls):
 @pytest.mark.parametrize("cls", ["Hypergraph", "SimplicialComplex", "DiHypergraph"])
 def test_views_are_not_reversible(cls, kind):
     """``Mapping.__reversed__`` is None on XGI's views; Python's message names the type, which is
-    ``hypergraph_rs.NodeView`` here and ``NodeView`` in XGI."""
+    ``hypergraph_rs.core.views.NodeView`` here and ``NodeView`` in XGI."""
     data = [([1], [2])] if cls == "DiHypergraph" else [[1, 2]]
     for lib in (hr, xgi_real):
         view = getattr(getattr(lib, cls)(data), kind)

@@ -141,7 +141,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 68 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 69 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -161,7 +161,8 @@ and the sampling helpers of `generators::rng`); they come first.
   certificates), D90 (a hypergraphx edge id of 0 is kept), D91 (`maximal` with an empty edge), D92 (the connected functions
   take a DiHypergraph), D93 (`subhypergraph` of a DiHypergraph), D94 (`is_possible_order` of a network with no
   nodes), D95 (`uniform_configuration_model` leaves `k` as given and refuses a degree that is no count), D96
-  (attribute dicts are plain dicts, not XGI's id dicts) and D97 (a bunch whose first item fits no format). D1-ripple (measured again on XGI's
+  (attribute dicts are plain dicts, not XGI's id dicts), D97 (a bunch whose first item fits no format) and D98
+  (the view classes' constructor, and views and stats pickle). D1-ripple (measured again on XGI's
   Laplacian code), D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
   `_node_attr` and `_edge_attr` are live mappings over the network, listed under Fixed), D41, D47 (now `from_incidence_matrix` and the
@@ -192,6 +193,14 @@ and the sampling helpers of `generators::rng`); they come first.
   `index_to_edge_prod` take a `u128` index, and `comb_u128` gives an exact binomial or `None`, so a sampler can
   index more than 2^64 candidates (D81). `comb` still saturates at `u64::MAX`.
 - **`uniform_erdos_renyi_model` with an edge size of 0** raises (D84).
+- **The local simpliciality stats cost each node's neighborhood, not the whole network.**
+  `local_simplicial_fraction`, `local_edit_simpliciality` and `local_face_edit_simpliciality` built each node's
+  local subhypergraph with a pass over every node and edge; they now build it from the neighborhood's own edges,
+  in the same order, so the values are unchanged bit for bit. On 3,000 random edges over 3,000 nodes each takes
+  about 0.1 s, where it took 5.3 s (XGI takes 0.3 s on 500).
+- **The scene-graph layouts look up member positions through an index.** `spring_layout`,
+  `hyperedge_aware_layout`, `bipartite_layout` and `radial_layout` (and `H.render()`) scanned the node list for
+  each member of each hyperedge; the positions they return are unchanged.
 - **Dependency floors are honest.** The lowest versions `Cargo.toml` allowed did not resolve, build or pass
   the tests. The floors are now `indexmap` 2.13, `serde` 1.0.228, `serde_json` 1.0.85, `thiserror` 2.0.12 and
   `sprs` 0.11.4. With the newest versions, which Cargo picks by default, nothing changes. CI now builds and
@@ -226,6 +235,12 @@ and the sampling helpers of `generators::rng`); they come first.
   assistant the library (XGI's skill, adapted, with where the library differs from XGI and how to read the
   divergence register from Python), and `SKILL_DIR` and `SKILL_FILE` locate it. Every Python snippet in it
   runs in the test suite (`tests/test_skill.py`), and the release wheel is checked to hold it.
+- **The view classes take XGI's constructor, and views and stats pickle and copy.** `NodeView(H, bunch=None)`,
+  `EdgeView`, `DiNodeView` and `DiEdgeView` (in `hypergraph_rs.core.views`, as in XGI) could not be called; they
+  now make XGI's view, in the bunch's order. A view or a stat pickles, copies and deep-copies, and a view copied
+  with its network is the copy's own view; XGI's raise `KeyError('_id_kind')`. An id the network does not hold
+  raises `IDNotFound` and a repeated id is held once, where XGI keeps both (D98). A filter of a view made this
+  way lists its ids in the network's order, as XGI's `from_view` does.
 - **`help()` shows XGI's docstrings for the functions and methods bound from Rust.** The 97 public functions
   and methods written in Rust (the network classes' methods, the generators, the readers and writers and the
   rest) had one-line notes for docstrings; each now carries XGI 1.1's docstring, with its parameters and

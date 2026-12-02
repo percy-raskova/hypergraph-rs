@@ -1402,7 +1402,12 @@ fn reconstruct_dihypergraph_data(
 // DiNodeView
 // ---------------------------------------------------------------------------------------------
 
-#[pyclass(name = "DiNodeView", module = "hypergraph_rs", dict, weakref)]
+#[pyclass(
+    name = "DiNodeView",
+    module = "hypergraph_rs.core.views",
+    dict,
+    weakref
+)]
 pub struct PyDiNodeView {
     pub dh: Py<PyDiHypergraph>,
     pub ids: Option<Vec<String>>,
@@ -1413,7 +1418,13 @@ impl PyDiNodeView {
         self.ids.clone().unwrap_or_else(|| dh.inner.node_ids())
     }
 
+    /// The view of this view's network over `ids`, in the network's order (see
+    /// [`crate::views::network_order`]); a network's own view is already in it.
     fn sub(&self, py: Python<'_>, ids: Vec<String>) -> PyDiNodeView {
+        let ids = match self.ids {
+            Some(_) => crate::views::network_order(ids, self.dh.borrow(py).inner.node_ids()),
+            None => ids,
+        };
         PyDiNodeView {
             dh: self.dh.clone_ref(py),
             ids: Some(ids),
@@ -1440,6 +1451,44 @@ impl PyDiNodeView {
 
 #[pymethods]
 impl PyDiNodeView {
+    /// XGI's `DiNodeView(H, bunch=None)`: the nodes of the `DiHypergraph` `H`, or those in
+    /// `bunch`, in its order (see [`crate::views::bunch_core_ids`]).
+    #[new]
+    #[pyo3(signature = (H, bunch=None))]
+    #[allow(non_snake_case)]
+    fn py_new(
+        py: Python<'_>,
+        H: Py<PyDiHypergraph>,
+        bunch: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let ids = match bunch.filter(|b| !b.is_none()) {
+            None => None,
+            Some(b) => {
+                let dh = H.borrow(py);
+                Some(crate::views::bunch_core_ids(
+                    py,
+                    &dh.node_ids,
+                    || dh.inner.node_ids(),
+                    b,
+                )?)
+            }
+        };
+        Ok(PyDiNodeView { dh: H, ids })
+    }
+
+    /// See [`crate::views::view_reduce`].
+    fn __reduce__<'py>(
+        slf: &Bound<'py, Self>,
+    ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyTuple>)> {
+        let net = slf.borrow().dh.bind(slf.py()).clone().into_any();
+        let ids = slf
+            .borrow()
+            .ids
+            .is_some()
+            .then(|| Self::id_pairs(slf).into_iter().map(|(_, o)| o).collect());
+        crate::views::view_reduce(slf.as_any(), net, "nodes", ids)
+    }
+
     /// Reports the network this view reads to Python's garbage collector, so a cycle through the
     /// view (`H["v"] = H.nodes`) is collected. The network's `__clear__` breaks such a cycle.
     fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
@@ -1829,7 +1878,12 @@ fn warn_deprecated(py: Python<'_>, old: &str, new: &str) -> PyResult<()> {
     )
 }
 
-#[pyclass(name = "DiEdgeView", module = "hypergraph_rs", dict, weakref)]
+#[pyclass(
+    name = "DiEdgeView",
+    module = "hypergraph_rs.core.views",
+    dict,
+    weakref
+)]
 pub struct PyDiEdgeView {
     pub dh: Py<PyDiHypergraph>,
     pub ids: Option<Vec<String>>,
@@ -1857,7 +1911,13 @@ impl PyDiEdgeView {
             .collect()
     }
 
+    /// The view of this view's network over `ids`, in the network's order (see
+    /// [`crate::views::network_order`]); a network's own view is already in it.
     fn sub(&self, py: Python<'_>, ids: Vec<String>) -> PyDiEdgeView {
+        let ids = match self.ids {
+            Some(_) => crate::views::network_order(ids, self.dh.borrow(py).inner.edge_ids()),
+            None => ids,
+        };
         PyDiEdgeView {
             dh: self.dh.clone_ref(py),
             ids: Some(ids),
@@ -1882,6 +1942,44 @@ impl PyDiEdgeView {
 
 #[pymethods]
 impl PyDiEdgeView {
+    /// XGI's `DiEdgeView(H, bunch=None)`: the edges of the `DiHypergraph` `H`, or those in
+    /// `bunch`, in its order (see [`crate::views::bunch_core_ids`]).
+    #[new]
+    #[pyo3(signature = (H, bunch=None))]
+    #[allow(non_snake_case)]
+    fn py_new(
+        py: Python<'_>,
+        H: Py<PyDiHypergraph>,
+        bunch: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let ids = match bunch.filter(|b| !b.is_none()) {
+            None => None,
+            Some(b) => {
+                let dh = H.borrow(py);
+                Some(crate::views::bunch_core_ids(
+                    py,
+                    &dh.edge_ids,
+                    || dh.inner.edge_ids(),
+                    b,
+                )?)
+            }
+        };
+        Ok(PyDiEdgeView { dh: H, ids })
+    }
+
+    /// See [`crate::views::view_reduce`].
+    fn __reduce__<'py>(
+        slf: &Bound<'py, Self>,
+    ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyTuple>)> {
+        let net = slf.borrow().dh.bind(slf.py()).clone().into_any();
+        let ids = slf
+            .borrow()
+            .ids
+            .is_some()
+            .then(|| Self::id_pairs(slf).into_iter().map(|(_, o)| o).collect());
+        crate::views::view_reduce(slf.as_any(), net, "edges", ids)
+    }
+
     /// Reports the network this view reads to Python's garbage collector, so a cycle through the
     /// view (`H["v"] = H.nodes`) is collected. The network's `__clear__` breaks such a cycle.
     fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {

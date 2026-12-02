@@ -1,7 +1,8 @@
 """The node and edge views (mirrors the view classes of xgi/core/views.py).
 
 The views are Rust classes: ``NodeView`` and ``EdgeView`` (also the views of a
-``SimplicialComplex``), ``DiNodeView`` and ``DiEdgeView``. XGI's ``IDView`` is a
+``SimplicialComplex``), ``DiNodeView`` and ``DiEdgeView``. Each takes XGI's ``(H, bunch=None)``,
+and a view or a stat pickles and copies, where XGI's raise ``KeyError('_id_kind')`` (D98). XGI's ``IDView`` is a
 ``collections.abc.Mapping`` and a ``collections.abc.Set``, in that order, so a view has
 
 - ``keys``, ``items``, ``values`` and ``get``, and ``==`` compares ids *and* attributes
