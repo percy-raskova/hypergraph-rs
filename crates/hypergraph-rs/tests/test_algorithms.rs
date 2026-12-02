@@ -63,7 +63,7 @@ fn test_max_edge_order_excludes_empty_edges() {
     assert_eq!(num_edges_order(&h, Some(2)), 1);
 }
 
-// REV-2: XGI computes `max(len(edge) for edge in H._edge.values()) - 1 == -1`
+// XGI computes `max(len(edge) for edge in H._edge.values()) - 1 == -1`
 // when the only edge is empty, even with nodes present (oracle-verified
 // 2026-07-22: xgi 0.10.2, H.add_node(1); H.add_edge([]) -> max_edge_order ==
 // -1). usize cannot represent -1, so the "nodes-but-empty-edge" case is NOT
@@ -83,7 +83,7 @@ fn test_max_edge_order_only_empty_edge_with_nodes_deviates_to_none() {
     assert_eq!(max_edge_order(&h), None);
 }
 
-// REV-2: no edges at all (edge set empty), only a node. XGI: `H._edge` is
+// no edges at all (edge set empty), only a node. XGI: `H._edge` is
 // falsy so `d_max = 0 if H._node else None` (oracle-verified 2026-07-22:
 // xgi.Hypergraph() with add_node(1), no edges -> max_edge_order == 0).
 #[test]
@@ -93,7 +93,7 @@ fn test_max_edge_order_no_edges_with_nodes_is_zero() {
     assert_eq!(max_edge_order(&h), Some(0));
 }
 
-// REV-1: is_uniform must not panic (attempt to subtract with overflow) when
+// is_uniform must not panic (attempt to subtract with overflow) when
 // the only edge is size-0. unique_edge_sizes() == {0}; removing singleton 1
 // no-ops; len()==1 previously fed `0usize - 1` to the subtraction.
 // XGI itself returns -1 here (truthy weirdness: oracle-verified 2026-07-22,

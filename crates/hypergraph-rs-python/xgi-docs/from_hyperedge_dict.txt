@@ -1,0 +1,22 @@
+Creates a hypergraph from a dictionary of hyperedges
+
+Parameters
+----------
+d : dict
+    A dictionary where the keys are edge IDs and the values
+    are containers of nodes specifying the edges.
+create_using : Hypergraph constructor, optional
+    The hypergraph object to add the data to, by default None
+
+Returns
+-------
+Hypergraph object
+    The constructed hypergraph object
+
+See Also
+--------
+to_hyperedge_dict
+from_hyperedge_list
+to_hyperedge_list
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D64.

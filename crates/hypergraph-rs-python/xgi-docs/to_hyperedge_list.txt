@@ -1,0 +1,17 @@
+Generate a hyperedge list from a hypergraph.
+
+Parameters
+----------
+H : Hypergraph object
+    The hypergraph of interest
+
+Returns
+-------
+list of sets
+    The hyperedge list
+
+See Also
+--------
+from_hyperedge_list
+to_hyperedge_dict
+from_hyperedge_dict

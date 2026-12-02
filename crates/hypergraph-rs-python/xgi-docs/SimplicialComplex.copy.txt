@@ -1,0 +1,11 @@
+A deep copy of the simplicial complex.
+
+A deep copy of the simplicial complex,
+including node, edge, and network attributes.
+
+Returns
+-------
+S : SimplicialComplex
+    A copy of the simplicial complex.
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D13.

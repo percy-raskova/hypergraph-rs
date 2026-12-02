@@ -1,0 +1,12 @@
+Graph projection (1-skeleton) of the hypergraph H.
+Weights are not considered.
+
+Parameters
+----------
+H : Hypergraph object
+    The hypergraph of interest
+
+Returns
+-------
+G : networkx.Graph
+    The graph projection

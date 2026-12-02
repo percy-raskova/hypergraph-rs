@@ -1,0 +1,21 @@
+Add one node to an existing edge.
+
+If the node or edge IDs do not exist, they are created.
+
+Parameters
+----------
+edge : hashable
+    edge ID
+node : hashable
+    node ID
+direction : str
+    "in" or "out" indicates that the node should be added to
+    the tail or head respectively.
+
+See Also
+--------
+add_node
+add_edge
+remove_node_from_edge
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D7, D12 and D65.

@@ -1,0 +1,99 @@
+Add multiple directed edges with optional attributes.
+
+Parameters
+----------
+ebunch_to_add : Iterable
+
+    Note that here, when we refer to an edge, as in the `add_edge` method,
+    it is a list or tuple (size 2) of iterables. The first entry contains the
+    elements of the tail and the second entry contains the elements
+    of the head.
+
+    An iterable of edges.  This may be an iterable of edges (Format 1),
+    where each edge is in the format described above.
+
+    Alternatively, each element could also be a tuple in any of the following
+    formats:
+
+    * Format 2: 2-tuple (edge, edge_id), or
+    * Format 4: 3-tuple (edge, edge_id, attr),
+
+    where `edge` is in the format described above, `edge_id` is a hashable to use
+    as edge ID, and `attr` is a dict of attributes. Finally, `ebunch_to_add`
+    may be a dict of the form `{edge_id: edge_members}` (Format 5).
+
+    Formats 2 and 3 are unambiguous because `attr` dicts are not hashable, while `id`s must be.
+    In Formats 2-4, each element of `ebunch_to_add` must have the same length,
+    i.e. you cannot mix different formats.  The iterables containing edge
+    members cannot be strings.
+
+**attr : kwargs, optional
+    Additional attributes to be assigned to all edges. Attribues specified via
+    `ebunch_to_add` take precedence over `attr`.
+
+See Also
+--------
+add_edge : Add a single edge.
+
+Notes
+-----
+Adding the same edge twice will create a multi-edge. Currently
+cannot add empty edges; the method skips over them.
+
+Examples
+--------
+>>> import xgi
+>>> DH = xgi.DiHypergraph()
+
+When specifying edges by their members only, numeric edge IDs will be assigned
+automatically.
+
+>>> DH.add_edges_from([([0, 1], [1, 2]), ([2, 3, 4], [])])
+>>> DH.edges.dimembers(dtype=dict)
+{0: ({0, 1}, {1, 2}), 1: ({2, 3, 4}, set())}
+
+Custom edge ids can be specified using a dict.
+
+>>> DH = xgi.DiHypergraph()
+>>> DH.add_edges_from({'one': ([0, 1], [1, 2]), 'two': ([2, 3, 4], [])})
+>>> DH.edges.dimembers(dtype=dict)
+{'one': ({0, 1}, {1, 2}), 'two': ({2, 3, 4}, set())}
+
+You can use the dict format to easily add edges from another hypergraph.
+
+>>> DH2 = xgi.DiHypergraph()
+>>> DH2.add_edges_from(DH.edges.dimembers(dtype=dict))
+>>> DH.edges == DH2.edges
+True
+
+Alternatively, edge ids can be specified using an iterable of 2-tuples.
+
+>>> DH = xgi.DiHypergraph()
+>>> DH.add_edges_from([(([0, 1], [1, 2]), 'one'), (([2, 3, 4], []), 'two')])
+>>> DH.edges.dimembers(dtype=dict)
+{'one': ({0, 1}, {1, 2}), 'two': ({2, 3, 4}, set())}
+
+Attributes for each edge may be specified using a 2-tuple for each edge.
+Numeric IDs will be assigned automatically.
+
+>>> DH = xgi.DiHypergraph()
+>>> edges = [
+...     (([0, 1], [1, 2]), {'color': 'red'}),
+...     (([2, 3, 4], []), {'color': 'blue', 'age': 40}),
+... ]
+>>> DH.add_edges_from(edges)
+>>> {e: DH.edges[e] for e in DH.edges}
+{0: {'color': 'red'}, 1: {'color': 'blue', 'age': 40}}
+
+Attributes and custom IDs may be specified using a 3-tuple for each edge.
+
+>>> DH = xgi.DiHypergraph()
+>>> edges = [
+...     (([0, 1], [1, 2]), 'one', {'color': 'red'}),
+...     (([2, 3, 4], []), 'two', {'color': 'blue', 'age': 40}),
+... ]
+>>> DH.add_edges_from(edges)
+>>> {e: DH.edges[e] for e in DH.edges}
+{'one': {'color': 'red'}, 'two': {'color': 'blue', 'age': 40}}
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D7, D32, D64, D65 and D97.

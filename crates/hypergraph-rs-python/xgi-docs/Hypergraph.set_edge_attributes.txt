@@ -1,0 +1,27 @@
+Set the edge attributes from a value or a dictionary of values.
+
+Parameters
+----------
+values : scalar value, dict-like
+    What the edge attribute should be set to.  If `values` is
+    not a dictionary, then it is treated as a single attribute value
+    that is then applied to every edge in `H`.  This means that if
+    you provide a mutable object, like a list, updates to that object
+    will be reflected in the edge attribute for each edge.  The attribute
+    name will be `name`.
+    If `values` is a dict or a dict of dict, it should be keyed
+    by edge ID to either an attribute value or a dict of attribute
+    key/value pairs used to update the edge's attributes.
+name : string, optional
+    Name of the edge attribute to set if values is a scalar. By default, None.
+
+See Also
+--------
+set_node_attributes
+add_edge
+add_edges_from
+
+Notes
+-----
+Note that if the dict contains edge IDs that are not in `H`, they are
+silently ignored.

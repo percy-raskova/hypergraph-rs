@@ -246,7 +246,8 @@ fn edgelist_network(
     }
 }
 
-/// `xgi.parse_edgelist(lines, comments="#", delimiter=None, create_using=None, nodetype=None)`.
+#[doc = include_str!("../xgi-docs/parse_edgelist.txt")]
+// `xgi.parse_edgelist(lines, comments="#", delimiter=None, create_using=None, nodetype=None)`.
 #[pyfunction]
 #[pyo3(signature = (lines, comments=Some("#"), delimiter=None, create_using=None, nodetype=None))]
 fn parse_edgelist(
@@ -262,8 +263,9 @@ fn parse_edgelist(
     edgelist_network(py, core, create_using, nodetype)
 }
 
-/// `xgi.read_edgelist(path, comments="#", delimiter=None, create_using=None, nodetype=None,
-/// encoding="utf-8")`. The file may be compressed (see [`read_text`]).
+#[doc = include_str!("../xgi-docs/read_edgelist.txt")]
+// `xgi.read_edgelist(path, comments="#", delimiter=None, create_using=None, nodetype=None,
+// encoding="utf-8")`. The file may be compressed (see [`read_text`]).
 #[pyfunction]
 #[pyo3(signature = (path, comments=Some("#"), delimiter=None, create_using=None, nodetype=None, encoding="utf-8"))]
 fn read_edgelist(
@@ -293,9 +295,10 @@ fn joined_str(py: Python<'_>, map: &PyIdMap, ids: &[String], delimiter: &str) ->
     Ok(parts.join(delimiter))
 }
 
-/// `xgi.write_edgelist(H, path, delimiter=" ", encoding="utf-8", **kwargs)`: one line per edge,
-/// `str()` of each member, members in insertion order. `**kwargs` go to xopen (`compresslevel`,
-/// `format`, `threads`).
+#[doc = include_str!("../xgi-docs/write_edgelist.txt")]
+// `xgi.write_edgelist(H, path, delimiter=" ", encoding="utf-8", **kwargs)`: one line per edge,
+// `str()` of each member, members in insertion order. `**kwargs` go to xopen (`compresslevel`,
+// `format`, `threads`).
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, path, delimiter=" ", encoding="utf-8", **kwargs))]
@@ -350,8 +353,9 @@ fn bipartite_network(
     }
 }
 
-/// `xgi.parse_bipartite_edgelist(lines, comments="#", delimiter=None, create_using=None,
-/// nodetype=None, edgetype=None, dual=False)`.
+#[doc = include_str!("../xgi-docs/parse_bipartite_edgelist.txt")]
+// `xgi.parse_bipartite_edgelist(lines, comments="#", delimiter=None, create_using=None,
+// nodetype=None, edgetype=None, dual=False)`.
 #[pyfunction]
 #[pyo3(signature = (lines, comments=Some("#"), delimiter=None, create_using=None, nodetype=None, edgetype=None, dual=false))]
 #[allow(clippy::too_many_arguments)]
@@ -371,8 +375,9 @@ fn parse_bipartite_edgelist(
     bipartite_network(py, core, create_using, nodetype, edgetype)
 }
 
-/// `xgi.read_bipartite_edgelist(path, comments="#", delimiter=None, create_using=None,
-/// nodetype=None, edgetype=None, dual=False, encoding="utf-8")`.
+#[doc = include_str!("../xgi-docs/read_bipartite_edgelist.txt")]
+// `xgi.read_bipartite_edgelist(path, comments="#", delimiter=None, create_using=None,
+// nodetype=None, edgetype=None, dual=False, encoding="utf-8")`.
 #[pyfunction]
 #[pyo3(signature = (path, comments=Some("#"), delimiter=None, create_using=None, nodetype=None, edgetype=None, dual=false, encoding="utf-8"))]
 #[allow(clippy::too_many_arguments)]
@@ -394,8 +399,9 @@ fn read_bipartite_edgelist(
     bipartite_network(py, core, create_using, nodetype, edgetype)
 }
 
-/// `xgi.write_bipartite_edgelist(H, path, delimiter=" ", encoding="utf-8", **kwargs)`: one
-/// `str(node)<delimiter>str(edge)` line per membership.
+#[doc = include_str!("../xgi-docs/write_bipartite_edgelist.txt")]
+// `xgi.write_bipartite_edgelist(H, path, delimiter=" ", encoding="utf-8", **kwargs)`: one
+// `str(node)<delimiter>str(edge)` line per membership.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, path, delimiter=" ", encoding="utf-8", **kwargs))]
@@ -425,10 +431,11 @@ fn write_bipartite_edgelist(
 // Incidence matrix.
 // ---------------------------------------------------------------------------------------------
 
-/// `xgi.read_incidence_matrix(path, comments="#", delimiter=None, create_using=None,
-/// encoding="utf-8")`. Rows are nodes and columns edges, ids the `int` positions; read as
-/// `numpy.loadtxt` reads (a cell that is not a number, or a ragged row, is a `ValueError`). Every
-/// row is a node, an all-zero one an isolated node (registered: XGI drops it).
+#[doc = include_str!("../xgi-docs/read_incidence_matrix.txt")]
+// `xgi.read_incidence_matrix(path, comments="#", delimiter=None, create_using=None,
+// encoding="utf-8")`. Rows are nodes and columns edges, ids the `int` positions; read as
+// `numpy.loadtxt` reads (a cell that is not a number, or a ragged row, is a `ValueError`). Every
+// row is a node, an all-zero one an isolated node (registered: XGI drops it).
 #[pyfunction]
 #[pyo3(signature = (path, comments=Some("#"), delimiter=None, create_using=None, encoding="utf-8"))]
 fn read_incidence_matrix(
@@ -458,9 +465,10 @@ fn read_incidence_matrix(
     }
 }
 
-/// `xgi.write_incidence_matrix(H, path, delimiter=" ", encoding="utf-8")`. Cells are `0`/`1`
-/// (registered: numpy's `savetxt` writes `%.18e` floats). The file is compressed by its extension,
-/// as `numpy.savetxt` does for `.gz`.
+#[doc = include_str!("../xgi-docs/write_incidence_matrix.txt")]
+// `xgi.write_incidence_matrix(H, path, delimiter=" ", encoding="utf-8")`. Cells are `0`/`1`
+// (registered: numpy's `savetxt` writes `%.18e` floats). The file is compressed by its extension,
+// as `numpy.savetxt` does for `.gz`.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (H, path, delimiter=" ", encoding="utf-8"))]

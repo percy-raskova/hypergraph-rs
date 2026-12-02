@@ -24,7 +24,7 @@ use pyo3::types::{PyDict, PyList};
 use hypergraph_rs::generators as gen;
 use hypergraph_rs::generators::uniform::PType;
 
-use crate::hypergraph::{int_or_str_pyobj, PyHypergraph};
+use crate::hypergraph::{int_or_str_pyobj, warn_user, PyHypergraph};
 use crate::network::empty_network;
 use crate::pyid::PyIdMap;
 use crate::simplicial::PySimplicialComplex;
@@ -39,9 +39,10 @@ fn parse_p_type(p_type: &str) -> PyResult<PType> {
     }
 }
 
-/// `xgi.empty_hypergraph(create_using=None, default=None)`: `create_using` is a network to clear
-/// and reuse or a constructor to call, `default` the constructor used when it is `None` (else
-/// `Hypergraph`), as XGI's `_empty_network` reads them.
+#[doc = include_str!("../xgi-docs/empty_hypergraph.txt")]
+// `xgi.empty_hypergraph(create_using=None, default=None)`: `create_using` is a network to clear
+// and reuse or a constructor to call, `default` the constructor used when it is `None` (else
+// `Hypergraph`), as XGI's `_empty_network` reads them.
 #[pyfunction]
 #[pyo3(signature = (create_using=None, default=None))]
 fn empty_hypergraph(
@@ -56,7 +57,8 @@ fn empty_hypergraph(
     )
 }
 
-/// `xgi.trivial_hypergraph(n=1, create_using=None, default=None)`: `n` nodes `0..n`, no edges.
+#[doc = include_str!("../xgi-docs/trivial_hypergraph.txt")]
+// `xgi.trivial_hypergraph(n=1, create_using=None, default=None)`: `n` nodes `0..n`, no edges.
 #[pyfunction]
 #[pyo3(signature = (n=1, create_using=None, default=None))]
 fn trivial_hypergraph(
@@ -78,10 +80,11 @@ fn trivial_hypergraph(
     )
 }
 
-/// `xgi.complete_hypergraph(N, order=None, max_order=None, include_singletons=False)`. XGI's
-/// own parameter is literally `N` (capitalized) — `generators/classic.py`'s
-/// `complete_hypergraph(N, order=None, ...)` — so the oracle tests call it as a keyword
-/// (`complete_hypergraph(N=N, order=1)`); the Rust arg name matches for parity.
+#[doc = include_str!("../xgi-docs/complete_hypergraph.txt")]
+// `xgi.complete_hypergraph(N, order=None, max_order=None, include_singletons=False)`. XGI's
+// own parameter is literally `N` (capitalized) — `generators/classic.py`'s
+// `complete_hypergraph(N, order=None, ...)` — so the oracle tests call it as a keyword
+// (`complete_hypergraph(N=N, order=1)`); the Rust arg name matches for parity.
 #[pyfunction]
 #[pyo3(signature = (N, order=None, max_order=None, include_singletons=false))]
 #[allow(non_snake_case)]
@@ -97,7 +100,8 @@ fn complete_hypergraph(
     PyHypergraph::from_core_with_int_ids(py, core)
 }
 
-/// `xgi.complement(H)` — same node set as `H` (XGI parity), fresh int edge ids.
+#[doc = include_str!("../xgi-docs/complement.txt")]
+// `xgi.complement(H)` — same node set as `H` (XGI parity), fresh int edge ids.
 #[pyfunction]
 #[allow(non_snake_case)]
 fn complement(py: Python<'_>, H: &PyHypergraph) -> PyResult<PyHypergraph> {
@@ -115,11 +119,12 @@ fn complement(py: Python<'_>, H: &PyHypergraph) -> PyResult<PyHypergraph> {
     })
 }
 
-/// `xgi.ring_lattice(n, d, k, l, with_positions=False)`. XGI parity (`generators/lattice.py:15-54`): `k < 0` raises
-/// `ValueError`; `k < 2` warns "This creates a completely disconnected hypergraph!" (and the
-/// core's `k / 2 == 0` loop naturally produces zero edges); XGI additionally warns for odd `k`
-/// (not evenly splittable into left/right neighbors) — reproduced here since the core has no
-/// warnings concept.
+#[doc = include_str!("../xgi-docs/ring_lattice.txt")]
+// `xgi.ring_lattice(n, d, k, l, with_positions=False)`. XGI parity (`generators/lattice.py:15-54`): `k < 0` raises
+// `ValueError`; `k < 2` warns "This creates a completely disconnected hypergraph!" (and the
+// core's `k / 2 == 0` loop naturally produces zero edges); XGI additionally warns for odd `k`
+// (not evenly splittable into left/right neighbors) — reproduced here since the core has no
+// warnings concept.
 #[pyfunction]
 #[pyo3(signature = (n, d, k, l, with_positions=false))]
 fn ring_lattice(
@@ -156,9 +161,10 @@ fn _ring_lattice_edges(n: usize, d: usize, k: usize, l: usize) -> Vec<Vec<usize>
     gen::ring_lattice_edges(n, d, k, l)
 }
 
-/// `xgi.star_clique(n_star, n_clique, d_max)`. XGI parity (`generators/simple.py:50-57`):
-/// negative inputs raise `ValueError` (not a Rust-level `usize` overflow) — `i64` params so a
-/// negative Python `int` converts cleanly instead of erroring in argument extraction.
+#[doc = include_str!("../xgi-docs/star_clique.txt")]
+// `xgi.star_clique(n_star, n_clique, d_max)`. XGI parity (`generators/simple.py:50-57`):
+// negative inputs raise `ValueError` (not a Rust-level `usize` overflow) — `i64` params so a
+// negative Python `int` converts cleanly instead of erroring in argument extraction.
 #[pyfunction]
 fn star_clique(py: Python<'_>, n_star: i64, n_clique: i64, d_max: i64) -> PyResult<PyHypergraph> {
     if n_star <= 0 {
@@ -178,7 +184,8 @@ fn star_clique(py: Python<'_>, n_star: i64, n_clique: i64, d_max: i64) -> PyResu
     PyHypergraph::from_core_with_int_ids(py, core)
 }
 
-/// `xgi.sunflower(l, c, m)`. XGI parity: `generators/simple.py:107-108` (`m < c` -> `ValueError`).
+#[doc = include_str!("../xgi-docs/sunflower.txt")]
+// `xgi.sunflower(l, c, m)`. XGI parity: `generators/simple.py:107-108` (`m < c` -> `ValueError`).
 #[pyfunction]
 fn sunflower(py: Python<'_>, l: usize, c: usize, m: usize) -> PyResult<PyHypergraph> {
     let core = gen::sunflower(l, c, m).map_err(|e| PyValueError::new_err(e.to_string()))?;
@@ -237,7 +244,8 @@ fn parse_order_arg(
     Ok(Some(v))
 }
 
-/// `xgi.fast_random_hypergraph(n, ps, order=None, seed=None)`.
+#[doc = include_str!("../xgi-docs/fast_random_hypergraph.txt")]
+// `xgi.fast_random_hypergraph(n, ps, order=None, seed=None)`.
 #[pyfunction]
 #[pyo3(signature = (n, ps, order=None, seed=None))]
 fn fast_random_hypergraph(
@@ -255,7 +263,8 @@ fn fast_random_hypergraph(
     PyHypergraph::from_core_with_int_ids(py, core)
 }
 
-/// `xgi.random_hypergraph(n, ps, order=None, seed=None)`.
+#[doc = include_str!("../xgi-docs/random_hypergraph.txt")]
+// `xgi.random_hypergraph(n, ps, order=None, seed=None)`.
 #[pyfunction]
 #[pyo3(signature = (n, ps, order=None, seed=None))]
 fn random_hypergraph(
@@ -273,8 +282,9 @@ fn random_hypergraph(
     PyHypergraph::from_core_with_int_ids(py, core)
 }
 
-/// `xgi.chung_lu_hypergraph(k1, k2, seed=None)` — `k1`/`k2` are `{node/edge_id: value}`
-/// dicts with arbitrary hashable keys (XGI parity); those ids are interned directly.
+#[doc = include_str!("../xgi-docs/chung_lu_hypergraph.txt")]
+// `xgi.chung_lu_hypergraph(k1, k2, seed=None)` — `k1`/`k2` are `{node/edge_id: value}`
+// dicts with arbitrary hashable keys (XGI parity); those ids are interned directly.
 #[pyfunction]
 #[pyo3(signature = (k1, k2, seed=None))]
 fn chung_lu_hypergraph(
@@ -325,7 +335,8 @@ fn chung_lu_hypergraph(
     })
 }
 
-/// `xgi.watts_strogatz_hypergraph(n, d, k, l, p, seed=None)`.
+#[doc = include_str!("../xgi-docs/watts_strogatz_hypergraph.txt")]
+// `xgi.watts_strogatz_hypergraph(n, d, k, l, p, seed=None)`.
 #[pyfunction]
 #[pyo3(signature = (n, d, k, l, p, seed=None))]
 fn watts_strogatz_hypergraph(
@@ -343,7 +354,8 @@ fn watts_strogatz_hypergraph(
     PyHypergraph::from_core_with_int_ids(py, core)
 }
 
-/// `xgi.uniform_erdos_renyi_model(n, m, p, p_type="prob", multiedges=False, seed=None)` (XGI 1.x name).
+#[doc = include_str!("../xgi-docs/uniform_erdos_renyi_model.txt")]
+// `xgi.uniform_erdos_renyi_model(n, m, p, p_type="prob", multiedges=False, seed=None)` (XGI 1.x name).
 #[pyfunction]
 #[pyo3(signature = (n, m, p, p_type="prob".to_string(), multiedges=false, seed=None))]
 fn uniform_erdos_renyi_model(
@@ -362,14 +374,32 @@ fn uniform_erdos_renyi_model(
     PyHypergraph::from_core_with_int_ids(py, core)
 }
 
-/// `xgi.uniform_configuration_model(k, m, seed=None)` (XGI 1.x name) — `k` is a `{node_id: degree}` dict with arbitrary
-/// hashable keys (XGI parity); edges are freshly auto-id'd (Python ints).
+/// A degree of `uniform_configuration_model`: an int, or a float with an integral value, at least 0.
+fn config_degree(val: &Bound<'_, PyAny>) -> PyResult<usize> {
+    let integral = match val.extract::<f64>() {
+        Ok(f) if val.extract::<i64>().is_err() => (f.fract() == 0.0).then_some(f as i64),
+        _ => val.extract::<i64>().ok(),
+    };
+    integral
+        .and_then(|d| usize::try_from(d).ok())
+        .ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "A degree must be a non-negative integer, not {}",
+                val.repr().map(|r| r.to_string()).unwrap_or_default()
+            ))
+        })
+}
+
+#[doc = include_str!("../xgi-docs/uniform_configuration_model.txt")]
+// `xgi.uniform_configuration_model(k, m, seed=None)` (XGI 1.x name) — `k` is a `{node_id: degree}` dict with arbitrary
+// hashable keys (XGI parity); edges are freshly auto-id'd (Python ints). The degrees raised to make
+// their sum a multiple of `m` are raised in the network, not in `k`, which XGI changes (D95).
 #[pyfunction]
 #[pyo3(signature = (k, m, seed=None))]
 fn uniform_configuration_model(
     py: Python<'_>,
     k: &Bound<'_, PyDict>,
-    m: usize,
+    m: &Bound<'_, PyAny>,
     seed: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<PyHypergraph> {
     let seed = crate::seed::extract_seed(seed)?;
@@ -377,9 +407,31 @@ fn uniform_configuration_model(
     let mut k_map: IndexMap<String, usize> = IndexMap::new();
     for (key, val) in k.iter() {
         let core_id = node_ids.intern(&key)?;
-        k_map.insert(core_id, val.extract::<usize>()?);
+        k_map.insert(core_id, config_degree(&val)?);
     }
-    let core = gen::uniform_configuration_model(&k_map, m, seed);
+    // XGI's `sum(k.values()) % m`, by Python, so `m = 0` raises Python's own ZeroDivisionError; a
+    // remainder warns as XGI does before the degrees are raised.
+    let total = py
+        .import("builtins")?
+        .getattr("sum")?
+        .call1((k.values(),))?;
+    let remainder = py.import("operator")?.getattr("mod")?.call1((&total, m))?;
+    if remainder.is_truthy()? {
+        warn_user(
+            py,
+            "This degree sequence is not realizable. Increasing the degree of random nodes so that it is.",
+        )?;
+    }
+    // XGI's numpy draw of `m` stubs refuses a negative size with this ValueError.
+    let m: usize = match m.extract::<i64>()? {
+        m if m < 0 => {
+            return Err(PyValueError::new_err("negative dimensions are not allowed"));
+        }
+        m => m as usize,
+    };
+    let core = gen::uniform_configuration_model(&k_map, m, seed).map_err(|e| match e {
+        gen::GeneratorError::InvalidParameter(msg) => PyValueError::new_err(msg),
+    })?;
     let mut edge_ids = PyIdMap::new();
     for eid in core.edge_ids() {
         edge_ids.intern(&int_or_str_pyobj(py, &eid)?)?;
@@ -393,7 +445,8 @@ fn uniform_configuration_model(
     })
 }
 
-/// `xgi.random_simplicial_complex(N, ps, seed=None)`.
+#[doc = include_str!("../xgi-docs/random_simplicial_complex.txt")]
+// `xgi.random_simplicial_complex(N, ps, seed=None)`.
 #[pyfunction]
 #[allow(non_snake_case)]
 #[pyo3(signature = (N, ps, seed=None))]
@@ -436,8 +489,9 @@ fn _network_geometry_flavor(
     PySimplicialComplex::from_core_with_int_ids(py, core)
 }
 
-/// `xgi.simplicial_chung_lu_hypergraph(k1, k2, p, seed=None)`: `k1` maps node ids (any hashable) to
-/// degrees, `k2` edge labels to sizes. Warns as XGI does when the two sums differ.
+#[doc = include_str!("../xgi-docs/simplicial_chung_lu_hypergraph.txt")]
+// `xgi.simplicial_chung_lu_hypergraph(k1, k2, p, seed=None)`: `k1` maps node ids (any hashable) to
+// degrees, `k2` edge labels to sizes. Warns as XGI does when the two sums differ.
 #[pyfunction]
 #[pyo3(signature = (k1, k2, p, seed=None))]
 fn simplicial_chung_lu_hypergraph(
@@ -482,8 +536,9 @@ fn simplicial_chung_lu_hypergraph(
     })
 }
 
-/// `xgi.random_nested_hypergraph(n, m, d, epsilon, seed=None)`: `epsilon` a number (every size) or a list
-/// (one value per size from 2 to `d - 1`).
+#[doc = include_str!("../xgi-docs/random_nested_hypergraph.txt")]
+// `xgi.random_nested_hypergraph(n, m, d, epsilon, seed=None)`: `epsilon` a number (every size) or a list
+// (one value per size from 2 to `d - 1`).
 #[pyfunction]
 #[pyo3(signature = (n, m, d, epsilon, seed=None))]
 fn random_nested_hypergraph(

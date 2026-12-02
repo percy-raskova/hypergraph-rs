@@ -1,0 +1,30 @@
+Swap the edge memberships of two selected nodes, given two edges.
+
+Parameters
+----------
+n_id1 : hashable
+    The ID of the first node, originally a member of the first edge.
+n_id2 : hashable
+    The ID of the second node, originally a member of the second edge.
+e_id1 : hashable
+    The ID of the first edge.
+e_id2 : hashable
+    The ID of the second edge.
+
+Raises
+------
+IDNotFound
+    If user specifies nodes or edges that do not exist or
+    nodes that are not part of edges.
+XGIError
+    If the swap does not preserve edge sizes.
+
+Examples
+--------
+>>> import xgi
+>>> H = xgi.Hypergraph([[1, 2, 3], [3, 4]])
+>>> H.double_edge_swap(1, 4, 0, 1)
+>>> H.edges.members()
+{0: {2, 3, 4}, 1: {1, 3}}
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D56.

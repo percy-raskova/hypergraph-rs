@@ -1,0 +1,18 @@
+Remove a simplex with a given id.
+
+This also removes all simplices of which this simplex is face,
+to preserve the simplicial complex structure.
+
+Parameters
+----------
+idx : Hashable
+    edge ID to remove
+
+Raises
+------
+XGIError
+    If no edge has that ID.
+
+See Also
+--------
+remove_edges_from : remove a collection of edges

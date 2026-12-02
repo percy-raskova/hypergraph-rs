@@ -1,0 +1,11 @@
+Adds all missing subfaces to the complex.
+
+See Also
+--------
+add_simplex : add a single simplex
+add_weighted_simplices_from : convenient way to add weighted simplices
+
+Notes
+-----
+Adding the same simplex twice will add it only once. Currently
+cannot add empty simplices; the method skips over them.

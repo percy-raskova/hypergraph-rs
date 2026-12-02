@@ -50,10 +50,18 @@ CONNECTIVITY_DOC = EVIDENCE_DIR / "2026-12-02-directed-connectivity-parity.md"
 """The 2026-12-02 directed-connectivity pass: the text of the entries it added."""
 ID_VALIDATION_DOC = EVIDENCE_DIR / "2026-12-02-id-validation-parity.md"
 """The 2026-12-02 id-validation pass: the text of the entry it reworded. It wins over PASS_DOC (D7)."""
+DOC_EXAMPLES_DOC = EVIDENCE_DIR / "2026-12-02-doc-examples-parity.md"
+"""The 2026-12-02 documentation-examples pass: the text of the entry it reworded. It wins over GENERATORS_DOC (D43)."""
+INTERNAL_DICTS_DOC = EVIDENCE_DIR / "2026-12-02-internal-dicts.md"
+"""The 2026-12-02 internal-dicts pass: the text of the entries it reworded and added. It wins over
+ATTRIBUTE_DOC (D27)."""
+REVIEW_DOC = EVIDENCE_DIR / "2026-12-02-register-review.md"
+"""The 2026-12-02 register review: the text of the entries it reworded and added. It wins over the documents
+that measured D19, D41, D52, D55, D75 and D84 first."""
 
 RETIRED = {
     "D2", "D3", "D4", "D11", "D14", "D17", "D20", "D21", "D22", "D23", "D24", "D25", "D26", "D28", "D29",
-    "D31", "D33", "D34", "D36", "D37", "D38", "D39", "D49",
+    "D30", "D31", "D33", "D34", "D36", "D37", "D38", "D39", "D49", "REV-1", "REV-2",
 }
 """Entries retired because XGI 1.1 now agrees with the library: D11, D14 and D17 by the XGI 1.1 pass, D34
 (cleanup's return value) by the 2026-11-30 parity audit, D26 (stats froze their ids), D29 (stat docstrings)
@@ -68,7 +76,9 @@ pass closed D28 (a network made a new view, and a view a new stat, on each acces
 2026-12-01 return-types pass closed D24 (powerset was a list), D25 (connected_components was a list), D36 (the
 matrices were float64) and D37 (katz_centrality gave Python floats, intersection_profile a csr_array) by
 returning XGI's types. The 2026-12-01 drawing pass closed D39 (draw_nodes and draw_hyperedges were aliases of a
-scene-graph draw) by porting XGI's drawing functions."""
+scene-graph draw) by porting XGI's drawing functions. The 2026-12-02 register review closed D30 (the configuration
+model dropped stubs) by porting XGI's algorithm, and REV-1 and REV-2 (is_uniform and max_edge_order on empty
+edges) by giving XGI's -1."""
 
 # Shipped entries with no evidence block to compare text against. D39 (draw/draw_nodes/draw_hyperedges
 # return shape) was one, found after the first evidence document froze; the drawing pass retired it.
@@ -108,9 +118,10 @@ def test_register_is_populated() -> None:
     stat-caching pass retired 1; the exact simpliciality pass added 1; the
     layout pass retired 1 and added 1; the return-types pass retired 4 and
     added 1; the drawing pass retired 1; the online-loaders pass added 2;
-    the view-queries pass added 1; the directed-connectivity pass added 2."""
-    assert len(_register()) == 67, (
-        "the measured register is 67 entries; a short register reads as "
+    the view-queries pass added 1; the directed-connectivity pass added 2;
+    the register review retired 3 and added 2; the internal-dicts pass added 2."""
+    assert len(_register()) == 68, (
+        "the measured register is 68 entries; a short register reads as "
         "complete when it is not"
     )
 
@@ -183,9 +194,12 @@ def test_register_text_matches_the_evidence_documents_verbatim() -> None:
     pass_by_id.update({e["id"]: e for e in _evidence_entries(VIEW_QUERIES_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(CONNECTIVITY_DOC)})
     pass_by_id.update({e["id"]: e for e in _evidence_entries(ID_VALIDATION_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(DOC_EXAMPLES_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(REVIEW_DOC)})
+    pass_by_id.update({e["id"]: e for e in _evidence_entries(INTERNAL_DICTS_DOC)})
     mismatches = []
     shipped_ids = set()
-    # Bounded: one pass over the 67 shipped entries.
+    # Bounded: one pass over the 68 shipped entries.
     for entry in _register():
         eid = entry["id"]
         shipped_ids.add(eid)
@@ -311,3 +325,22 @@ def test_the_directed_connectivity_pass_names_every_entry_it_touched() -> None:
 def test_the_id_validation_pass_names_every_entry_it_touched() -> None:
     """The 2026-12-02 id-validation pass reworded D7, and added or retired nothing."""
     assert {e["id"] for e in _evidence_entries(ID_VALIDATION_DOC)} == {"D7"}
+
+
+def test_the_doc_examples_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-02 documentation-examples pass reworded D43, and added or retired nothing."""
+    assert {e["id"] for e in _evidence_entries(DOC_EXAMPLES_DOC)} == {"D43"}
+
+
+def test_the_register_review_names_every_entry_it_touched() -> None:
+    """The 2026-12-02 register review reworded D19, D41, D52, D55, D75 and D84 as upstream bugs, added D94
+    and D95, and retired D30, REV-1 and REV-2."""
+    entries = _evidence_entries(REVIEW_DOC)
+    assert {e["id"] for e in entries} == {"D19", "D41", "D52", "D55", "D75", "D84", "D94", "D95"}
+    assert {e["class"] for e in entries} == {"upstream-bug"}
+    assert {"D30", "REV-1", "REV-2"} <= RETIRED
+
+
+def test_the_internal_dicts_pass_names_every_entry_it_touched() -> None:
+    """The 2026-12-02 internal-dicts pass reworded D27, added D96 and D97, and retired nothing."""
+    assert {e["id"] for e in _evidence_entries(INTERNAL_DICTS_DOC)} == {"D27", "D96", "D97"}

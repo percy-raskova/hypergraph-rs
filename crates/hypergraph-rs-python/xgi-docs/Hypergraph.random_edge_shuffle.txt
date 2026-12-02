@@ -1,0 +1,40 @@
+Randomly redistributes nodes between two hyperedges.
+
+The process is as follows:
+
+1. randomly select two hyperedges
+2. place all their nodes into a single bucket
+3. randomly redistribute the nodes between those two hyperedges
+
+Parameters
+----------
+e_id1 : node ID, optional
+    ID of first edge to shuffle.
+e_id2 : node ID, optional
+    ID of second edge to shuffle.
+seed : int, numpy.random.Generator, or None, optional
+    The seed for the random number generator. By default, None.
+
+Note
+----
+After shuffling, the sizes of the two hyperedges are unchanged.
+Edge IDs and attributes are also unchanged.
+If the same node appears in both hyperedges, then this is still true after reshuffling.
+If either `e_id1` or `e_id2` is not provided, then two random edges are selected.
+
+References
+----------
+Philip S Chodrow, 2020.
+"Configuration models of random hypergraphs."
+Journal of Complex Networks, 8(3).
+https://doi.org/10.1093/comnet/cnaa018
+
+Example
+-------
+>>> import xgi
+>>> H = xgi.Hypergraph([[1, 2, 3], [3, 4], [4, 5]])
+>>> H.random_edge_shuffle(seed=42)
+>>> H.edges.members()
+{0: {2, 4, 5}, 1: {3, 4}, 2: {1, 3}}
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D43.

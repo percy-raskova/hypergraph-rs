@@ -2,6 +2,11 @@
 //!
 //! The pure-Python `hypergraph_rs/` package (mirroring XGI's `__init__.py`) imports from this
 //! extension. Deliberate core deviations (spec Sec3.1) are shimmed back to XGI behavior HERE.
+//!
+//! The functions and methods bound here carry XGI's own docstrings, included from `xgi-docs/` (see
+//! `tools/xgi_docstrings.py`): numpydoc for Python's `help()`, not Markdown for rustdoc, so the
+//! Markdown lints on doc comments do not apply to them.
+#![allow(clippy::doc_lazy_continuation)]
 
 use pyo3::prelude::*;
 

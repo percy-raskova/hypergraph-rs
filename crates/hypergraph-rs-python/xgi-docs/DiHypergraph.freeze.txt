@@ -1,0 +1,16 @@
+Method for freezing a dihypergraph which prevents it from being modified
+
+See Also
+--------
+~xgi.exception.frozen : Method that raises an error when a user tries to modify the hypergraph
+is_frozen : Check whether a dihypergraph is frozen
+
+Examples
+--------
+>>> import xgi
+>>> diedgelist = [([1, 2], [2, 3, 4])]
+>>> DH = xgi.DiHypergraph(diedgelist)
+>>> DH.freeze()
+>>> DH.add_node(5)
+Traceback (most recent call last):
+xgi.exception.XGIError: Frozen higher-order network can't be modified

@@ -1,0 +1,3 @@
+Remove all edges from the graph without altering any nodes.
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D12.

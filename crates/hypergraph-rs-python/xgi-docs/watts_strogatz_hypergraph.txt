@@ -1,0 +1,43 @@
+Generates a Watts-Strogatz hypergraph
+
+Parameters
+----------
+n : int
+    Number of nodes
+d : int
+    Edge size
+k : int
+    Twice the number of edges originating at each node. Should be a multiple
+    of 2. See :func:`~xgi.generators.lattice.ring_lattice`.
+l : int
+    Offset of the clockwise block of each edge from its originating node.
+    See :func:`~xgi.generators.lattice.ring_lattice`.
+p : float
+    The rewiring probability
+seed : int, numpy.random.Generator, or None, optional
+    The seed for the random number generator. By default, None.
+
+Returns
+-------
+xgi.Hypergraph
+    The Watts-Strogatz hypergraph
+
+Notes
+-----
+Following [1]_, the hypergraph starts as a ring lattice. Each edge is then
+visited in turn and, with probability p, its farthest node from the
+originating node is replaced by a node chosen uniformly at random among the
+nodes not connected to the originating node. Edge sizes are preserved. An edge
+is left unchanged if no such node exists.
+
+See Also
+--------
+~lattice.ring_lattice
+
+References
+----------
+.. [1] Tanu Raghav, Stefano Boccaletti, and Sarika Jalan,
+   Smallworldness in hypergraphs,
+   https://doi.org/10.1088/2632-072X/acf430
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D43.

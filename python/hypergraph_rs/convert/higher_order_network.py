@@ -4,8 +4,8 @@ XGI parity: ``xgi/convert/higher_order_network.py``, ported over the library's n
 Three registered differences: each function returns the
 network it fills, where XGI returns None for some inputs (D66); ``to_simplicial_complex`` keeps
 a hypergraph's network attributes, as every other conversion does (D55); and ``to_dihypergraph``
-reads a list or a dict into a DiHypergraph, where XGI builds a Hypergraph from it (D68). The
-attributes are copied key by key, since the library's ``_net_attr`` is a copy (D27).
+reads a list or a dict into a DiHypergraph, where XGI builds a Hypergraph from it (D68). A
+network's internal mapping (``H._edge`` and its siblings) is read as the dict it is in XGI (D27).
 
 The class constructors hand these functions what they cannot read themselves: an incidence matrix,
 a pandas DataFrame, a ``DiHypergraph`` given to ``Hypergraph``, or anything else (which raises
@@ -17,6 +17,7 @@ from copy import deepcopy
 
 from ..algorithms import max_edge_order
 from ..core import DiHypergraph, Hypergraph, SimplicialComplex
+from ..core._netdicts import plain
 from ..exception import XGIError
 from ..generators import empty_dihypergraph, empty_hypergraph, empty_simplicial_complex
 from .._hypergraph_rs_core import from_hyperedge_dict, from_hyperedge_list
@@ -110,6 +111,7 @@ def to_hypergraph(data, create_using=None):
     ~xgi.utils.utilities.from_max_simplices : Constructs a hypergraph from the maximal simplices of a simplicial complex.
 
     """
+    data = plain(data)  # a network's internal mapping is a dict in XGI (D27)
     if data is None:
         return empty_hypergraph(create_using)
     elif isinstance(data, (Hypergraph, DiHypergraph)):
@@ -162,6 +164,7 @@ def to_dihypergraph(data, create_using=None):
         A hypergraph constructed from the data
 
     """
+    data = plain(data)  # a network's internal mapping is a dict in XGI (D27)
     if data is None:
         return empty_dihypergraph(create_using)
     elif isinstance(data, DiHypergraph):
@@ -212,6 +215,7 @@ def to_simplicial_complex(data, create_using=None):
         A hypergraph constructed from the data
 
     """
+    data = plain(data)  # a network's internal mapping is a dict in XGI (D27)
     if data is None:
         return empty_simplicial_complex(create_using)
     elif isinstance(data, SimplicialComplex):

@@ -17,13 +17,19 @@ use crate::errors::xgi_error;
 use crate::hypergraph::PyHypergraph;
 use crate::pyid::PyIdMap;
 
-/// `xgi.dual_dict(edge_dict)` — XGI parity: values are Python `set`s, not lists
-/// (`xgi/utils/utilities.py:65-94`: `node_dict = defaultdict(set)`).
+#[doc = include_str!("../xgi-docs/dual_dict.txt")]
+// `xgi.dual_dict(edge_dict)` — XGI parity: values are Python `set`s, not lists
+// (`xgi/utils/utilities.py:65-94`: `node_dict = defaultdict(set)`).
 #[pyfunction]
-fn dual_dict(py: Python<'_>, edge_dict: Bound<'_, PyDict>) -> PyResult<Py<PyDict>> {
+fn dual_dict(py: Python<'_>, edge_dict: Bound<'_, PyAny>) -> PyResult<Py<PyDict>> {
     let mut ids = PyIdMap::new();
     let mut core_dict: indexmap::IndexMap<String, Vec<String>> = indexmap::IndexMap::new();
-    for (k, v) in edge_dict.iter() {
+    // XGI reads `edge_dict.items()`, so any mapping does: a network's `_edge` or `_node` among them.
+    for item in edge_dict
+        .call_method0(pyo3::intern!(py, "items"))?
+        .try_iter()?
+    {
+        let (k, v): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item?.extract()?;
         let ek = ids.intern(&k)?;
         let mut members = Vec::new();
         for m in v.try_iter()? {
@@ -48,7 +54,8 @@ fn dual_dict(py: Python<'_>, edge_dict: Bound<'_, PyDict>) -> PyResult<Py<PyDict
     Ok(out.unbind())
 }
 
-/// `xgi.subfaces(edges, order=None)`.
+#[doc = include_str!("../xgi-docs/subfaces.txt")]
+// `xgi.subfaces(edges, order=None)`.
 #[pyfunction]
 #[pyo3(signature = (edges, order=None))]
 fn subfaces(py: Python<'_>, edges: Bound<'_, PyAny>, order: Option<i64>) -> PyResult<Py<PyList>> {
@@ -87,11 +94,12 @@ fn get_network_type(H: Bound<'_, PyAny>) -> PyResult<String> {
     Ok(H.get_type().name()?.to_string().to_lowercase())
 }
 
-/// `xgi.update_uid_counter(H, idx)`: when `idx` is an integral number (neither a `str` nor a
-/// `tuple`, and `float(idx).is_integer()`) and `H._edge_uid <= idx`, the next id an edge added
-/// without one gets becomes `int(idx) + 1`. The counter only rises, so no automatic id can
-/// collide with an existing one. XGI parity: `utilities.py:162-187`, whose checks run in this
-/// order and raise what they raise there (`float(idx)` on a non-number is a `TypeError`).
+#[doc = include_str!("../xgi-docs/update_uid_counter.txt")]
+// `xgi.update_uid_counter(H, idx)`: when `idx` is an integral number (neither a `str` nor a
+// `tuple`, and `float(idx).is_integer()`) and `H._edge_uid <= idx`, the next id an edge added
+// without one gets becomes `int(idx) + 1`. The counter only rises, so no automatic id can
+// collide with an existing one. XGI parity: `utilities.py:162-187`, whose checks run in this
+// order and raise what they raise there (`float(idx)` on a non-number is a `TypeError`).
 #[pyfunction]
 #[allow(non_snake_case)]
 fn update_uid_counter(H: &Bound<'_, PyAny>, idx: &Bound<'_, PyAny>) -> PyResult<()> {

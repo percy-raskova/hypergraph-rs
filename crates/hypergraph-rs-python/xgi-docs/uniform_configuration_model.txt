@@ -1,0 +1,47 @@
+A function to generate an m-uniform configuration model
+
+Parameters
+----------
+k : dictionary
+    This is a dictionary where the keys are node ids
+    and the values are node degrees.
+m : int
+    specifies the hyperedge size
+seed : int, numpy.random.Generator, or None, optional
+    The seed for the random number generator. By default, None.
+
+Returns
+-------
+Hypergraph object
+    The generated hypergraph
+
+Warns
+-----
+warnings.warn
+    If the sums of the degrees are not divisible by m, the
+    algorithm still runs, but raises a warning and adds an
+    additional connection to random nodes to satisfy this
+    condition.
+
+Notes
+-----
+This algorithm normally creates multi-edges and loopy hyperedges.
+We remove the loopy hyperedges.
+
+References
+----------
+"The effect of heterogeneity on hypergraph contagion models"
+by Nicholas W. Landry and Juan G. Restrepo
+https://doi.org/10.1063/5.0020034
+
+
+Example
+-------
+>>> import xgi
+>>> import random
+>>> n = 1000
+>>> m = 3
+>>> k = {1: 1, 2: 2, 3: 3, 4: 3}
+>>> H = xgi.uniform_configuration_model(k, m)
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D43 and D95.

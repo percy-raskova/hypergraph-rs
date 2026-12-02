@@ -1,0 +1,24 @@
+Write a Hypergraph object to a file as an incidence matrix.
+
+Parameters
+----------
+H: Hypergraph object
+    The hypergraph of interest
+path: string
+    The path of the file to write to
+delimiter: char, default: space (" ")
+    Specifies the delimiter between hyperedge members
+encoding: string, default: "utf-8"
+    Encoding of the file
+
+See Also
+--------
+read_incidence_matrix
+
+Examples
+--------
+>>> import xgi
+>>> H = xgi.random_hypergraph(50, [0.01, 0.001])
+>>> # xgi.write_incidence_matrix(H, "test.csv", delimiter=",")
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D48.

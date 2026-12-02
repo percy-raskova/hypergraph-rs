@@ -1,0 +1,47 @@
+Return the clustering coefficients for
+each node in a Hypergraph.
+
+This definition averages over all of the
+two-node clustering coefficients involving the node.
+
+Parameters
+----------
+H : Hypergraph
+    Hypergraph
+kind : string, optional
+    The type of two node clustering coefficient. Options
+    are "union", "max", and "min". By default, "union".
+
+Returns
+-------
+dict
+    nodes are keys, clustering coefficients are values.
+
+Notes
+-----
+The clustering coefficient is undefined when the number of
+neighbors is 0 or 1, but we set the clustering coefficient
+to 0 in these cases. For more discussion, see
+https://arxiv.org/abs/0802.2512
+
+Also accessible via the stats interface as
+``H.nodes.two_node_clustering_coefficient``.
+
+See Also
+--------
+clustering_coefficient
+local_clustering_coefficient
+
+References
+----------
+"Clustering Coefficients in Protein Interaction Hypernetworks"
+by Suzanne Gallagher and Debra Goldberg.
+DOI: 10.1145/2506583.2506635
+
+Example
+-------
+>>> import xgi
+>>> H = xgi.random_hypergraph(3, [1, 1])
+>>> cc = xgi.two_node_clustering_coefficient(H, kind="union")
+>>> cc
+{0: 0.5, 1: 0.5, 2: 0.5}

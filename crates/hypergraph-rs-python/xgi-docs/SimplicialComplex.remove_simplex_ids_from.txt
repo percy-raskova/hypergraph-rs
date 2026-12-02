@@ -1,0 +1,18 @@
+Remove all simplicies specified in ebunch.
+
+Parameters
+----------
+ebunch: list or iterable of hashables
+    Each edge id given in the list or iterable will be removed
+    from the Simplicialcomplex.
+
+Raises
+------
+xgi.exception.IDNotFound
+    If an id in ebunch is not part of the network.
+
+See Also
+--------
+remove_simplex_id : remove a single simplex by ID.
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D58.

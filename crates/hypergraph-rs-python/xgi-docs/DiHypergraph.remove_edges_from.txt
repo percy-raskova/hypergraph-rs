@@ -1,0 +1,15 @@
+Remove multiple edges.
+
+Parameters
+----------
+ebunch: Iterable
+    Edges to remove.
+
+Raises
+------
+xgi.exception.IDNotFound
+    If an id in ebunch is not part of the network.
+
+See Also
+--------
+remove_edge : remove a single edge.

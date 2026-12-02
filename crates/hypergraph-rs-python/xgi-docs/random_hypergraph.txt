@@ -1,0 +1,47 @@
+Generates a random hypergraph
+
+Generate N nodes, and connect any d+1 nodes
+by a hyperedge with probability ps[d-1].
+
+Parameters
+----------
+n : int
+    Number of nodes
+ps : list of float, or float
+    List of probabilities (between 0 and 1) to create a
+    hyperedge at each order d between any d+1 nodes (when `order` is None). For example,
+    ps[0] is the wiring probability of any edge (2 nodes), ps[1]
+    of any triangles (3 nodes). If a float, generate a uniform hypergraph
+    (in this case, order must be specified)
+    See `order` for advanced options when it is not `None`.
+order: int, list of ints, or array of ints or None (default)
+    If None, ignore. If list or array, generates a hypergraph
+    with edges of orders `order[0]`, `order[1]`, etc.
+    (The length of `ps` must match the length of `order` in this case).
+seed : int, numpy.random.Generator, or None, optional
+    The seed for the random number generator. By default, None.
+
+Returns
+-------
+Hypergraph object
+    The generated hypergraph
+
+References
+----------
+Described as 'random hypergraph' by M. Dewar et al. in https://arxiv.org/abs/1703.07686
+
+Warns
+-----
+warnings.warn
+    Because `fast_random_hypergraph` is a much faster method for generating random hypergraphs.
+
+See Also
+--------
+fast_random_hypergraph
+
+Example
+-------
+>>> import xgi
+>>> H = xgi.random_hypergraph(50, [0.1, 0.01])
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D43.

@@ -20,8 +20,8 @@ pub fn num_edges_order<N, E, M>(h: &Hypergraph<N, E, M>, d: Option<usize>) -> us
 
 /// Maximum edge order (max size − 1). `None` for an empty hypergraph with no
 /// nodes; `Some(0)` when there are nodes but no edges. XGI parity:
-/// `max_edge_order` (`properties.py:120-141`), with one documented deviation
-/// (see below).
+/// `max_edge_order` (`properties.py:120-141`), except that edges which are
+/// all empty give `None` where XGI gives -1 (see below).
 pub fn max_edge_order<N, E, M>(h: &Hypergraph<N, E, M>) -> Option<usize> {
     let sizes: Vec<usize> = h.edge_ids().iter().filter_map(|e| h.edge_size(e)).collect();
     if sizes.is_empty() {
@@ -33,15 +33,12 @@ pub fn max_edge_order<N, E, M>(h: &Hypergraph<N, E, M>) -> Option<usize> {
     // excluded from the order-stat, matching XGI's order = size - 1 semantics
     // (a size-0 edge would otherwise underflow this usize subtraction).
     //
-    // REV-2: if that filter leaves nothing, at least one edge exists, but
-    // every edge is size-0 (the largest edge is empty). XGI computes
-    // `max(len(edge) for edge in H._edge.values()) - 1 == -1` here
-    // (oracle-verified 2026-07-22: xgi 0.10.2, H.add_edge([]) ->
-    // xgi.max_edge_order(H) == -1, and this holds whether or not other nodes
-    // exist). usize cannot represent -1; None is the closest sane Rust
-    // rendering (deviation, oracle-verified 2026-07-22). This is distinct
-    // from the "no edges at all" case above, which XGI (and we) render as
-    // Some(0) when nodes are present.
+    // If that filter leaves nothing, at least one edge exists but every edge
+    // is empty, so the largest order is -1, which XGI returns
+    // (`max(len(edge) for edge in H._edge.values()) - 1`). A `usize` order
+    // cannot hold -1, so the core returns None here; the Python binding
+    // returns -1, as XGI does. This is distinct from the "no edges at all"
+    // case above, which is Some(0) when nodes are present.
     sizes.into_iter().filter(|&s| s > 0).max().map(|s| s - 1)
 }
 
@@ -60,8 +57,8 @@ pub fn unique_edge_sizes<N, E, M>(h: &Hypergraph<N, E, M>) -> Vec<usize> {
 
 /// The order of uniformity if all non-singleton edges share one size, else
 /// `None`. XGI parity: `is_uniform` (`properties.py:164-197`) — returns
-/// `d = size − 1` on success, `False` otherwise (mapped to `None`), with one
-/// documented deviation (see below).
+/// `d = size − 1` on success, `False` otherwise (mapped to `None`), except
+/// that empty edges give `None` where XGI gives -1 (see below).
 pub fn is_uniform<N, E, M>(h: &Hypergraph<N, E, M>) -> Option<usize> {
     let mut sizes: BTreeSet<usize> = unique_edge_sizes(h).into_iter().collect();
     sizes.remove(&1); // discard singletons
@@ -70,13 +67,10 @@ pub fn is_uniform<N, E, M>(h: &Hypergraph<N, E, M>) -> Option<usize> {
     }
     let s = *sizes.iter().next().expect("len checked == 1 above");
     if s == 0 {
-        // REV-1: the only non-singleton edge size is 0 (constructible after
-        // D1). XGI computes `int(edge_sizes.pop() - 1) == -1` here — a
-        // truthy-but-negative "order" (oracle-verified 2026-07-22: xgi
-        // 0.10.2, H.add_edge([]) -> xgi.is_uniform(H) == -1). usize cannot
-        // represent -1; None ("not uniform") is the closest sane Rust
-        // rendering (deviation, oracle-verified 2026-07-22) — this is also
-        // what previously underflowed `s - 1` and panicked.
+        // The only non-singleton edge size is 0, so every such edge has the
+        // order -1 and XGI returns -1 (`int(edge_sizes.pop() - 1)`). A
+        // `usize` order cannot hold -1, so the core returns None rather than
+        // underflow `s - 1`; the Python binding returns -1, as XGI does.
         return None;
     }
     Some(s - 1)

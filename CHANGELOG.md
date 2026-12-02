@@ -141,7 +141,7 @@ and the sampling helpers of `generators::rng`); they come first.
 - **`cut_to_order` is XGI's code**: a `SimplicialComplex` gives a `SimplicialComplex` (it gave a `Hypergraph`),
   an order above the largest raises `XGIError("The order must be less than or equal to 2")`, and an empty network
   `TypeError`, as in XGI (it raised `XGIError`).
-- The divergence register has 67 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
+- The divergence register has 68 entries. New: D45 to D48 (writer member order, empty lines with a delimiter,
   incidence-matrix isolated nodes and cell format), D50 to D53 (a weighted degree is correctly rounded, Katz
   centrality of a network of singleton edges is 0, a stat name must name a stat function, a falsy weight is an
   attribute name), D54 to D60 (a simplicial complex stays closed when an error stops a bunch part-way,
@@ -159,24 +159,33 @@ and the sampling helpers of `generators::rng`); they come first.
   `min_size=0` the empty set is a missing subface once), D87 (a barycenter layout's phantom node never takes a
   node's id), D88 (spectral clustering's k-means is Lloyd's algorithm), D89 (`load_hypergraphx_data` checks
   certificates), D90 (a hypergraphx edge id of 0 is kept), D91 (`maximal` with an empty edge), D92 (the connected functions
-  take a DiHypergraph) and D93 (`subhypergraph` of a DiHypergraph). D1-ripple (measured again on XGI's
+  take a DiHypergraph), D93 (`subhypergraph` of a DiHypergraph), D94 (`is_possible_order` of a network with no
+  nodes), D95 (`uniform_configuration_model` leaves `k` as given and refuses a degree that is no count), D96
+  (attribute dicts are plain dicts, not XGI's id dicts) and D97 (a bunch whose first item fits no format). D1-ripple (measured again on XGI's
   Laplacian code), D5 (now all
   three classes and `to_bipartite_pandas_dataframe`), D27 (only the outer dicts of `_node`, `_edge`,
-  `_node_attr` and `_edge_attr` are built on each access), D41, D47 (now `from_incidence_matrix` and the
-  constructors), D43 (the generators ported in Python draw from numpy), D50 (the total is a Python `float`), D55
+  `_node_attr` and `_edge_attr` are live mappings over the network, listed under Fixed), D41, D47 (now `from_incidence_matrix` and the
+  constructors), D43 (the generators ported in Python draw from numpy, and it names every seeded function bound from Rust,
+  `random_edge_shuffle` among them), D50 (the total is a Python `float`), D55
   (now `to_simplicial_complex`) and D64 (now `from_hyperedge_dict`) are
   reworded, and so are D40 (the directed views' `neighbors`, `lookup`, `duplicate_groups` and `duplicates`,
   listed under Added) and D7 (`None` is refused as XGI refuses it, and an edge refused is not added at all,
-  listed under Fixed). D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the counter), D20, D21
+  listed under Fixed). D19, D41, D52, D55, D75 and D84 are reclassified as XGI bugs by a review of every entry
+  that was not one. D2 (missing ids quoted with `repr`), D3 and D4 (which edge ids advance the counter), D20, D21
   (`bipartite_spring_layout`), D22, D23, D31 and D33 (the attribute store), D24, D25, D36 and D37 (result types), D39 (the drawing functions),
-  D26, D28 (stat caching), D29 and D38 (subclassing) are retired, and D49 (stat arguments bound eagerly) came and went within 0.4.0. The
+  D26, D28 (stat caching), D29 and D38 (subclassing), D30 (the configuration model) and REV-1 and REV-2 (the
+  order of empty edges) are retired, and D49 (stat arguments bound eagerly) came and went within 0.4.0. The
   evidence is in `docs/superpowers/specs/evidence/` `2026-11-30-signature-parity.md`,
   `2026-11-30-stats-parity.md`, `2026-12-01-simplicial-parity.md`, `2026-12-01-hif-and-utils-parity.md`,
   `2026-12-01-convert-parity.md`, `2026-12-01-linalg-centrality-parity.md`, `2026-12-01-generators-parity.md`,
   `2026-12-01-combinatorics-overflow.md`, `2026-12-01-attribute-store.md`, `2026-12-01-stat-caching.md`,
   `2026-12-01-simpliciality-exact.md`, `2026-12-01-layout-parity.md`, `2026-12-01-return-types-parity.md`, `2026-12-01-drawing-parity.md`,
   `2026-12-01-online-loaders-parity.md`, `2026-12-02-view-queries-parity.md`,
-  `2026-12-02-directed-connectivity-parity.md` and `2026-12-02-id-validation-parity.md`.
+  `2026-12-02-directed-connectivity-parity.md`, `2026-12-02-id-validation-parity.md`,
+  `2026-12-02-doc-examples-parity.md`, `2026-12-02-register-review.md` and `2026-12-02-internal-dicts.md`.
+- **`uniform_configuration_model` returns a `Result`** in Rust and runs XGI's algorithm (listed under Fixed):
+  an edge size of 0 is `GeneratorError::InvalidParameter`, as are more degrees to raise than nodes and degrees
+  whose stubs do not fit in memory.
 - **`chung_lu_hypergraph` returns a `Result`** in Rust and refuses a negative, NaN or infinite degree or size
   with `GeneratorError::InvalidParameter`; Python raises `ValueError` (D83).
 - **`generators::rng` counts in `u128`.** `geometric` returns a `u128`, `index_to_edge_comb` and
@@ -217,6 +226,16 @@ and the sampling helpers of `generators::rng`); they come first.
   assistant the library (XGI's skill, adapted, with where the library differs from XGI and how to read the
   divergence register from Python), and `SKILL_DIR` and `SKILL_FILE` locate it. Every Python snippet in it
   runs in the test suite (`tests/test_skill.py`), and the release wheel is checked to hold it.
+- **`help()` shows XGI's docstrings for the functions and methods bound from Rust.** The 97 public functions
+  and methods written in Rust (the network classes' methods, the generators, the readers and writers and the
+  rest) had one-line notes for docstrings; each now carries XGI 1.1's docstring, with its parameters and
+  examples, followed by the register entries that name it. `tools/xgi_docstrings.py` writes them to
+  `crates/hypergraph-rs-python/xgi-docs/` from the installed XGI, and `tests/test_xgi_docstrings.py` checks
+  that they are current and that the library shows them.
+- **XGI's documentation examples run as tests.** Every `>>>` example in XGI 1.1's docstrings (645 in 116
+  docstrings) runs against the library with `import xgi` read as `import hypergraph_rs as xgi`
+  (`tests/ported/test_xgi_doc_examples_differential.py`). 644 print what XGI documents; the other is the
+  network after `random_edge_shuffle(seed=42)`, which follows the library's own random stream (D43).
 - **XGI's module paths.** Every module of XGI 1.1's package tree now exists at the same path
   under `hypergraph_rs` (`hypergraph_rs.core.hypergraph`, `hypergraph_rs.algorithms.connected`,
   `hypergraph_rs.readwrite.edgelist`, `hypergraph_rs.drawing.layout` and 19 more), with XGI's `__all__` and the
@@ -337,6 +356,30 @@ and the sampling helpers of `generators::rng`); they come first.
 
 ### Fixed
 
+- **`H._edge`, `H._node`, `H._node_attr` and `H._edge_attr` are live mappings over the network.** Each was a
+  dict rebuilt on every access, so `H._edge[e]` cost the whole network (3.4 ms per lookup on 4,000 edges; now
+  1.6 µs) and a write to one was lost. A lookup reads one id with `IDDict`'s errors, and a write goes through
+  the network's methods and keeps it consistent: `H._edge[e] = members` adds or changes an edge in place,
+  `H._node[n] = edges` sets a node's memberships, `del` removes the node or edge, and `H._node_attr[n] = d`
+  makes `d` the attribute dict. XGI's `test_iddict` and `test_cleanup_empties` pass. They are mappings, not
+  dicts, and a copy is a plain dict (D27 reworded). The constructors, the bulk adds and the converters read
+  one as the dict it is in XGI, and `dual_dict` takes any mapping.
+- **`add_edges_from` and `add_simplices_from` read a bunch's format as XGI does.** A second element that is not
+  hashable is the edge's attributes, which may be any mapping or list of pairs that `dict.update` takes (they
+  had to be a dict, and an unhashable second element was read as an id), and a str first member with no format
+  raises XGI's `"Members cannot be specified as a string"`. A first item that fits no format raises
+  `"Invalid ebunch format"`, where XGI fails on a variable it never set (D97).
+- **`uniform_configuration_model` is XGI's algorithm.** When the degrees do not sum to a multiple of `m` it
+  warns as XGI does and raises random degrees until they do, then draws `m` stubs at a time and keeps the draw as
+  an edge when its nodes are distinct. It dropped the leftover stubs instead, so no warning was given and the
+  degrees fell short of `k` where XGI's reach it (D30 retired). Its errors are XGI's (`m = 0` raises
+  `ZeroDivisionError`, more degrees to raise than nodes XGI's `ValueError`); it leaves the caller's `k` as it was,
+  where XGI raises the degrees in it, and refuses a degree that is not a non-negative integer and a negative `m`
+  (D95). Seeds still give the library's own draws (D43).
+- **`max_edge_order` and `is_uniform` give -1 for empty edges**, as XGI does: an empty edge's order is -1, as
+  `H.edges.order` gives it. `max_edge_order` gave `None` when every edge was empty, and `is_uniform` gave `False`
+  when the only size left after the singletons was 0 (REV-1 and REV-2 retired). The Rust core still gives
+  `None`, which a `usize` order cannot avoid.
 - **`None` is refused as an id**, as XGI refuses it: `add_node(None)`, an edge or simplex holding `None` and an
   edge id `None` raise `XGIError("None cannot be a node or edge")` (`add_simplex` XGI's `ValueError`), on every
   way of adding them and in the constructors; they added a node or an edge `None`. An edge, directed edge or

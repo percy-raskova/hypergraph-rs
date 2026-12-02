@@ -1,0 +1,18 @@
+Add one node with optional attributes.
+
+Parameters
+----------
+node : node
+    A node can be any hashable Python object except None.
+attr : keyword arguments, optional
+    Set or change node attributes using key=value.
+
+See Also
+--------
+add_nodes_from
+
+Notes
+-----
+If node is already in the dihypergraph, its attributes are still updated.
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D7.

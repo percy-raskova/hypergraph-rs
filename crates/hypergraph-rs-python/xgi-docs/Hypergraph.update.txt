@@ -1,0 +1,15 @@
+Add nodes or edges to the hypergraph.
+
+Parameters
+----------
+edges : Iterable, optional
+    Edges to be added. By default, None.
+nodes : Iterable, optional
+    Nodes to be added. By default, None.
+
+See Also
+--------
+add_edges_from: Add multiple edges.
+add_nodes_from: Add multiple nodes.
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D7 and D64.

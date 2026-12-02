@@ -1,0 +1,28 @@
+Remove a node from an existing edge.
+
+Parameters
+----------
+edge : hashable
+    The edge ID
+node : hashable
+    The node ID
+remove_empty : bool, optional
+    Whether empty edges are removed. By default, True.
+
+Raises
+------
+XGIError
+    If either the node or edge does not exist.
+
+See Also
+--------
+remove_node
+remove_edge
+add_node_to_edge
+
+Notes
+-----
+If edge is left empty as a result of removing node from it, the edge is also
+removed.
+
+hypergraph-rs: where this differs from XGI 1.1, compat/divergences.toml says so in D12 and D56.
